@@ -1,7 +1,7 @@
 use super::*;
 use crate::classfile::JvmType;
 use crate::index::{IdVec, test_ids::*};
-use crate::ir::{BinaryOp, InvokeKind, Literal, Local, Terminator, Value};
+use crate::ir::{BinaryOp, InvokeKind, Literal, Local, Member, Value};
 
 fn method() -> MethodIr {
     MethodIr {
@@ -183,89 +183,4 @@ fn inline_assignment_rebinds_its_read_and_committed_definition_separately() {
             .iter()
             .any(|value| matches!(value.kind, ValueKind::Call { .. }))
     );
-}
-
-#[test]
-fn transported_reads_use_the_storage_type_while_definitions_keep_the_producer_type() {
-    let mut source = method();
-    let stored = local(&mut source);
-    source.locals[stored].ty = JvmType::Byte;
-    let producer = value(
-        &mut source,
-        ValueKind::Literal(Literal::Int(5)),
-        Some(stored),
-    );
-    let mut target = method();
-    let mut copy = Rebinder::new(&source, B0);
-    binding(&mut copy, &mut target, stored);
-    copy.bind_field(
-        stored,
-        Member {
-            owner: "State".into(),
-            name: "narrow".into(),
-            descriptor: "B".into(),
-        },
-        None,
-    );
-    let read = copy
-        .value(&mut target, ValueUse::Reference(producer))
-        .unwrap();
-    let definition = copy
-        .value(&mut target, ValueUse::Definition(producer))
-        .unwrap();
-    assert_eq!(target.values[read].ty, JvmType::Byte);
-    assert_eq!(target.values[definition].ty, JvmType::Int);
-    assert_eq!(target.values[definition].local, None);
-}
-
-#[test]
-fn caught_binding_and_field_transport_follow_the_copied_handler() {
-    let mut source = method();
-    let stored = local(&mut source);
-    let caught = value(
-        &mut source,
-        ValueKind::CaughtException { handler: B1 },
-        Some(stored),
-    );
-    source.values[caught].block = B1;
-    let mut target = method();
-    let mut copy = Rebinder::new(&source, B0);
-    binding(&mut copy, &mut target, stored);
-    copy.bind_field(
-        stored,
-        Member {
-            owner: "State".into(),
-            name: "caught".into(),
-            descriptor: "I".into(),
-        },
-        None,
-    );
-    copy.blocks.insert(B1, B0);
-    copy.bind_catch(&mut target, caught).unwrap();
-    let body = copy
-        .block(
-            &mut target,
-            B1,
-            &IrBlock {
-                caught_exception: Some(caught),
-                pc: 17,
-                statements: vec![],
-                terminator: Terminator::Return(Some(caught)),
-                handlers: vec![],
-            },
-        )
-        .unwrap();
-    let copied = body.caught_exception.unwrap();
-    assert!(matches!(
-        target.values[copied].kind,
-        ValueKind::CaughtException { handler: B0 }
-    ));
-    assert!(
-        matches!(body.statements.as_slice(), [Statement::PutField { value, .. }] if *value == copied)
-    );
-    let Terminator::Return(Some(read)) = body.terminator else {
-        panic!()
-    };
-    assert!(matches!(target.values[read].kind, ValueKind::Field { .. }));
-    assert_eq!(target.values[read].block, B0);
 }

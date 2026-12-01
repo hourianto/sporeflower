@@ -24,6 +24,7 @@ fn recover(graph: &FlowGraph) -> Option<Vec<Stmt>> {
         graph,
         &super::eligibility::Eligibility::default(),
         &mut Vec::new(),
+        512,
     )
 }
 
@@ -31,8 +32,16 @@ pub(super) fn recover_with_eligibility(
     graph: &FlowGraph,
     eligibility: &super::eligibility::Eligibility<'_>,
     attempts: &mut Vec<RecoveryAttempt>,
+    leaf_budget: usize,
 ) -> Option<Vec<Stmt>> {
-    match recover_inner(graph.clone(), 0, true, eligibility.clone(), attempts) {
+    match recover_inner(
+        graph.clone(),
+        0,
+        true,
+        eligibility.clone(),
+        attempts,
+        leaf_budget,
+    ) {
         Ok(body) => Some(body),
         Err(rejection) => attempt::record(
             attempts,
@@ -50,6 +59,7 @@ fn recover_inner(
     allow_dispatch: bool,
     mut eligibility: super::eligibility::Eligibility<'_>,
     attempts: &mut Vec<RecoveryAttempt>,
+    leaf_budget: usize,
 ) -> RecoveryResult<Vec<Stmt>> {
     if depth > 48 {
         return Err(RecoveryRejection::at(
@@ -79,7 +89,7 @@ fn recover_inner(
             .map(|node| (node, node))
             .collect();
         if candidates.is_empty() {
-            let rejection = match super::recover_normal_flow(&graph, attempts) {
+            let rejection = match super::recover_normal_flow(&graph, attempts, leaf_budget) {
                 Ok(body) => return Ok(expand(body, &macros)),
                 Err(rejection) => rejection,
             };
@@ -827,7 +837,7 @@ pub(super) fn subgraph_with_exits<'a>(
     }
     // This is a speculative candidate. Only the committed enclosing strategy
     // reports its rejection; rolled-back probes do not enter method history.
-    let mut body = recover_inner(sub, depth, false, eligibility, &mut Vec::new()).ok()?;
+    let mut body = recover_inner(sub, depth, false, eligibility, &mut Vec::new(), 512).ok()?;
     let lexical_boundary = replacements.values().any(Vec::is_empty);
     if lexical_boundary {
         super::renumber_regions_from(&mut body, 1);

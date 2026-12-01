@@ -3,7 +3,7 @@
 //! interface; a single eager snapshot of every field would change that behavior.
 use super::{
     body::CodeWriter,
-    context::{BodyKind, BodyOptions, EmissionContext, ParameterOrigin},
+    context::{BodyKind, BodyOptions, EmissionContext},
     special::SpecialPlan,
 };
 use crate::hash::HashSet;
@@ -56,14 +56,7 @@ impl InterfacePlan {
         let mut fallback = false;
         let mut helper_used = false;
         let prepared = member
-            .map(|member| -> Result<_> {
-                let body = super::prepare::PreparedBody::new(&cx, linkage, member, &[])?;
-                let allocation = body.helpers.render(&cx, member)?;
-                fallback |= allocation.fallback;
-                helper_used |= !allocation.text.is_empty();
-                out.text.push_str(&allocation.text);
-                Ok(body.ir)
-            })
+            .map(|member| super::prepare::body(&cx, linkage, member, &[]))
             .transpose()?;
         let publications = prepared.as_ref().map_or_else(
             || Ok(Vec::new()),
@@ -143,7 +136,6 @@ impl InterfacePlan {
                 member,
                 BodyOptions {
                     kind: BodyKind::Helper,
-                    parameters: ParameterOrigin::Captured,
                     indent: 3,
                     declared: Some(&declared),
                 },

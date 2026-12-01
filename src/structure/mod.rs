@@ -486,7 +486,16 @@ pub(crate) fn structure_with_filter(
         analysis: &analysis,
         filter,
     });
-    let result = cleanup::recover(&analysis, source).lower(source)?;
+    let max_pc = analysis
+        .ir
+        .values
+        .iter()
+        .map(|value| value.pc)
+        .chain(analysis.ir.blocks.iter().map(|block| block.pc))
+        .max()
+        .unwrap_or(0);
+    let leaf_budget = if max_pc > 48_000 { 0 } else { 512 };
+    let result = cleanup::recover(&analysis, source).lower(source, leaf_budget)?;
     finalize_source(analysis.ir, result)
 }
 
@@ -518,6 +527,14 @@ fn structure_graph_inner(
     graph: &FlowGraph,
     eligibility: &eligibility::Eligibility<'_>,
 ) -> crate::Result<StructuredMethod> {
+    structure_graph_with_budget(graph, eligibility, 512)
+}
+
+fn structure_graph_with_budget(
+    graph: &FlowGraph,
+    eligibility: &eligibility::Eligibility<'_>,
+    leaf_budget: usize,
+) -> crate::Result<StructuredMethod> {
     analysis::validate(graph)?;
     let mut recovery_attempts = Vec::new();
     if graph.blocks.is_empty() {
@@ -529,8 +546,12 @@ fn structure_graph_inner(
         });
     }
     if graph.blocks.iter().any(|block| !block.handlers.is_empty())
-        && let Some(body) =
-            exception::recover_with_eligibility(graph, eligibility, &mut recovery_attempts)
+        && let Some(body) = exception::recover_with_eligibility(
+            graph,
+            eligibility,
+            &mut recovery_attempts,
+            leaf_budget,
+        )
     {
         let labeled_regions = count_labels(&body);
         return Ok(StructuredMethod {
@@ -543,7 +564,7 @@ fn structure_graph_inner(
             recovery_attempts,
         });
     }
-    if let Ok(body) = recover_normal_flow(graph, &mut recovery_attempts) {
+    if let Ok(body) = recover_normal_flow(graph, &mut recovery_attempts, leaf_budget) {
         return Ok(StructuredMethod {
             statistics: statistics(&body),
             body,
@@ -571,6 +592,7 @@ fn structure_graph_inner(
 fn recover_normal_flow(
     graph: &FlowGraph,
     attempts: &mut Vec<RecoveryAttempt>,
+    leaf_budget: usize,
 ) -> attempt::RecoveryResult<Vec<Stmt>> {
     let contracted = connectors::contract(graph);
     let graph = contracted.as_ref().unwrap_or(graph);
@@ -587,7 +609,7 @@ fn recover_normal_flow(
         attempts,
         graph.entry,
         RecoveryStrategy::Lexical,
-        stackify::stackify(graph, &analysis),
+        stackify::stackify_with_budget(graph, &analysis, leaf_budget),
     )
     .or_else(|_| {
         attempt::record(

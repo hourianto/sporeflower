@@ -109,14 +109,17 @@ fn storage_ladders_preserve_mutation_and_handler_snapshots() {
     assert_contains(changed, "if (input++ > 1)");
     assert_contains(changed, "else if (second)");
     let caught = method(source, "caughtDefault");
-    assert_contains(caught, "try { if (first) { result = input; }");
+    assert_contains(
+        caught,
+        "int result = -17; try { if (first) { result = input; }",
+    );
     assert_contains(
         caught,
         "else if (QualityChoices.checked(input)) { result = input + 2; }",
     );
     assert_contains(
         caught,
-        "catch (IllegalArgumentException e) { QualityChoices.observe(-17); result = -17; } return result + input;",
+        "catch (IllegalArgumentException e) { QualityChoices.observe(result); } return result + input;",
     );
 }
 

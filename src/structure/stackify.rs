@@ -52,11 +52,21 @@ struct Builder<'a> {
     graph: &'a FlowGraph,
     analysis: &'a Analysis,
     next_region: usize,
+    duplicated_cost: usize,
+    leaf_budget: usize,
     scopes: Vec<LoopScope>,
     labels: BTreeMap<BlockId, RegionId>,
 }
 
 pub(super) fn stackify(graph: &FlowGraph, analysis: &Analysis) -> RecoveryResult<Vec<Stmt>> {
+    stackify_with_budget(graph, analysis, 512)
+}
+
+pub(super) fn stackify_with_budget(
+    graph: &FlowGraph,
+    analysis: &Analysis,
+    leaf_budget: usize,
+) -> RecoveryResult<Vec<Stmt>> {
     if let Some((id, _)) = graph.blocks.iter_enumerated().find(|&(id, block)| {
         analysis.reachable[id] && block.may_throw && !block.handlers.is_empty()
     }) {
@@ -66,6 +76,8 @@ pub(super) fn stackify(graph: &FlowGraph, analysis: &Analysis) -> RecoveryResult
         graph,
         analysis,
         next_region: 0,
+        duplicated_cost: 0,
+        leaf_budget,
         scopes: Vec::new(),
         labels: BTreeMap::new(),
     };
@@ -179,6 +191,7 @@ impl Builder<'_> {
         // immediate dominator. Unique-entry children are emitted in their
         // branch arm instead of competing in a flat bytecode-PC ordering.
         let mut inline = vec![false; count];
+        let mut has_inline_child = vec![false; count];
         let mut merges = vec![Vec::new(); count];
         for &item in order.iter().skip(1) {
             let mut dominator = self.analysis.dom.idom[head_of(items[item])].unwrap();
@@ -198,9 +211,101 @@ impl Builder<'_> {
                     FlowEnd::Branch { then_target, else_target } => then_target != else_target,
                     _ => true,
                 });
-            if !inline[item] {
+            if inline[item] {
+                has_inline_child[owner] = true;
+            } else {
                 merges[owner].push(item);
             }
+        }
+        // A small handler-free leaf merge before an owner's final join forces
+        // sibling paths to jump over it via an outer label. Emitting it inline
+        // at its incoming edges removes both the label and its break scaffolding.
+        let mut duplicated = vec![false; count];
+        let bare_return = |item: usize| {
+            matches!(items[item], Item::Block(b)
+                if self.graph.blocks[b].statements_empty
+                    && matches!(self.graph.blocks[b].end, FlowEnd::Return))
+        };
+        for owner in 0..if self.leaf_budget == 0 { 0 } else { count } {
+            let Item::Block(owner_block) = items[owner] else {
+                continue;
+            };
+            if merges[owner].len() < 2 {
+                continue;
+            }
+            let last = merges[owner].len() - 1;
+            let mut keep = vec![true; merges[owner].len()];
+            for index in (0..last).rev() {
+                let child = merges[owner][index];
+                let Item::Block(block) = items[child] else {
+                    continue;
+                };
+                // Only duplicate when a kept later merge actually needs a label
+                // (an empty trailing return folds directly into `return;` without one).
+                if !merges[owner][index + 1..]
+                    .iter()
+                    .enumerate()
+                    .any(|(offset, &later)| keep[index + 1 + offset] && !bare_return(later))
+                {
+                    continue;
+                }
+                // Direct switch case targets use ordinary fallthrough instead of duplication.
+                if matches!(
+                    &self.graph.blocks[owner_block].end,
+                    FlowEnd::Switch { cases, default }
+                        if *default == block || cases.iter().any(|&(_, target)| target == block)
+                ) {
+                    continue;
+                }
+                let data = &self.graph.blocks[block];
+                if !merges[child].is_empty() || has_inline_child[child] || !data.handlers.is_empty()
+                {
+                    continue;
+                }
+                // Only duplicate into direct, non-duplicated block transfers so
+                // each block's emitted copy count matches its predecessor count.
+                if !self.analysis.predecessors[block].iter().all(|&pred| {
+                    !self.analysis.reachable[pred] || {
+                        let source = item_for[pred];
+                        source != usize::MAX
+                            && !duplicated[source]
+                            && matches!(items[source], Item::Block(b)
+                                if !matches!(self.graph.blocks[b].end, FlowEnd::Multi(_)))
+                    }
+                }) {
+                    continue;
+                }
+                let Some(cost) = data.duplication_cost.filter(|&cost| cost <= 24) else {
+                    continue;
+                };
+                let FlowEnd::Goto(target) = data.end else {
+                    continue;
+                };
+                let dest = item_for[target];
+                if target == block
+                    || (dest != usize::MAX
+                        && (duplicated[dest] || !merges[owner][index + 1..].contains(&dest)))
+                {
+                    continue;
+                }
+                let copies = self.analysis.predecessors[block]
+                    .iter()
+                    .filter(|&&pred| self.analysis.reachable[pred])
+                    .count();
+                let extra = usize::from(cost) * copies.saturating_sub(1);
+                if self.duplicated_cost + extra <= self.leaf_budget {
+                    self.duplicated_cost += extra;
+                    inline[child] = true;
+                    duplicated[child] = true;
+                    keep[index] = false;
+                }
+            }
+            let mut index = 0;
+            merges[owner].retain(|_| {
+                let retained = keep[index];
+                index += 1;
+                retained
+            });
         }
         enum Work {
             Node(usize, Option<BlockId>),

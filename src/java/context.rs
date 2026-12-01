@@ -59,23 +59,14 @@ pub(super) enum BodyKind<'a> {
 
 pub(super) struct BodyOptions<'a> {
     pub kind: BodyKind<'a>,
-    pub parameters: ParameterOrigin,
     pub indent: usize,
     /// Interface initializer segments share other locals through helper fields.
     pub declared: Option<&'a BTreeSet<LocalId>>,
 }
 
-pub(super) enum ParameterOrigin {
-    /// Parameter indexes still refer to the original member's descriptor.
-    Original,
-    /// Extraction replaced parameter indexes with captures or carrier values.
-    Captured,
-}
-
 impl<'a> BodyOptions<'a> {
     pub fn original(kind: BodyKind<'a>) -> Self {
         Self {
-            parameters: ParameterOrigin::Original,
             kind,
             indent: 2,
             declared: None,
@@ -83,10 +74,7 @@ impl<'a> BodyOptions<'a> {
     }
 
     pub fn captured(kind: BodyKind<'a>) -> Self {
-        Self {
-            parameters: ParameterOrigin::Captured,
-            ..Self::original(kind)
-        }
+        Self::original(kind)
     }
 }
 
@@ -224,7 +212,6 @@ impl<'a, 'b> EmissionContext<'a, 'b> {
             cx: self,
             ir,
             member,
-            parameter_member: member,
             booleans: Default::default(),
             semantics: Default::default(),
             shared_semantics: None,
@@ -365,9 +352,6 @@ impl<'a, 'b> EmissionContext<'a, 'b> {
         let catches = super::scopes::CatchScopes::analyze(ir, &tree.body, options.declared);
         let mut expr = self.expressions(ir, member);
         expr.catches = Some(&catches);
-        if matches!(options.parameters, ParameterOrigin::Captured) {
-            expr.parameter_member = None;
-        }
         let returns_void = !matches!(options.kind, BodyKind::Helper | BodyKind::Initializer)
             && ir.return_type == crate::classfile::JvmType::Void;
         let initializes_fields = !matches!(options.kind, BodyKind::Helper);

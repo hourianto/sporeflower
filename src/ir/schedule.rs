@@ -27,7 +27,6 @@ pub(super) fn schedule(
     let used = live_values(&raw);
     let snapshots = snapshot_copies(&raw, &used);
     let mut uses: IdVec<ValueId, _> = vec![0usize; count].into();
-    let mut snapshot_uses: IdVec<ValueId, _> = vec![0usize; count].into();
     let mut external: IdVec<ValueId, _> = vec![false; count].into();
     for (id, value) in raw.ir.values.iter_enumerated() {
         if !used[id] {
@@ -44,7 +43,6 @@ pub(super) fn schedule(
                         continue;
                     }
                     uses[input.value] += 1;
-                    snapshot_uses[input.value] += usize::from(input.throw_pc.is_some());
                     // Edge assignments execute in the predecessor. Their operands
                     // must already exist, including for exceptional predecessors.
                     if raw.ir.values[input.value].block != input.block
@@ -81,6 +79,7 @@ pub(super) fn schedule(
             }
         }
     }
+    let defaults = transported_defaults(&raw, &used);
     debug_assert!(raw.ir.values.iter().all(|value| value.local.is_none()));
     let mut materialize: IdVec<ValueId, _> = vec![false; count].into();
     // Signature bindings exist even when no operation reads the parameter.
@@ -92,7 +91,7 @@ pub(super) fn schedule(
             ValueKind::Parameter { .. }
             | ValueKind::CaughtException { .. }
             | ValueKind::Phi { .. } => true,
-            ValueKind::Literal(_) => false,
+            ValueKind::Literal(_) => defaults.contains_key(&id),
             ValueKind::Allocation { .. } => false,
             _ => {
                 uses[id] > 1
@@ -103,27 +102,6 @@ pub(super) fn schedule(
     }
     for &value in &raw.retained {
         materialize[value] = true;
-    }
-    // A handler snapshot of an original constant store can share that store's
-    // binding. Repeating the literal at each throw point instead fragments one
-    // protected scope into many artificial initialization prefixes.
-    // Keep null inline when normal uses would retain its immutable carrier
-    // across later resource assignments or resets. Debug declarations may also
-    // prevent that carrier from adopting its snapshots' narrower storage type.
-    for copies in snapshots.values() {
-        for &(_, value) in copies {
-            if matches!(
-                raw.ir.values[value].kind,
-                ValueKind::Literal(
-                    Literal::Int(_) | Literal::Long(_) | Literal::Float(_) | Literal::Double(_)
-                )
-            ) || matches!(raw.ir.values[value].kind, ValueKind::Literal(Literal::Null))
-                && local_variables.is_empty()
-                && uses[value] == snapshot_uses[value]
-            {
-                materialize[value] = true;
-            }
-        }
     }
     // Operands transported by an edge copy or across a control-only try entry
     // must already be evaluated. Keep the nested expression as one unit.
@@ -243,7 +221,7 @@ pub(super) fn schedule(
         raw.ir.locals.push(Local {
             name_hint: None,
             name,
-            ty: value.ty.clone(),
+            ty: defaults.get(&id).unwrap_or(&value.ty).clone(),
             parameter,
             is_this,
             needs_default,
@@ -1299,6 +1277,89 @@ fn parallel_copies(
         copies[0].1 = value;
     }
     output
+}
+
+/// Keep an explicit literal store materialized at its original definition when
+/// the same JVM slot carries it across blocks or into an exception snapshot.
+/// Adopting the unanimous phi type lets coalescing merge it with the variable
+/// (for example `Exception e = null;` before `try/catch/finally`).
+fn transported_defaults(raw: &RawIr, used: &IdVec<ValueId, bool>) -> BTreeMap<ValueId, JvmType> {
+    let ir = &raw.ir;
+    if !ir.blocks.iter().any(|block| !block.handlers.is_empty()) {
+        return BTreeMap::new();
+    }
+    let stores: std::collections::BTreeSet<_> = raw
+        .local_accesses
+        .iter()
+        .filter(|access| {
+            access.store
+                && matches!(
+                    ir.values[access.value].kind,
+                    ValueKind::Literal(
+                        Literal::Null
+                            | Literal::Int(_)
+                            | Literal::Long(_)
+                            | Literal::Float(_)
+                            | Literal::Double(_)
+                            | Literal::String(_)
+                    )
+                )
+        })
+        .map(|access| (access.value, access.slot))
+        .collect();
+    if stores.is_empty() {
+        return BTreeMap::new();
+    }
+    let mut captures: BTreeMap<ValueId, Option<JvmType>> = BTreeMap::new();
+    for (id, value) in ir.values.iter_enumerated() {
+        if !used[id] {
+            continue;
+        }
+        let ValueKind::Phi {
+            inputs,
+            slot: Some(slot),
+        } = &value.kind
+        else {
+            continue;
+        };
+        if inputs.iter().all(|input| {
+            matches!(
+                ir.values[input.value].kind,
+                ValueKind::Literal(Literal::Null)
+            )
+        }) {
+            continue;
+        }
+        for input in inputs {
+            if !stores.contains(&(input.value, *slot)) {
+                continue;
+            }
+            let source = &ir.values[input.value];
+            if input.block == source.block && input.throw_pc.is_none() {
+                continue;
+            }
+            let ty = &value.ty;
+            if source.ty != *ty
+                && !(matches!(source.kind, ValueKind::Literal(Literal::Null)) && ty.is_reference())
+                && !(matches!(source.kind, ValueKind::Literal(Literal::Int(0 | 1)))
+                    && *ty == JvmType::Boolean)
+            {
+                continue;
+            }
+            captures
+                .entry(input.value)
+                .and_modify(|prior| {
+                    if prior.as_ref() != Some(ty) {
+                        *prior = None;
+                    }
+                })
+                .or_insert_with(|| Some(ty.clone()));
+        }
+    }
+    captures
+        .into_iter()
+        .filter_map(|(value, ty)| ty.map(|ty| (value, ty)))
+        .collect()
 }
 
 fn reads_matching(ir: &MethodIr, value: ValueId, matches: impl Fn(LocalId) -> bool) -> bool {

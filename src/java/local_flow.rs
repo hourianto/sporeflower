@@ -21,10 +21,12 @@ pub(super) fn statement_reads(
     reads
 }
 
+#[cfg(test)]
 pub(super) fn value_assignments(ir: &MethodIr, usage: ValueUse) -> BTreeSet<crate::ir::LocalId> {
     scheduled::values(ir, usage).local_writes().collect()
 }
 
+#[cfg(test)]
 pub(super) fn statement_assignments(
     ir: &MethodIr,
     statement: &Statement,

@@ -74,45 +74,6 @@ pub struct ApiSelection {
     inferred: BTreeMap<String, inferred::CompileClass>,
 }
 
-/// Exact CLDC/MIDP method bodies that produce 0 or 1 on a normal return.
-/// A Boolean descriptor alone permits other operand-stack representations.
-pub(crate) fn boolean_predicate(owner: &str, name: &str, descriptor: &str) -> bool {
-    match (owner, name) {
-        (
-            "java/lang/Object"
-            | "java/lang/Boolean"
-            | "java/lang/Byte"
-            | "java/lang/Character"
-            | "java/lang/Short"
-            | "java/lang/Integer"
-            | "java/lang/Long"
-            | "java/lang/Float"
-            | "java/lang/Double"
-            | "java/lang/String"
-            | "java/util/Calendar"
-            | "java/util/Date"
-            | "javax/bluetooth/UUID"
-            | "javax/bluetooth/RemoteDevice",
-            "equals",
-        ) => descriptor == "(Ljava/lang/Object;)Z",
-        ("java/lang/String", "equalsIgnoreCase" | "endsWith") => {
-            descriptor == "(Ljava/lang/String;)Z"
-        }
-        ("java/lang/String", "startsWith") => matches!(
-            descriptor,
-            "(Ljava/lang/String;)Z" | "(Ljava/lang/String;I)Z"
-        ),
-        ("java/lang/String", "regionMatches") => descriptor == "(ZILjava/lang/String;II)Z",
-        ("java/util/Vector", "contains" | "removeElement")
-        | ("java/util/Hashtable", "contains" | "containsKey") => {
-            descriptor == "(Ljava/lang/Object;)Z"
-        }
-        ("java/util/Vector" | "java/util/Hashtable", "isEmpty")
-        | ("java/io/DataInputStream", "readBoolean") => descriptor == "()Z",
-        _ => false,
-    }
-}
-
 impl ApiCatalog {
     pub fn bundled() -> Result<&'static Self> {
         static CATALOG: OnceLock<std::result::Result<ApiCatalog, String>> = OnceLock::new();

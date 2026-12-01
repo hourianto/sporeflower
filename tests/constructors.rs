@@ -795,7 +795,6 @@ fn nonstatic_member_rebuilds_with_the_same_enclosing_instance_and_constructor_ab
         for part in [
             "public class Part {",
             "public class Unit extends ",
-            "private long $sf$argument_",
             "Part.this.value()",
             "private static final class $sf$Support",
             "public Part(int ",

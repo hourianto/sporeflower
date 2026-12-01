@@ -15,7 +15,6 @@ pub struct InitializationStatistics {
     pub moved_boundaries: usize,
     pub trigger_sites: usize,
     pub trigger_classes: usize,
-    pub external_sites: usize,
 }
 
 /// Facts read directly from bytecode are identical for both source modes.
@@ -33,7 +32,6 @@ struct BytecodeFacts {
 pub struct InitializationPlan {
     original: Arc<BytecodeFacts>,
     sites: HashMap<MemberId, Vec<InitializationSite>>,
-    external: HashMap<MemberId, Vec<InitializationSite>>,
     classes: BTreeSet<ClassId>,
     pub statistics: InitializationStatistics,
 }
@@ -51,16 +49,8 @@ impl InitializationPlan {
     pub fn sites(&self, member: MemberId) -> &[InitializationSite] {
         self.sites.get(&member).map_or(&[], Vec::as_slice)
     }
-    pub fn unresolved(&self, member: MemberId) -> &[InitializationSite] {
-        self.external.get(&member).map_or(&[], Vec::as_slice)
-    }
     pub fn classes(&self) -> impl Iterator<Item = ClassId> + '_ {
         self.classes.iter().copied()
-    }
-    pub fn external_sites(&self) -> impl Iterator<Item = (MemberId, &InitializationSite)> {
-        self.external
-            .iter()
-            .flat_map(|(&member, sites)| sites.iter().map(move |site| (member, site)))
     }
     pub(crate) fn build(program: &Program<'_>, scans: MethodScans) -> Self {
         let mut facts = BytecodeFacts::default();
@@ -96,7 +86,6 @@ impl InitializationPlan {
     ) -> Self {
         let mut plan = Self {
             sites: HashMap::default(),
-            external: HashMap::default(),
             classes: BTreeSet::new(),
             statistics: InitializationStatistics {
                 candidate_methods: original.candidate_methods,
@@ -111,26 +100,26 @@ impl InitializationPlan {
             for site in sites {
                 let target = program.id(&site.class);
                 if needs_trigger(program, member.class, target, &site.class) {
-                    plan.record(member, site, target.filter(|&id| program.is_own(id)));
+                    if let Some(own) = target.filter(|&id| program.is_own(id)) {
+                        plan.record(member, site, own);
+                    } else {
+                        plan.statistics.trigger_sites += 1;
+                        plan.sites.entry(member).or_default().push(site);
+                    }
                 }
             }
         }
         for (member, site, target) in &original.constants {
-            plan.record(*member, site.clone(), Some(*target));
+            plan.record(*member, site.clone(), *target);
         }
         plan.statistics.trigger_classes = plan.classes.len();
         plan
     }
 
-    fn record(&mut self, member: MemberId, site: InitializationSite, target: Option<ClassId>) {
-        if let Some(target) = target {
-            self.classes.insert(target);
-            self.statistics.trigger_sites += 1;
-            self.sites.entry(member).or_default().push(site);
-        } else {
-            self.statistics.external_sites += 1;
-            self.external.entry(member).or_default().push(site);
-        }
+    fn record(&mut self, member: MemberId, site: InitializationSite, target: ClassId) {
+        self.classes.insert(target);
+        self.statistics.trigger_sites += 1;
+        self.sites.entry(member).or_default().push(site);
     }
 }
 
@@ -270,9 +259,8 @@ fn needs_trigger(
         && !quiet_initialization(program, name)
 }
 
-/// CLDC's core value/buffer/exception classes expose no user-observable class
-/// initialization hook. This deliberately excludes mutable utility state (for
-/// example Random) and all vendor/optional SDK classes.
+/// Core `java/lang/*` classes with no user-observable `<clinit>` when boot
+/// declarations are omitted.
 fn core_initialization_is_quiet(name: &str) -> bool {
     matches!(
         name,
@@ -299,15 +287,47 @@ fn core_initialization_is_quiet(name: &str) -> bool {
     )
 }
 
+/// Core CLDC/MIDP platform packages that are guaranteed present on MIDP
+/// runtimes and expose no user-observable `<clinit>` callbacks. Optional JSRs
+/// (such as JSR-82 Bluetooth) are excluded because they may be absent at runtime.
+fn core_platform_package(name: &str) -> bool {
+    name.starts_with("java/")
+        || name.starts_with("javax/microedition/lcdui/")
+        || name.starts_with("javax/microedition/midlet/")
+        || name.starts_with("javax/microedition/io/")
+        || name.starts_with("javax/microedition/rms/")
+}
+
 pub(crate) fn quiet_initialization(program: &Program<'_>, name: &str) -> bool {
     // Program construction has already checked the superclass chain for cycles.
     let mut current = Some(name);
     while let Some(name) = current {
-        let Some(id) = program.id(name).filter(|&id| program.is_own(id)) else {
-            return core_initialization_is_quiet(name) && program.can_use_platform_contract(name);
+        let Some(id) = program.id(name) else {
+            return core_initialization_is_quiet(name);
         };
         let class = program.class(id);
+        if program.is_bundled(id) {
+            if !core_platform_package(name) {
+                return false;
+            }
+            current = class.super_name.as_deref();
+            continue;
+        }
         if class.methods.iter().any(|method| method.name == "<clinit>") {
+            return false;
+        }
+        if class.interfaces.iter().any(|iface| {
+            program.id(iface).is_some_and(|iface_id| {
+                !program.is_bundled(iface_id) && {
+                    let iface = program.class(iface_id);
+                    iface.methods.iter().any(|m| m.name == "<clinit>")
+                        && iface.methods.iter().any(|m| {
+                            m.access_flags & (crate::classfile::ABSTRACT | crate::classfile::STATIC)
+                                == 0
+                        })
+                }
+            })
+        }) {
             return false;
         }
         current = class.super_name.as_deref();

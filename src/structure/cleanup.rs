@@ -48,8 +48,12 @@ pub(super) struct Recovery {
 }
 
 impl Recovery {
-    pub fn lower(self, source: Option<SourceHandlers<'_>>) -> crate::Result<StructuredMethod> {
-        let mut result = self.regions.lower(source)?;
+    pub fn lower(
+        self,
+        source: Option<SourceHandlers<'_>>,
+        leaf_budget: usize,
+    ) -> crate::Result<StructuredMethod> {
+        let mut result = self.regions.lower(source, leaf_budget)?;
         result.suppressed_monitors = self.suppressed_monitors;
         Ok(result)
     }

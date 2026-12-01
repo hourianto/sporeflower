@@ -5,9 +5,7 @@
 //! This module neither selects extraction boundaries nor proves that moving an
 //! operation across a constructor, allocation, or publication boundary is legal.
 use super::scheduled::ValueUse;
-use super::{
-    BlockId, IrBlock, Local, LocalId, Member, MethodIr, Statement, Value, ValueId, ValueKind,
-};
+use super::{BlockId, IrBlock, Local, LocalId, MethodIr, Statement, Value, ValueId, ValueKind};
 use crate::Result;
 use crate::hash::HashMap;
 use anyhow::{Context, ensure};
@@ -15,7 +13,6 @@ use anyhow::{Context, ensure};
 struct Binding {
     local: LocalId,
     reference: ValueId,
-    field: Option<(Member, Option<ValueId>)>,
 }
 
 pub(crate) struct Rebinder<'a> {
@@ -82,14 +79,7 @@ impl<'a> Rebinder<'a> {
     }
 
     pub fn bind_local(&mut self, source: LocalId, local: LocalId, reference: ValueId) {
-        self.bindings.insert(
-            source,
-            Binding {
-                local,
-                reference,
-                field: None,
-            },
-        );
+        self.bindings.insert(source, Binding { local, reference });
     }
 
     pub fn declare(
@@ -112,18 +102,8 @@ impl<'a> Rebinder<'a> {
         reference
     }
 
-    /// A transported local still has a parameter/catch binding, but its reads
-    /// and committed writes use the carrier field during the copied body.
-    pub fn bind_field(&mut self, source: LocalId, field: Member, receiver: Option<ValueId>) {
-        self.bindings.get_mut(&source).unwrap().field = Some((field, receiver));
-    }
-
     pub fn local(&self, source: LocalId) -> LocalId {
         self.bindings[&source].local
-    }
-
-    pub fn reference(&self, source: LocalId) -> ValueId {
-        self.bindings[&source].reference
     }
 
     pub fn value(&mut self, target: &mut MethodIr, usage: ValueUse) -> Result<ValueId> {
@@ -133,18 +113,7 @@ impl<'a> Rebinder<'a> {
                 .bindings
                 .get(&local)
                 .context("fragment reads an unbound local")?;
-            let Some((field, receiver)) = &binding.field else {
-                return Ok(binding.reference);
-            };
-            let mut value = self.source.values[source].clone();
-            value.kind = ValueKind::Field {
-                field: field.clone(),
-                receiver: *receiver,
-            };
-            value.local = None;
-            value.ty = self.source.locals[local].ty.clone();
-            value.block = self.origin;
-            return Ok(target.values.push(value));
+            return Ok(binding.reference);
         }
         if let Some(&value) = self.definitions.get(&source) {
             return Ok(value);
@@ -164,10 +133,6 @@ impl<'a> Rebinder<'a> {
                 .bindings
                 .get(&local)
                 .context("fragment writes an unbound local")?;
-            ensure!(
-                binding.field.is_none(),
-                "embedded local write requires local storage"
-            );
             let local = binding.local;
             // A postfix result is the old value. Its committed RHS is still a
             // definition, even when that RHS is bound to the updated local.
@@ -188,7 +153,6 @@ impl<'a> Rebinder<'a> {
         value.local = value
             .local
             .and_then(|local| self.bindings.get(&local))
-            .filter(|binding| binding.field.is_none())
             .map(|binding| binding.local);
         value.block = self
             .blocks
@@ -205,18 +169,9 @@ impl<'a> Rebinder<'a> {
             .bindings
             .get(&local)
             .context("fragment writes an unbound local")?;
-        Ok(if let Some((field, receiver)) = &binding.field {
-            Statement::PutField {
-                pc: None,
-                field: field.clone(),
-                receiver: *receiver,
-                value: value.value(),
-            }
-        } else {
-            Statement::Assign {
-                local: binding.local,
-                value,
-            }
+        Ok(Statement::Assign {
+            local: binding.local,
+            value,
         })
     }
 
@@ -269,14 +224,6 @@ impl<'a> Rebinder<'a> {
         self.origin = self.blocks[&source];
         let caught_exception = body.caught_exception.map(|value| self.definitions[&value]);
         let mut statements = Vec::new();
-        if let Some(caught) = body.caught_exception
-            && let Some(local) = self.source.values[caught].local
-            && self.bindings[&local].field.is_some()
-        {
-            // Catch binding is an implicit write, just like an Assign when
-            // its storage has been transported into a carrier field.
-            statements.push(self.store(local, ValueUse::Reference(caught_exception.unwrap()))?);
-        }
         for statement in &body.statements {
             statements.push(self.statement(target, statement)?);
         }

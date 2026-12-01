@@ -3,8 +3,8 @@
 //! can wait on them. Only compact per-method summaries survive a scan.
 use super::{ClassId, InvocationTargets, MemberId, Program};
 use crate::{
-    hash::HashMap, initialization::InitializationPlan, ir::boolean_producers::Summary as Booleans,
-    semantics::class_names::Consumers, throws::ThrowsPlan,
+    hash::HashMap, initialization::InitializationPlan, semantics::class_names::Consumers,
+    throws::ThrowsPlan,
 };
 use std::sync::{Arc, OnceLock, RwLock};
 
@@ -41,11 +41,11 @@ impl MethodScans {
 pub(super) struct Analyses {
     pub(super) invocation_targets: RwLock<HashMap<(ClassId, MemberId), Arc<InvocationTargets>>>,
     pub(super) constructor_receivers: RwLock<HashMap<MemberId, bool>>,
-    booleans: OnceLock<Booleans>,
     class_names: OnceLock<Consumers>,
     throws: OnceLock<ThrowsPlan>,
     initialization: OnceLock<InitializationPlan>,
     inspection: OnceLock<InitializationPlan>,
+    canonical_booleans: OnceLock<bool>,
 }
 
 /// Build outside the lock. A Rayon worker can pick up another task that needs
@@ -57,12 +57,6 @@ fn prepare<T>(slot: &OnceLock<T>, build: impl FnOnce() -> T) {
 }
 
 impl Program<'_> {
-    pub(super) fn boolean_producers(&self) -> &Booleans {
-        self.analyses
-            .booleans
-            .get_or_init(|| Booleans::build(self, MethodScans::Serial))
-    }
-
     pub(crate) fn class_name_consumers(&self) -> &Consumers {
         self.analyses
             .class_names
@@ -91,15 +85,21 @@ impl Program<'_> {
     /// parallel work; serial callers may still request each summary lazily.
     pub fn prepare_source(&mut self, preserve_bytecode: bool) {
         self.prepare_source_initialization(preserve_bytecode);
+        prepare(&self.analyses.canonical_booleans, || {
+            crate::ir::type_facts::all_booleans_canonical(self, MethodScans::Workers)
+        });
         self.prepare_analysis();
     }
 
-    /// Eagerly compute the Boolean and checked-exception summaries in the
-    /// current pool; standalone clients may also request them lazily.
+    pub(crate) fn canonical_booleans(&self) -> bool {
+        *self.analyses.canonical_booleans.get_or_init(|| {
+            crate::ir::type_facts::all_booleans_canonical(self, MethodScans::Serial)
+        })
+    }
+
+    /// Eagerly compute checked-exception summaries in the current pool;
+    /// standalone clients may also request them lazily.
     pub fn prepare_analysis(&mut self) {
-        prepare(&self.analyses.booleans, || {
-            Booleans::build(self, MethodScans::Workers)
-        });
         self.prepare_source_throws();
     }
 

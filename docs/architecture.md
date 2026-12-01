@@ -19,14 +19,12 @@ mappings, and allocates names. Reciprocal `InnerClasses` records identify
 enclosing classes before name allocation. The source-unit planner and JAR
 remapper use that relation when an owner changes names. Names are fixed before
 class workers start.
-`Program::prepare_source` computes initialization, Boolean and checked-exception
-facts before naming. All three merge per-method results in declaration order.
-Native preparation uses the caller's Rayon pool. Browser sessions and lazy
-queries use serial scans. Bundled declarations carry platform implementation
-facts, and an explicit classpath replacement supersedes those facts along with
-the declaration. Both output modes share the original final-field writes, constant reads
-and allocation candidates. Each mode checks where its scheduled expressions
-place the candidate allocations, since their initialization sites can differ.
+`Program::prepare_source` computes initialization and checked-exception facts
+before naming. Both merge per-method results in declaration order. Native
+preparation uses the caller's Rayon pool. Browser sessions and lazy queries use
+serial scans. Bundled declarations carry platform implementation facts, and an
+explicit classpath replacement supersedes those facts along with the declaration.
+Both output modes share the original final-field writes and constant reads.
 The CLI then emits classes in parallel. Methods within a class share
 imports and support members and are processed in order.
 
@@ -51,8 +49,8 @@ The main entry is `java::decompile_class`; its method path crosses these boundar
 |---|---|---|
 | Decode and build control flow | Decode the method's `Code` attribute, normalize legacy JSR subroutines, and retain ordered exception handlers. | `cfg::PreparedCode`: instructions, control-flow graph and original bytecode locations. See `src/cfg/prepared.rs`. |
 | Lift and schedule | Simulate JVM frames, join values and recover expressions using program facts and selected initialization triggers. Choose local storage while preserving operation order and exception state. | `ir::MethodIr`: values, blocks and locals. See `src/ir/mod.rs` and `src/ir/schedule.rs`. |
-| Prepare Java target operations | Preserve linkage failures and lower allocations that Java cannot express directly. | A Java-target graph and allocation helpers. See `src/java/prepare.rs`. |
-| Freeze statement locations | Split nonthrowing prefixes from protected blocks so Java can see assignments before their `try` scopes. | Immutable `structure::PreparedIr`, bundled with helpers in `java::prepare::PreparedBody`. See `src/structure/prepare.rs`. |
+| Prepare Java target operations | Preserve linkage failures that Java cannot express directly. | A Java-target graph. See `src/java/prepare.rs`. |
+| Freeze statement locations | Split nonthrowing prefixes from protected blocks so Java can see assignments before their `try` scopes. | Immutable `structure::PreparedIr`. See `src/structure/prepare.rs`. |
 | Recover control flow | Prove cleanup/monitor regions and express branches, loops, switches and handlers as a tree. Select a fallback representation when ordinary regions do not fit. | `structure::StructuredMethod`, referring to the prepared graph. See `src/structure/mod.rs`. |
 | Lower to source | Bind expressions while lowering control flow; resolve conversions, overloads and qualification, and record intrinsic checked effects. | One bound source tree and declaration requirements. See `src/java/source/lower.rs`, `src/java/source/bind.rs` and `src/java/expr.rs`. |
 | Simplify source | Settle choices and loops, substitute single-write/single-read bindings and normalize expressions using ordered evaluation effects. | The same tree, independent of scheduled IR. See `src/java/source/simplify.rs`. |
@@ -62,11 +60,11 @@ The main entry is `java::decompile_class`; its method path crosses these boundar
 Constructor and interface initialization lowering may extract additional method
 graphs. Each extracted graph needs its own `PreparedIr` and source plan.
 `ir::fragments` handles rebinding values, locals and blocks;
-`java::constructors`, `java::allocations` and `java::interfaces` own the respective
-Java representations. Allocation and interface helpers select ordinary IR blocks
-and use the same fragment copier. Scheduled liveness determines which local
-values cross a helper boundary. Interface extraction advances from one field
-publication to the next, preserving callbacks that observe partial initialization.
+`java::constructors` and `java::interfaces` own the respective Java
+representations. Interface helpers select ordinary IR blocks and use the shared
+fragment copier. Scheduled liveness determines which local values cross a helper
+boundary. Interface extraction advances from one field publication to the next,
+preserving callbacks that observe partial initialization.
 Constructor, array and ordinary operands share scheduled first-use capture
 recovery. It folds bindings only in their original evaluation order; optional
 choice arms, intervening effects and handler-visible writes keep explicit storage.
@@ -93,12 +91,10 @@ storage boundaries and copies, and reconciles storage types and lifetimes.
 Coalescing keeps a loop counter separate from a literal-default result in a
 different JVM slot, preserving bounded search loops after storage is simplified.
 Sibling exception snapshots use the same interference proof as direct copies.
-Primitive snapshots can share an original constant's binding instead of
-repeating initialization at each throw point. Nulls share it only without debug
-local declarations and when all uses are exception snapshots, preserving named
-resource types and literal nulls used by later resets.
-Available-copy facts retain exact
-integral contents through a conversion only when both storage types preserve them.
+In methods with exception handlers, an explicit literal store transported across
+blocks or into an exception snapshot keeps its original binding under its
+unanimous phi type so coalescing can merge it with the variable instead of
+repeating edge initializers.
 Before coalescing, local-update recovery uses original slot writes, ordered
 evaluation and liveness to distinguish the old result of `i++` from its new
 stored value. The source tree only chooses the spelling of the proved update.
@@ -179,14 +175,14 @@ See `src/structure/finally/`,
 
 Java type rules depend on the expression that will actually be emitted. Binding
 therefore owns conversions and overload selection, including conditional
-expressions and narrow storage. Truth tests and boolean values also differ: a
-nonzero test is not always equivalent to the conversion of a raw JVM boolean
-slot. Use the canonical-value facts and the consumer's test/value context when
-folding them. The text writer has no program-analysis context and must not make
-these decisions.
+expressions and narrow storage. `ir::type_facts::CanonicalBooleans` combines an
+inductive whole-application check (for closed applications) with an intra-method
+fallback for partial inputs or JARs that store non-`0`/`1` integers in `Z` slots,
+preserving exact-one equality and bitwise operations when a producer is unverified.
+The text writer has no program-analysis context and must not make these decisions.
 
 Lowering constructs bound source directly, retaining local identities, apparent
-Java types, literal values, Boolean proofs and explicit conversions. Temporary
+Java types, literal values, local Boolean proofs and explicit conversions. Temporary
 identity supports declaration placement; field-publication facts support final-field
 checks. Static initializers retain publication identities for declaration recovery;
 binding clears them from other bodies before source simplification.
@@ -200,12 +196,11 @@ value conversion; the consumer determines which explicit casts remain. Calls
 retain types that select overloads, while assignments can use implicit conversions.
 Calls, fields, arrays, returns and monitor expressions use the same substitution
 rules; shared snapshots and named source bindings can retain their storage.
-Substitution can use one write and one read across the complete source body,
-including handlers and cleanup, or a confined straight-line lifetime ending in
-a definite overwrite or termination. Conditional writes do not end a lifetime.
-Handlers and cleanup that can observe the stored value prevent its removal.
-Independent decision arms can share temporary slots when each path defines them
-before reading them and no observer outside the decision needs their stores.
+Structured backward liveness (`source/simplify.rs`) tracks live locals across
+continuations, loops, handlers and cleanup blocks. A binding can be substituted
+when it is read once in the target statement, dead after that statement (or
+directly returned without enclosing cleanup), and not observed by an enclosing
+handler or cleanup.
 Substitution moves expressions only through a straight-line evaluation region,
 leaving repeated loop headers and nested exception scopes intact.
 `source/normalize.rs` owns value identities and contextual conversions in one
@@ -235,18 +230,6 @@ static blocks. Recovery splits only where no local spans the boundary; it can
 resume after that local's last use. Runtime assignments to final primitive or
 String fields stay in blocks when a declaration would create a compile-time
 constant and change initialization behavior.
-
-Boolean local recovery follows producers and uses together: copies, joins,
-eager Boolean operations and equality comparisons can share Boolean storage;
-arithmetic, indices and numeric signatures require numeric values. Program analysis
-reduces each original method to dependencies between fields, parameters and
-returns, then propagates these compact summaries. Invocation targets are shared
-with exception analysis. Loose classes and library inputs remain partial;
-application scope assumes the supplied classes contain the application's callers
-and writers. Input manifests with supplied entry classes select that scope;
-in-memory callers can select it explicitly. Platform callbacks and missing
-hierarchy information remain external inputs. Extracted helpers carry caller
-identity separately from original or captured parameter provenance.
 
 Raw expression recovery normalizes stack values and Boolean predicates before
 structuring; other storage joins stay structured. Source presentation considers
@@ -306,7 +289,9 @@ original filename.
 ## Recovery, failures and output
 
 Control-flow recovery collapses natural loops, assigns forward joins to their
-immediate dominators and emits unique-entry branch and switch arms directly.
+immediate dominators, emits unique-entry branch and switch arms directly, and
+inlines non-chained small handler-free leaf merges under a per-method cost
+budget when a later non-return merge would otherwise force an outer label.
 Loop ownership includes dominated exit corridors and whole subsequent natural
 loops belonging to a terminal branch. Their certified backedges remain inside
 the admitted region; partial ownership is rejected. Handler and opaque-region

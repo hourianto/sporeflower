@@ -338,10 +338,14 @@ impl RegionGraph {
         }
     }
 
-    pub fn lower(self, source: Option<SourceHandlers<'_>>) -> crate::Result<StructuredMethod> {
+    pub fn lower(
+        self,
+        source: Option<SourceHandlers<'_>>,
+        leaf_budget: usize,
+    ) -> crate::Result<StructuredMethod> {
         let eligibility =
             super::eligibility::Eligibility::for_source(&self.flow, &self.replacements, source);
-        let mut result = super::structure_graph_inner(&self.flow, &eligibility)?;
+        let mut result = super::structure_graph_with_budget(&self.flow, &eligibility, leaf_budget)?;
         result.body = super::installation::expand(result.body, &self.replacements);
         Ok(result)
     }

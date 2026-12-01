@@ -10,7 +10,7 @@ const MAX_RETURN_CHOICE_NODES: usize = 24;
 pub(super) fn place_defaults(
     body: &mut bound::Body,
     result: &bound::ValueType,
-    observers: &std::collections::BTreeSet<crate::ir::LocalId>,
+    observed: &dyn Fn(crate::ir::LocalId) -> bool,
 ) -> bool {
     let mut output = Vec::new();
     let mut changed = false;
@@ -20,7 +20,7 @@ pub(super) fn place_defaults(
             body,
         } = &mut statement
         {
-            changed |= place_exit_default(body, label, observers);
+            changed |= place_exit_default(body, label, observed);
         }
         let summary = evaluation::statement_effects(&mut statement);
         let candidate = owns_ladder(&statement, result)
@@ -31,7 +31,7 @@ pub(super) fn place_defaults(
             // equality. Select only defaults that it can recognize again.
             && super::normalize::same_value(&value, &value)
             && !summary.reads.contains_key(&local)
-            && (!summary.throws || !observers.contains(&local))
+            && (!summary.throws || !observed(local))
             && let Some(writes) = assignment_tree(&statement, local)
             && summary.writes.get(&local) == Some(&writes)
             && evaluation::effects(&mut value.clone()).discardable()
@@ -82,12 +82,12 @@ pub(super) fn place_defaults(
 fn place_exit_default(
     body: &mut bound::Body,
     exit: &str,
-    observers: &std::collections::BTreeSet<crate::ir::LocalId>,
+    observed: &dyn Fn(crate::ir::LocalId) -> bool,
 ) -> bool {
     let mut changed = false;
     if let Some(bound::Statement::If { yes, no, .. }) = body.last_mut() {
-        changed |= place_exit_default(yes, exit, observers);
-        changed |= place_exit_default(no, exit, observers);
+        changed |= place_exit_default(yes, exit, observed);
+        changed |= place_exit_default(no, exit, observed);
     }
     let Some((last, prefix)) = body.split_last_mut() else {
         return changed;
@@ -106,7 +106,7 @@ fn place_exit_default(
     evaluation::walk_body(prefix, &mut crossed);
     if prefix.is_empty()
         || crossed.reads.contains_key(&local)
-        || crossed.throws && observers.contains(&local)
+        || crossed.throws && observed(local)
         || !moving.discardable()
         || !moving.commutes(&crossed)
         || !closed_overrides(prefix, local, exit, &[])

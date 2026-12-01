@@ -245,3 +245,51 @@ fn captured_literal_does_not_publish_a_delayed_slot_store_before_a_throw() {
         );
     }
 }
+
+#[test]
+fn labeled_break_after_condition_keeps_assigned_local_live() {
+    let work = tempfile::tempdir().unwrap();
+    let original = work.path().join("original");
+    let generated = work.path().join("generated");
+    let rebuilt = work.path().join("rebuilt");
+    let java = work.path().join("LabeledBreakLive.java");
+    fs::write(
+        &java,
+        r#"public class LabeledBreakLive {
+    static int cursor;
+    static String[] items = {"a", "bb", "ccc"};
+    static String next() { return cursor < items.length ? items[cursor++] : null; }
+    static int find(int wanted) {
+        String found;
+        search: {
+            for (int i = 0; i < 3; i++) {
+                found = next();
+                if (found != null && found.length() == wanted) {
+                    break search;
+                }
+            }
+            found = null;
+        }
+        if (found != null) {
+            return found.length() * 10 + found.charAt(0);
+        }
+        return -1;
+    }
+    public static void main(String[] args) {
+        for (int wanted = 1; wanted <= 4; wanted++) {
+            cursor = 0;
+            System.out.println(find(wanted));
+        }
+    }
+}"#,
+    )
+    .unwrap();
+    compile(&java, &original);
+    let expected = crate::common::execute(&original, "LabeledBreakLive");
+    crate::common::decompile(&original, &generated);
+    crate::common::compile(&crate::common::sources(&generated), &rebuilt, None);
+    assert_eq!(
+        crate::common::execute(&rebuilt, "LabeledBreakLive"),
+        expected
+    );
+}

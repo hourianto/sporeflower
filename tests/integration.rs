@@ -3,7 +3,6 @@
 //! Register new test modules here; each case must keep its own temporary output.
 //! Run a module with `cargo test --test integration roundtrip::`.
 
-mod allocation_regions;
 mod api;
 mod api_inferred;
 mod boolean_equality;

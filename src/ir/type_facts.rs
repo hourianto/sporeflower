@@ -4,34 +4,13 @@
 //! range before its Java declaration can become narrower.
 use super::scheduled::ValueUse;
 use super::{
-    BinaryOp, Literal, LocalId, MethodIr, Statement, Terminator, ValueKind, local_effects,
+    BinaryOp, Literal, LocalId, MethodIr, Statement, Terminator, UpdateTarget, ValueId, ValueKind,
+    local_effects,
 };
 use crate::classfile::{JvmType, MethodDescriptor};
 use crate::index::IdVec;
+use crate::program::{MemberId, MethodScans, Program};
 use std::collections::VecDeque;
-
-/// A literal 0/1 anywhere in an eager AND tree bounds its result to 0/1.
-/// Definitions inspect their operation; scheduled references stop at mutable
-/// storage. Unscheduled SSA has no such bindings, so the same walk follows its
-/// immutable operands without treating declared Boolean types as evidence.
-pub(crate) fn has_boolean_mask(ir: &MethodIr, usage: ValueUse) -> bool {
-    let mut pending = vec![usage];
-    while let Some(usage) = pending.pop() {
-        if usage.local(ir).is_some() {
-            continue;
-        }
-        match ir.values[usage.value()].kind {
-            ValueKind::Literal(Literal::Int(0 | 1)) => return true,
-            ValueKind::Binary {
-                op: BinaryOp::And,
-                left,
-                right,
-            } => pending.extend([ValueUse::Reference(left), ValueUse::Reference(right)]),
-            _ => {}
-        }
-    }
-    false
-}
 
 /// Shared source-value dependencies, before an analysis chooses its seeds or
 /// fixed point. Definition nodes and mutable local reads occupy separate slots.
@@ -106,6 +85,276 @@ impl ValueGraph {
         }
         users
     }
+}
+
+/// Intra-method proof that a scheduled value or local only produces `0`/`1`.
+/// When `trust_z_inputs` is true (established by `all_booleans_canonical` for a
+/// closed application), `Z` parameters, fields, `[Z` loads and own/bundled `Z`
+/// calls are assumed canonical `0`/`1`; otherwise only locally proved values are.
+pub(crate) struct CanonicalBooleans {
+    canonical: Vec<bool>,
+}
+
+impl CanonicalBooleans {
+    pub(crate) fn build(ir: &MethodIr, program: &Program<'_>, trust_z_inputs: bool) -> Self {
+        let mut graph = ValueGraph::new(ir);
+        let count = graph.inputs.len();
+        let mut canonical = vec![true; count];
+        let mut is_and = vec![false; ir.values.len()];
+        for (local, &incoming) in graph.incoming.iter_enumerated() {
+            if incoming && !(trust_z_inputs && ir.locals[local].ty == JvmType::Boolean) {
+                canonical[ir.values.len() + local.index()] = false;
+            }
+        }
+        let trusted_owner = |owner: &str| {
+            program
+                .id(owner)
+                .is_some_and(|id| program.is_own(id) || program.is_bundled(id))
+        };
+        for (id, value) in ir.values.iter_enumerated() {
+            match &value.kind {
+                ValueKind::Literal(Literal::Int(0 | 1))
+                | ValueKind::InstanceOf { .. }
+                | ValueKind::Alias(_)
+                | ValueKind::InlineAssign { .. }
+                | ValueKind::Select { .. } => {}
+                ValueKind::Field { field, .. }
+                    if trust_z_inputs
+                        && value.ty == JvmType::Boolean
+                        && trusted_owner(&field.owner) => {}
+                ValueKind::ArrayLoad { .. } if trust_z_inputs && value.ty == JvmType::Boolean => {}
+                ValueKind::Call { method, .. }
+                    if trust_z_inputs
+                        && value.ty == JvmType::Boolean
+                        && trusted_owner(&method.owner) => {}
+                ValueKind::Binary {
+                    op: BinaryOp::And,
+                    left,
+                    right,
+                } => {
+                    is_and[id.index()] = true;
+                    graph.require(ir, id.index(), ValueUse::Reference(*left));
+                    graph.require(ir, id.index(), ValueUse::Reference(*right));
+                }
+                ValueKind::Binary {
+                    op: BinaryOp::Or | BinaryOp::Xor,
+                    left,
+                    right,
+                } => {
+                    graph.require(ir, id.index(), ValueUse::Reference(*left));
+                    graph.require(ir, id.index(), ValueUse::Reference(*right));
+                }
+                ValueKind::CompoundUpdate {
+                    op: BinaryOp::And,
+                    target,
+                    right,
+                    ..
+                } if value.ty == JvmType::Boolean => {
+                    let target_ok = trust_z_inputs
+                        && match target {
+                            UpdateTarget::Field { field, .. } => trusted_owner(&field.owner),
+                            UpdateTarget::Array { .. } => true,
+                        };
+                    if !target_ok {
+                        graph.require(ir, id.index(), ValueUse::Reference(*right));
+                    }
+                }
+                ValueKind::CompoundUpdate {
+                    op: BinaryOp::Or | BinaryOp::Xor,
+                    target,
+                    right,
+                    ..
+                } if value.ty == JvmType::Boolean => {
+                    let target_ok = trust_z_inputs
+                        && match target {
+                            UpdateTarget::Field { field, .. } => trusted_owner(&field.owner),
+                            UpdateTarget::Array { .. } => true,
+                        };
+                    if target_ok {
+                        graph.require(ir, id.index(), ValueUse::Reference(*right));
+                    } else {
+                        canonical[id.index()] = false;
+                    }
+                }
+                _ => canonical[id.index()] = false,
+            }
+        }
+        let users = graph.users();
+        let mut pending: Vec<usize> = (0..count).filter(|&i| !canonical[i]).collect();
+        while let Some(node) = pending.pop() {
+            for &user in &users[node] {
+                if !canonical[user] {
+                    continue;
+                }
+                let failed = if user < ir.values.len() && is_and[user] {
+                    graph.inputs[user].iter().all(|&input| !canonical[input])
+                } else {
+                    true
+                };
+                if failed {
+                    canonical[user] = false;
+                    pending.push(user);
+                }
+            }
+        }
+        Self { canonical }
+    }
+
+    pub(crate) fn value(&self, ir: &MethodIr, usage: ValueUse) -> bool {
+        self.canonical[ValueGraph::node(ir, usage)]
+    }
+
+    pub(crate) fn local(&self, ir: &MethodIr, local: LocalId) -> bool {
+        self.canonical[ir.values.len() + local.index()]
+    }
+}
+
+/// Inductive whole-application proof: if a closed application has no external
+/// non-bundled `Z` producers and every `Z` sink (field store, `[Z` store, `Z`
+/// argument, `Z` return) receives a value proved `0`/`1` under canonical `Z`
+/// inputs, then no execution can ever place a non-`0`/`1` value in a `Z` slot.
+pub(crate) fn all_booleans_canonical(program: &Program<'_>, scans: MethodScans) -> bool {
+    if !program.application_scope() {
+        return false;
+    }
+    let mut members = Vec::new();
+    for class_id in 0..program.classes().len() {
+        if !program.is_own(class_id) {
+            break;
+        }
+        let class = program.class(class_id);
+        let incomplete = !program.complete_hierarchy(class_id);
+        for (index, method) in class.methods.iter().enumerate() {
+            if method.code.is_none() {
+                if method.access_flags & crate::classfile::NATIVE != 0
+                    && method.descriptor.ends_with(")Z")
+                {
+                    return false;
+                }
+                continue;
+            }
+            // A non-private, non-static method taking a boolean parameter can
+            // be invoked by an unseen framework or classpath caller when the
+            // class hierarchy is incomplete or overrides a non-own, non-bundled
+            // ancestor method.
+            if method.access_flags & (crate::classfile::PRIVATE | crate::classfile::STATIC) == 0
+                && !method.name.starts_with('<')
+                && method
+                    .descriptor
+                    .split(')')
+                    .next()
+                    .is_some_and(|params| params.contains('Z'))
+                && (incomplete
+                    || program.ancestors(class_id).iter().any(|&ancestor| {
+                        !program.is_own(ancestor)
+                            && !program.is_bundled(ancestor)
+                            && program
+                                .declared_method(ancestor, &method.name, &method.descriptor)
+                                .is_some()
+                    }))
+            {
+                return false;
+            }
+            members.push(MemberId {
+                class: class_id,
+                index,
+            });
+        }
+    }
+    scans
+        .map(members.into_iter(), |member| {
+            method_sinks_canonical(program, member)
+        })
+        .all(|ok| ok)
+}
+
+fn method_sinks_canonical(program: &Program<'_>, member: MemberId) -> bool {
+    let class = program.class(member.class);
+    let method = &class.methods[member.index];
+    let Ok(ir) = crate::ir::decompile_method(class, method) else {
+        return false;
+    };
+    let facts = CanonicalBooleans::build(&ir, program, true);
+    let check = |value: ValueId| facts.value(&ir, ValueUse::Reference(value));
+    let check_args = |descriptor: &str, args: &[ValueId]| -> bool {
+        if !descriptor.contains('Z') {
+            return true;
+        }
+        let Ok(parsed) = MethodDescriptor::parse(descriptor) else {
+            return false;
+        };
+        parsed
+            .parameters
+            .iter()
+            .zip(args)
+            .all(|(ty, &arg)| *ty != JvmType::Boolean || check(arg))
+    };
+    for (id, value) in ir.values.iter_enumerated() {
+        match &value.kind {
+            ValueKind::Call { method, args, .. } => {
+                if !check_args(&method.descriptor, args) {
+                    return false;
+                }
+            }
+            ValueKind::New {
+                descriptor, args, ..
+            } => {
+                if !check_args(descriptor, args) {
+                    return false;
+                }
+            }
+            ValueKind::ArrayInitializer {
+                element_type: JvmType::Boolean,
+                values,
+                ..
+            } => {
+                if !values.iter().copied().all(check) {
+                    return false;
+                }
+            }
+            ValueKind::Update { target, .. } | ValueKind::CompoundUpdate { target, .. } => {
+                let writes_bool = match target {
+                    UpdateTarget::Field { field, .. } => field.descriptor == "Z",
+                    UpdateTarget::Array { array, .. } => {
+                        matches!(&ir.values[*array].ty, JvmType::Array(inner) if **inner == JvmType::Boolean)
+                    }
+                };
+                if writes_bool && !facts.value(&ir, ValueUse::Definition(id)) {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+    }
+    for block in &ir.blocks {
+        for statement in &block.statements {
+            match statement {
+                Statement::PutField { field, value, .. } if field.descriptor == "Z" => {
+                    if !check(*value) {
+                        return false;
+                    }
+                }
+                Statement::ArrayStore { array, value, .. } if matches!(&ir.values[*array].ty, JvmType::Array(inner) if **inner == JvmType::Boolean) => {
+                    if !check(*value) {
+                        return false;
+                    }
+                }
+                Statement::ConstructorCall { method, args, .. }
+                    if !check_args(&method.descriptor, args) =>
+                {
+                    return false;
+                }
+                _ => {}
+            }
+        }
+        if ir.return_type == JvmType::Boolean
+            && let Terminator::Return(Some(value)) = block.terminator
+            && !check(value)
+        {
+            return false;
+        }
+    }
+    true
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

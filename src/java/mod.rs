@@ -2,10 +2,8 @@
 //! The writer does no bytecode repair and never substitutes a successful body
 //! for an unsupported method: failures are explicit in both source and counts.
 
-mod allocations;
 mod array_literals;
 mod body;
-mod boolean_values;
 mod boundary;
 mod class_names;
 mod constructors;
@@ -713,11 +711,9 @@ fn lower_method(
     if method.code.is_none() {
         return Ok(RenderedMethod::default());
     }
-    let prepared = prepare::PreparedBody::new(cx, linkage, member, parameter_names)?;
-    let allocation_declarations = prepared.helpers.render(cx, member)?;
-    let prepared = prepared.ir;
+    let prepared = prepare::body(cx, linkage, member, parameter_names)?;
     let constructor = method.name == "<init>";
-    let mut rendered = if constructor {
+    Ok(if constructor {
         let defaults = fields.constructor_defaults(program, member.class, prepared.ir());
         constructors::render(cx, prepared, member, &defaults)?
     } else {
@@ -733,10 +729,7 @@ fn lower_method(
             declarations: String::new(),
             initializers: body.initializers,
         }
-    };
-    rendered.fallback |= allocation_declarations.fallback;
-    rendered.declarations = allocation_declarations.text + &rendered.declarations;
-    Ok(rendered)
+    })
 }
 
 fn method_header(

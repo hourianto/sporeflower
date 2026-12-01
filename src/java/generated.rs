@@ -251,3 +251,7 @@ impl Carrier {
         out.close("}");
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/java_generated.rs"]
+mod tests;

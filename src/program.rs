@@ -303,6 +303,9 @@ impl<'a> Program<'a> {
     pub fn is_own(&self, id: ClassId) -> bool {
         id < self.own_count
     }
+    pub(crate) fn is_bundled(&self, id: ClassId) -> bool {
+        id >= self.bundled_start
+    }
     /// A known CLDC contract applies when the caller omits the boot declarations
     /// or selects them from the bundled SDK. Supplied replacements take priority.
     pub(crate) fn can_use_platform_contract(&self, name: &str) -> bool {
@@ -314,7 +317,7 @@ impl<'a> Program<'a> {
     pub(crate) fn descendants(&self, id: ClassId) -> &[ClassId] {
         &self.descendants[id]
     }
-    pub(crate) fn application_scope(&self) -> bool {
+    pub fn application_scope(&self) -> bool {
         self.scope == AnalysisScope::Application
     }
     pub(crate) fn complete_hierarchy(&self, class: ClassId) -> bool {
@@ -364,29 +367,6 @@ impl<'a> Program<'a> {
             },
         )
     }
-    /// Original return producers cover exact calls and the supplied application's
-    /// virtual implementations. External declarations alone do not prove bits.
-    pub(crate) fn canonical_boolean_return(
-        &self,
-        caller: Option<ClassId>,
-        kind: crate::ir::InvokeKind,
-        method: &crate::ir::Member,
-    ) -> bool {
-        self.boolean_producers()
-            .canonical_return(self, caller, kind, method)
-    }
-    /// A certificate for this exact platform body, independent of overrides.
-    /// Virtual families must also require every supplied overriding body.
-    pub(crate) fn canonical_boolean_api_implementation(&self, target: MemberId) -> bool {
-        let method = self.method(target);
-        target.class >= self.bundled_start
-            && method.access_flags & STATIC == 0
-            && crate::api::boolean_predicate(
-                &self.class(target.class).name,
-                &method.name,
-                &method.descriptor,
-            )
-    }
     pub(crate) fn exact_method(
         &self,
         caller: Option<ClassId>,
@@ -427,68 +407,6 @@ impl<'a> Program<'a> {
             }
         };
         exact.then_some(target)
-    }
-    /// Canonical writes observed in the supplied application, including
-    /// feedback through other fields and application call arguments.
-    pub(crate) fn canonical_boolean_field(&self, field: &crate::ir::Member) -> bool {
-        field.descriptor == "Z"
-            && self
-                .resolve_field(&field.owner, &field.name, &field.descriptor)
-                .is_some_and(|field| {
-                    self.is_own(field.class) && self.boolean_producers().field(field)
-                })
-    }
-    pub(crate) fn canonical_boolean_parameter(&self, method: MemberId, index: usize) -> bool {
-        self.is_own(method.class) && self.boolean_producers().parameter(method, index)
-    }
-    /// A supplied application implementation may also receive API callbacks.
-    /// Include interfaces adopted by descendants which inherit the body, and
-    /// keep missing hierarchy metadata open rather than guessing its contract.
-    pub(crate) fn external_method_inputs(&self, member: MemberId) -> bool {
-        let method = self.method(member);
-        if method.access_flags & PRIVATE != 0 {
-            return false;
-        }
-        if !self.application_scope() {
-            return true;
-        }
-        if method.access_flags & STATIC != 0 || method.name.starts_with('<') {
-            return false;
-        }
-        self.descendants(member.class).iter().copied().any(|class| {
-            if class != member.class && !self.ancestors(class).contains(&member.class)
-                || self.resolve_method(&self.class(class).name, &method.name, &method.descriptor)
-                    != Some(member)
-            {
-                return false;
-            }
-            if !self.is_own(class) {
-                return true;
-            }
-            std::iter::once(class)
-                .chain(self.ancestors(class).iter().copied())
-                .any(|ancestor| {
-                    let declaration = self.class(ancestor);
-                    let external = !self.is_own(ancestor)
-                        && self
-                            .declared_method(ancestor, &method.name, &method.descriptor)
-                            .is_some_and(|contract| {
-                                let flags = self.method(contract).access_flags;
-                                flags & (PRIVATE | STATIC) == 0
-                                    && self.visible_from(flags, ancestor, class)
-                            });
-                    external
-                        || declaration
-                            .super_name
-                            .iter()
-                            .chain(&declaration.interfaces)
-                            .any(|parent| {
-                                self.id(parent).is_none()
-                                    && (parent != "java/lang/Object"
-                                        || implicit_object_member(&method.name, &method.descriptor))
-                            })
-                })
-        })
     }
     pub fn method_throws(&self, member: MemberId) -> &[String] {
         self.throws_plan().declared(member)

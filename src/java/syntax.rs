@@ -272,8 +272,7 @@ impl Expr {
         }
     }
 
-    /// Positive evidence that this Boolean expression produces exactly 0/1.
-    /// A Boolean descriptor alone deliberately supplies no such evidence.
+    /// Positive intra-method evidence that this Boolean expression produces 0/1.
     pub fn canonical_boolean(&self) -> bool {
         self.facts.canonical_boolean
     }
@@ -394,9 +393,6 @@ impl Expr {
         }
     }
 
-    /// Negation of a control-flow test observes truth, not raw Boolean bits.
-    /// General prefix construction deliberately retains double negation when
-    /// it materializes a canonical 0/1 value from a legacy Boolean producer.
     pub fn negated_test(self) -> Self {
         self.negated(true)
     }

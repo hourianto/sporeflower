@@ -26,6 +26,7 @@ pub enum Helper {
     CompareDoubleLess,
     CompareDoubleGreater,
     ResourceLookup,
+    InitializeClass,
 }
 
 impl Helper {
@@ -37,6 +38,7 @@ impl Helper {
             Self::CompareDoubleLess => "$sf$cmpDoubleL",
             Self::CompareDoubleGreater => "$sf$cmpDoubleG",
             Self::ResourceLookup => "$sf$resource",
+            Self::InitializeClass => "$sf$initClass",
         }
     }
     pub fn source(self, name: &str, names: &NamePlan) -> String {
@@ -47,6 +49,11 @@ impl Helper {
             Self::CompareDoubleLess => ("double", "if (a != a || b != b) return -1; "),
             Self::CompareDoubleGreater => ("double", "if (a != a || b != b) return 1; "),
             Self::ResourceLookup => return super::resources::helper_source(name, names),
+            Self::InitializeClass => {
+                return format!(
+                    "private static void {name}(java.lang.Class c) {{ try {{ ((java.lang.Class) null).forName(c.getName()); }} catch (java.lang.ClassNotFoundException e) {{ throw new java.lang.Error(e.getMessage()); }} }}"
+                );
+            }
         };
         format!(
             "private static int {name}({ty} a, {ty} b) {{ {nan}return a < b ? -1 : a == b ? 0 : 1; }}"
@@ -58,10 +65,7 @@ pub struct ExprPlanner<'a, 'b> {
     pub cx: &'a super::context::EmissionContext<'a, 'b>,
     pub ir: &'a MethodIr,
     pub member: Option<MemberId>,
-    /// The descriptor whose parameter indexes this body still uses. Extracted
-    /// bodies retain `member` for original call resolution but clear this origin.
-    pub(super) parameter_member: Option<MemberId>,
-    pub(super) booleans: std::cell::OnceCell<super::boolean_values::CanonicalBooleans>,
+    pub(super) booleans: std::cell::OnceCell<crate::ir::type_facts::CanonicalBooleans>,
     pub(super) semantics: std::cell::OnceCell<Option<crate::semantics::Analysis>>,
     pub(super) shared_semantics:
         Option<&'a std::cell::OnceCell<Option<crate::semantics::Analysis>>>,
@@ -85,7 +89,6 @@ impl<'a, 'b> ExprPlanner<'a, 'b> {
                 == cx.options.mappings.map(std::ptr::from_ref)
         );
         let mut planner = cx.expressions(self.ir, self.member);
-        planner.parameter_member = self.parameter_member;
         planner.shared_semantics = Some(self.shared_semantics.unwrap_or(&self.semantics));
         planner
     }
@@ -210,23 +213,22 @@ impl ExprPlanner<'_, '_> {
             })
     }
 
+    fn boolean_facts(&self) -> &crate::ir::type_facts::CanonicalBooleans {
+        self.booleans.get_or_init(|| {
+            crate::ir::type_facts::CanonicalBooleans::build(
+                self.ir,
+                self.cx.program,
+                self.cx.program.canonical_booleans(),
+            )
+        })
+    }
+
     pub(super) fn canonical_boolean(&self, usage: ValueUse) -> bool {
         self.boolean_facts().value(self.ir, usage)
     }
 
     pub(super) fn canonical_local(&self, local: crate::ir::LocalId) -> bool {
         self.ir.locals[local].ty == JvmType::Boolean && self.boolean_facts().local(self.ir, local)
-    }
-
-    fn boolean_facts(&self) -> &super::boolean_values::CanonicalBooleans {
-        self.booleans.get_or_init(|| {
-            super::boolean_values::CanonicalBooleans::build(
-                self.ir,
-                self.cx.program,
-                self.member.map(|member| member.class),
-                self.parameter_member,
-            )
-        })
     }
 
     /// A removable constant leaves the other eager operand evaluated once.
@@ -426,7 +428,19 @@ impl ExprPlanner<'_, '_> {
             if (root || self.ir.values[id].local.is_none())
                 && let ValueKind::Literal(Literal::Int(v)) = value.kind
             {
+                if !matches!(v, 0 | 1) {
+                    self.cx.record_diagnostics([format!(
+                        "raw boolean integer {v} at bytecode {} normalized to true",
+                        value.pc
+                    )]);
+                }
                 return Ok((Expr::boolean(v != 0), SourceType::value(expected)));
+            }
+            if !self.canonical_boolean(ValueUse::Reference(id)) {
+                self.cx.record_diagnostics([format!(
+                    "non-canonical integer value at bytecode {} normalized to boolean",
+                    value.pc
+                )]);
             }
             return Ok((
                 Expr::binary(
@@ -637,29 +651,37 @@ impl ExprPlanner<'_, '_> {
                 )
             }
             ValueKind::InitializeClass { class } => {
-                let owner = self.cx.program.id(class).ok_or_else(|| {
-                    anyhow::anyhow!("initialization trigger has no own class {class}")
-                })?;
-                let helper = self
+                if let Some(owner) = self
                     .cx
-                    .types
-                    .names
-                    .source_initialization_helper(
-                        self.cx.program,
-                        owner,
-                        self.cx.options.preserve_bytecode,
-                    )
-                    .ok_or_else(|| {
-                        anyhow::anyhow!("class {class} has no planned initialization trigger")
-                    })?;
-                let target = self.cx.types.qualifier(class);
-                if self.cx.program.class(owner).access_flags & 0x0200 != 0 {
-                    target
-                        .member(format!("{helper}$Trigger"))
-                        .member("initialize")
-                        .invoke(Vec::new())
+                    .program
+                    .id(class)
+                    .filter(|&id| self.cx.program.is_own(id))
+                {
+                    let helper = self
+                        .cx
+                        .types
+                        .names
+                        .source_initialization_helper(
+                            self.cx.program,
+                            owner,
+                            self.cx.options.preserve_bytecode,
+                        )
+                        .ok_or_else(|| {
+                            anyhow::anyhow!("class {class} has no planned initialization trigger")
+                        })?;
+                    let target = self.cx.types.qualifier(class);
+                    if self.cx.program.class(owner).access_flags & 0x0200 != 0 {
+                        target
+                            .member(format!("{helper}$Trigger"))
+                            .member("initialize")
+                            .invoke(Vec::new())
+                    } else {
+                        target.member(helper).invoke(Vec::new())
+                    }
                 } else {
-                    target.member(helper).invoke(Vec::new())
+                    let helper = self.cx.helper(Helper::InitializeClass);
+                    let target = self.cx.types.class(class);
+                    Expr::atom(helper).invoke(vec![Expr::atom(format!("{target}.class"))])
                 }
             }
             ValueKind::ArrayInitializer {
@@ -1763,7 +1785,8 @@ impl ExprPlanner<'_, '_> {
     ) -> Result<Option<Expr>> {
         let selected = self.ir.values[value].local.is_none()
             && matches!(self.ir.values[value].kind, ValueKind::Select { .. });
-        if !selected && self.value_type(value) != &JvmType::Boolean {
+        let is_bool = self.value_type(value) == &JvmType::Boolean;
+        if !selected && !is_bool {
             return Ok(None);
         }
         let usage = ValueUse::Reference(value);
@@ -1785,7 +1808,7 @@ impl ExprPlanner<'_, '_> {
                 expression
             }));
         }
-        if self.value_type(value) != &JvmType::Boolean {
+        if !is_bool {
             return Ok(None);
         }
         let expression = self.expression(value, false, 0)?;

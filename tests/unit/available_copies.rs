@@ -824,72 +824,6 @@ fn narrowing_truth_and_floating_conversions_are_not_assumed_identical() {
 }
 
 #[test]
-fn integral_snapshot_copies_preserve_only_representable_known_contents() {
-    for (number, from, to, exact) in [
-        (0, JvmType::Int, JvmType::Boolean, true),
-        (1, JvmType::Int, JvmType::Boolean, true),
-        (2, JvmType::Int, JvmType::Boolean, false),
-        (-1, JvmType::Int, JvmType::Boolean, false),
-        (127, JvmType::Int, JvmType::Byte, true),
-        (257, JvmType::Int, JvmType::Byte, false),
-        (32767, JvmType::Int, JvmType::Short, true),
-        (32768, JvmType::Int, JvmType::Short, false),
-        (65535, JvmType::Int, JvmType::Char, true),
-        (-1, JvmType::Int, JvmType::Char, false),
-        (1, JvmType::Boolean, JvmType::Int, true),
-        (2, JvmType::Boolean, JvmType::Int, false),
-    ] {
-        let mut ir = fixture(vec![block(
-            vec![
-                Statement::Assign {
-                    local: L0,
-                    value: ValueUse::Definition(V0),
-                },
-                copied(),
-                copied(),
-                Statement::Assign {
-                    local: L0,
-                    value: ValueUse::Reference(V5),
-                },
-                copied(),
-                copied(),
-            ],
-            Terminator::Return(None),
-        )]);
-        let literal = Literal::Int(number);
-        ir.values[V0].kind = ValueKind::Literal(literal.clone());
-        ir.locals[L0].ty = from.clone();
-        ir.values[V1].ty = from;
-        ir.locals[L1].ty = to;
-        let facts = AvailableCopies::analyze(&ir);
-        assert_eq!(facts.reads_literal(B0, 2, L1, &literal), exact, "{number}");
-        assert_eq!(
-            facts
-                .assignment_contents(&ir, B0, 2)
-                .is_some_and(|contents| contents.held_by(L1)),
-            exact,
-            "redundant converted snapshot: {number}"
-        );
-        assert!(
-            !facts.reads_literal(B0, 6, L1, &literal),
-            "unknown overwrite: {number}"
-        );
-        assert!(
-            !facts.reads_same(B0, 6, L0, L1),
-            "unknown conversion: {number}"
-        );
-        assert!(facts.assignment_contents(&ir, B0, 5).is_none());
-        let mut raw = super::super::lift::RawIr::new(ir);
-        eliminate(&mut raw);
-        assert_eq!(
-            raw.ir.blocks[B0].statements.len(),
-            6 - usize::from(exact),
-            "{number}"
-        );
-    }
-}
-
-#[test]
 fn floating_literal_contents_compare_exact_bits() {
     for (stored, other, ty) in [
         (Literal::Float(-0.0), Literal::Float(0.0), JvmType::Float),
@@ -1439,12 +1373,5 @@ fn interference_views_exclude_resolved_literals_and_nonidentity_conversions() {
         Terminator::Return(None),
     )]);
     ir.locals[L1].ty = JvmType::Byte;
-    // A conversion is a candidate, but its exact incoming literal must still
-    // be known before it can justify interference relaxation or store removal.
-    assert!(has_assignment_contents(&ir, &ir.blocks[B0].statements[0]));
-    assert!(
-        AvailableCopies::analyze(&ir)
-            .assignment_contents(&ir, B0, 0)
-            .is_none()
-    );
+    assert!(!has_assignment_contents(&ir, &ir.blocks[B0].statements[0]));
 }

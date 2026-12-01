@@ -42,7 +42,6 @@ fn prepared_and_lazy_initialization_preserve_sites_and_final_writes_across_worke
     assert!(expected.statistics.candidate_methods > 0);
     assert!(expected.statistics.moved_boundaries > 0);
     assert!(expected.statistics.trigger_sites > 0);
-    assert!(expected.statistics.external_sites > 0);
     assert!(!expected.classes.is_empty());
     let mutable = serial
         .resolve_field("AllocationGraphProbe", "branchEffects", "I")
@@ -107,5 +106,9 @@ fn a_core_name_does_not_hide_a_replacement_class_initializer() {
     assert!(!quiet_initialization(
         &Program::new(&[], &classes).unwrap(),
         CORE
+    ));
+    assert!(!quiet_initialization(
+        &Program::new(&[], &[]).unwrap(),
+        "OmittedBase"
     ));
 }

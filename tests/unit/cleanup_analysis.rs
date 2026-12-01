@@ -148,8 +148,9 @@ fn independent_cleanup_candidates_share_one_lazy_copy_analysis() {
             let handler_pc = (3 + 3 * index) as u32;
             assert!(recovered.regions.cleanups.consumes(handler_pc, handler_pc));
         }
-        let tree = crate::structure::finalize_source(prepared.ir(), recovered.lower(None).unwrap())
-            .unwrap();
+        let tree =
+            crate::structure::finalize_source(prepared.ir(), recovered.lower(None, 512).unwrap())
+                .unwrap();
         assert_eq!(
             crate::structure::tree::walk(&tree.body)
                 .filter(|statement| matches!(statement, Stmt::TryFinally { .. }))
@@ -752,7 +753,7 @@ fn cleanup_continuation_can_test_whether_to_reenter_the_owned_scope() {
     let recovered = crate::structure::cleanup::recover(&analysis, None);
     assert!(recovered.regions.cleanups.consumes(3, 3));
     assert_eq!(
-        crate::structure::tree::walk(&recovered.lower(None).unwrap().body)
+        crate::structure::tree::walk(&recovered.lower(None, 512).unwrap().body)
             .filter(|statement| matches!(statement, Stmt::TryFinally { .. }))
             .count(),
         1
@@ -987,7 +988,7 @@ fn cleanup_continuations_forward_only_returns_stable_across_their_copies() {
                 .unwrap()
                 .represented_by_edges(&regions.flow.blocks[protected].end)
         );
-        let lowered = regions.lower(None).unwrap();
+        let lowered = regions.lower(None, 512).unwrap();
         let finalized = crate::structure::finalize_source(&ir, lowered).unwrap();
         let body = crate::structure::tree::walk(&finalized.body)
             .find_map(|statement| match statement {

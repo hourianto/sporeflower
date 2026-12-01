@@ -42,31 +42,10 @@ impl From<&Literal> for LiteralKey {
 
 #[derive(Clone, Copy)]
 enum ActionKind {
-    Kill {
-        non_null: bool,
-    },
+    Kill { non_null: bool },
     Acquired,
     Copy(LocalId),
-    IntegralCopy {
-        source: LocalId,
-        range: super::type_facts::IntegralRange,
-    },
     Literal(Content),
-}
-
-impl ActionKind {
-    fn contents(self, facts: &Facts) -> Option<Content> {
-        match self {
-            Self::Copy(source) => Some(content(facts, source)),
-            Self::IntegralCopy { source, range } => {
-                let current = content(facts, source);
-                matches!(current, Content::Int(value) if range.min <= value && value <= range.max)
-                    .then_some(current)
-            }
-            Self::Literal(literal) => Some(literal),
-            Self::Kill { .. } | Self::Acquired => None,
-        }
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -184,7 +163,7 @@ impl AvailableCopies {
         let rhs = assignment_rhs(ir, ir.blocks.get(block)?.statements.get(statement)?)?;
         let facts = self.before(block, statement)?;
         let rhs = match rhs {
-            AssignmentRhs::Value(kind) => kind.contents(&facts)?,
+            AssignmentRhs::Copy(local) => content(&facts, local),
             AssignmentRhs::Literal(literal) => *self.literals.get(&literal)?,
         };
         Some(AssignmentContents { facts, rhs })
@@ -205,7 +184,7 @@ impl AvailableCopies {
 }
 
 enum AssignmentRhs {
-    Value(ActionKind),
+    Copy(LocalId),
     Literal(LiteralKey),
 }
 
@@ -215,10 +194,7 @@ pub(super) fn has_assignment_contents(ir: &MethodIr, statement: &Statement) -> b
 
 fn assignment_rhs(ir: &MethodIr, statement: &Statement) -> Option<AssignmentRhs> {
     if let Some((_, source)) = copy(ir, statement, false) {
-        return Some(AssignmentRhs::Value(ActionKind::Copy(source)));
-    }
-    if let Some((_, conversion)) = integral_copy(ir, statement) {
-        return Some(AssignmentRhs::Value(conversion));
+        return Some(AssignmentRhs::Copy(source));
     }
     let Statement::Assign { value, .. } = statement else {
         return None;
@@ -251,7 +227,6 @@ fn analyze(ir: &MethodIr) -> AvailableCopies {
                     let id = literals.len();
                     let identity = match literal {
                         LiteralKey::Null => Content::Null,
-                        LiteralKey::Int(value) => Content::Int(value),
                         LiteralKey::String(_) | LiteralKey::Class(_) => {
                             Content::ReferenceLiteral(id)
                         }
@@ -261,8 +236,6 @@ fn analyze(ir: &MethodIr) -> AvailableCopies {
                         destination,
                         ActionKind::Literal(*literals.entry(literal).or_insert(identity)),
                     ))
-                } else if let Some(conversion) = integral_copy(ir, statement) {
-                    Some(conversion)
                 } else {
                     acquired_local(ir, statement).map(|local| (local, ActionKind::Acquired))
                 };
@@ -472,10 +445,13 @@ fn eliminate_repeated(raw: &mut super::lift::RawIr, literals: bool) {
             let statement = raw.ir.blocks[block].statements.get(action.statement);
             let removable = statement.is_some_and(|statement| {
                 copy(&raw.ir, statement, false).is_some()
-                    || matches!(action.kind, ActionKind::IntegralCopy { .. })
                     || literals && assignment_rhs(&raw.ir, statement).is_some()
             });
-            let repeated = action.kind.contents(&facts);
+            let repeated = match action.kind {
+                ActionKind::Copy(source) => Some(content(&facts, source)),
+                ActionKind::Literal(literal) => Some(literal),
+                ActionKind::Kill { .. } | ActionKind::Acquired => None,
+            };
             if removable && repeated == Some(content(&facts, action.local)) {
                 removed.push(action.statement);
             }
@@ -523,47 +499,26 @@ fn literal_assignment(ir: &MethodIr, statement: &Statement) -> Option<(LocalId, 
     };
     let from = &ir.values[value].ty;
     let to = &ir.locals[local].ty;
+    let integral = |value: i32, ty: &JvmType| match ty {
+        JvmType::Boolean => matches!(value, 0 | 1),
+        JvmType::Byte => i8::try_from(value).is_ok(),
+        JvmType::Short => i16::try_from(value).is_ok(),
+        JvmType::Char => u16::try_from(value).is_ok(),
+        JvmType::Int => true,
+        _ => false,
+    };
     // Track only value-preserving primitive conversions. In particular, a
     // truncated byte, int-to-float rounding, or int-to-boolean truth conversion
     // cannot inherit the literal's original numeric identity.
     let exact = match literal {
         Literal::Null => to.is_reference(),
-        Literal::Int(value) => [from, to].into_iter().all(|ty| {
-            integer_range(ty).is_some_and(|range| range.min <= *value && *value <= range.max)
-        }),
+        Literal::Int(value) => integral(*value, from) && integral(*value, to),
         Literal::Long(_) => *from == JvmType::Long && *to == JvmType::Long,
         Literal::Float(_) => *from == JvmType::Float && *to == JvmType::Float,
         Literal::Double(_) => *from == JvmType::Double && *to == JvmType::Double,
         Literal::String(_) | Literal::Class(_) => from.is_reference() && to.is_reference(),
     };
     exact.then(|| (local, LiteralKey::from(literal)))
-}
-
-fn integer_range(ty: &JvmType) -> Option<super::type_facts::IntegralRange> {
-    if *ty == JvmType::Boolean {
-        Some(super::type_facts::IntegralRange { min: 0, max: 1 })
-    } else {
-        super::type_facts::IntegralRange::of_type(ty)
-    }
-}
-
-fn integral_copy(ir: &MethodIr, statement: &Statement) -> Option<(LocalId, ActionKind)> {
-    let Statement::Assign { local, value } = statement else {
-        return None;
-    };
-    let source = value.local(ir)?;
-    let from = integer_range(&ir.locals[source].ty)?;
-    let to = integer_range(&ir.locals[*local].ty)?;
-    Some((
-        *local,
-        ActionKind::IntegralCopy {
-            source,
-            range: super::type_facts::IntegralRange {
-                min: from.min.max(to.min),
-                max: from.max.min(to.max),
-            },
-        },
-    ))
 }
 
 fn non_null_edge(ir: &MethodIr, terminator: &Terminator) -> Option<(BlockId, LocalId)> {
@@ -621,7 +576,6 @@ enum Content {
     Local(LocalId),
     NonNull(LocalId),
     Literal(usize),
-    Int(i32),
     Null,
     ReferenceLiteral(usize),
 }
@@ -634,7 +588,7 @@ impl Content {
     fn representative(self) -> Option<LocalId> {
         match self {
             Self::Local(local) | Self::NonNull(local) => Some(local),
-            Self::Literal(_) | Self::Int(_) | Self::Null | Self::ReferenceLiteral(_) => None,
+            Self::Literal(_) | Self::Null | Self::ReferenceLiteral(_) => None,
         }
     }
 
@@ -799,8 +753,9 @@ fn transfer(facts: &mut Rc<Facts>, action: Action) -> bool {
         ActionKind::Acquired => {
             return prove_non_null(facts, written);
         }
+        ActionKind::Copy(source) => Some(content(facts, source)),
+        ActionKind::Literal(literal) => Some(literal),
         ActionKind::Kill { non_null } => non_null.then_some(Content::NonNull(written)),
-        kind => kind.contents(facts),
     };
     // Allocating into an already non-null representative still creates a new
     // object. Its previous snapshots must separate before retaining the fact.

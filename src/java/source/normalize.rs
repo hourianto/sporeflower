@@ -519,23 +519,6 @@ fn assumed(mut value: Expr, guard: &Expr, truth: bool, test: bool) -> Expr {
                 Expr::prefix(crate::java::syntax::Prefix::Not, inner)
             }
         }
-        Expression::Conditional(arms) => {
-            arms[0] = assumed(arms[0].clone(), guard, truth, true);
-            if let Some(selected) = arms[0].boolean_constant() {
-                let selected = assumed(
-                    arms[if selected { 1 } else { 2 }].clone(),
-                    guard,
-                    truth,
-                    test,
-                );
-                // A ternary's joined type can select an overload. Discard the
-                // other arm only when the selected expression keeps that type.
-                if value.facts.ty.is_some() && selected.source_type() == value.facts.ty.as_ref() {
-                    return selected;
-                }
-            }
-            value
-        }
         Expression::Group(inner) => assumed(*inner.clone(), guard, truth, test).grouped(),
         Expression::Commented(inner, comment) => {
             assumed(*inner.clone(), guard, truth, test).commented(comment.clone())
