@@ -567,6 +567,24 @@ fn exact_cleanup_loops_keep_guards_whose_locals_the_cleanup_updates() {
 }
 
 #[test]
+fn cleanup_specialization_tracks_both_copied_local_reads_at_the_exact_point() {
+    let ir = sequential_cleanups(1);
+    let analysis = Analysis::new(&ir, None);
+    let condition = crate::ir::Condition {
+        op: crate::ir::CompareOp::Eq,
+        left: ValueId::from_index(0),
+        right: ValueId::from_index(1),
+    };
+    assert!(specialization::condition(&analysis, (ir.entry, 0), &condition).is_none());
+    let decision = specialization::condition(&analysis, (ir.entry, 1), &condition).unwrap();
+    assert!(decision.taken);
+    assert_eq!(
+        decision.reads,
+        BTreeSet::from([LocalId::from_index(0), LocalId::from_index(1)])
+    );
+}
+
+#[test]
 fn specialized_noop_exits_need_complete_ownership_or_physical_copies() {
     // A complete scope may have only no-op normal exits, or combine them with
     // physical cleanup. Retaining an allocated resource on success instead

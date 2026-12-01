@@ -27,6 +27,7 @@ pub(super) fn schedule(
     let used = live_values(&raw);
     let snapshots = snapshot_copies(&raw, &used);
     let mut uses: IdVec<ValueId, _> = vec![0usize; count].into();
+    let mut snapshot_uses: IdVec<ValueId, _> = vec![0usize; count].into();
     let mut external: IdVec<ValueId, _> = vec![false; count].into();
     for (id, value) in raw.ir.values.iter_enumerated() {
         if !used[id] {
@@ -43,6 +44,7 @@ pub(super) fn schedule(
                         continue;
                     }
                     uses[input.value] += 1;
+                    snapshot_uses[input.value] += usize::from(input.throw_pc.is_some());
                     // Edge assignments execute in the predecessor. Their operands
                     // must already exist, including for exceptional predecessors.
                     if raw.ir.values[input.value].block != input.block
@@ -101,6 +103,27 @@ pub(super) fn schedule(
     }
     for &value in &raw.retained {
         materialize[value] = true;
+    }
+    // A handler snapshot of an original constant store can share that store's
+    // binding. Repeating the literal at each throw point instead fragments one
+    // protected scope into many artificial initialization prefixes.
+    // Keep null inline when normal uses would retain its immutable carrier
+    // across later resource assignments or resets. Debug declarations may also
+    // prevent that carrier from adopting its snapshots' narrower storage type.
+    for copies in snapshots.values() {
+        for &(_, value) in copies {
+            if matches!(
+                raw.ir.values[value].kind,
+                ValueKind::Literal(
+                    Literal::Int(_) | Literal::Long(_) | Literal::Float(_) | Literal::Double(_)
+                )
+            ) || matches!(raw.ir.values[value].kind, ValueKind::Literal(Literal::Null))
+                && local_variables.is_empty()
+                && uses[value] == snapshot_uses[value]
+            {
+                materialize[value] = true;
+            }
+        }
     }
     // Operands transported by an edge copy or across a control-only try entry
     // must already be evaluated. Keep the nested expression as one unit.

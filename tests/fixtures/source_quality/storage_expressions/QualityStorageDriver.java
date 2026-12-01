@@ -146,6 +146,39 @@ public class QualityStorageDriver {
         System.out.println(QualityStorageExpressions.stringIdentity(null));
 
         for (int failure = -1; failure <= 4; failure++) {
+            for (int selector = -1; selector <= 3; selector++) {
+                for (int mode = 0; mode < 4; mode++) {
+                    reset(failure);
+                    try {
+                        System.out.println("decision-join:" + QualityStorageExpressions.nestedDecisionJoin(
+                            (mode & 1) != 0, (mode & 2) != 0, selector, 1));
+                    } catch (IllegalArgumentException expected) { System.out.println("decision-join-throw"); }
+                    printState();
+                }
+                reset(failure);
+                try { QualityStorageExpressions.decisionArguments(selector); }
+                catch (IllegalArgumentException expected) { System.out.println("decision-argument-throw"); }
+                printState();
+                for (int selected = 0; selected < 2; selected++) {
+                    reset(failure);
+                    try { QualityStorageExpressions.terminalSwitch(selected == 0, selector); }
+                    catch (IllegalArgumentException expected) { System.out.println("terminal-switch-throw"); }
+                    printState();
+                }
+                reset(failure);
+                try { QualityStorageExpressions.terminalSwitchObserved(selector); }
+                catch (IllegalArgumentException expected) { System.out.println("observed-switch-throw"); }
+                printState();
+                reset(failure);
+                System.out.println(QualityStorageExpressions.switchObserved(selector));
+                printState();
+            }
+            for (int mode = 0; mode < 4; mode++) {
+                reset(failure);
+                try { System.out.println("cleanup-choice:" + QualityStorageExpressions.cleanupChoice(mode)); }
+                catch (IllegalArgumentException expected) { System.out.println("cleanup-choice-throw"); }
+                printState();
+            }
             reset(failure);
             try { System.out.println(QualityStorageExpressions.returnedBeforeFinally(2)); }
             catch (IllegalArgumentException expected) { System.out.println("cleanup:" + expected.getMessage()); }
@@ -155,6 +188,9 @@ public class QualityStorageDriver {
             reset(99);
             System.out.println(QualityStorageExpressions.sharedSwitchResult(selector));
             System.out.println(QualityStorageExpressions.terminalResultObserved(selector));
+            System.out.println(QualityStorageExpressions.switchObserved(selector));
+            QualityStorageExpressions.switchCarried(selector, 7);
+            QualityStorageExpressions.switchFallthrough(selector, 7);
             printState();
         }
         reset(-1);

@@ -22,6 +22,12 @@ struct Substitute<'a> {
     fits: bool,
 }
 
+#[derive(Clone, Copy, Default)]
+struct Scope {
+    cleanup: bool,
+    protected: bool,
+}
+
 impl Evaluation for Substitute<'_> {
     fn target_read(&mut self, expression: &mut Expr, local: LocalId, conditional: bool) {
         self.prefix.read(expression, local, conditional);
@@ -57,13 +63,23 @@ pub(super) fn simplify(body: &mut Body, result: &super::bound::ValueType) {
     handler_observers(body, &uses, &mut observers, false);
     let mut accesses = BTreeMap::new();
     add_counts(&mut accesses, uses.occurrences());
-    inline_body(body, &mut accesses, &observers, result, false);
+    inline_body(
+        body,
+        &mut accesses,
+        &observers,
+        Scope::default(),
+        &BTreeSet::new(),
+        result,
+        false,
+    );
 }
 
 fn inline_body(
     body: &mut Body,
     accesses: &mut BTreeMap<LocalId, usize>,
     observers: &BTreeSet<LocalId>,
+    scope: Scope,
+    private_locals: &BTreeSet<LocalId>,
     result: &super::bound::ValueType,
     preserve: bool,
 ) {
@@ -74,13 +90,35 @@ fn inline_body(
         .iter()
         .map(|statement| preserve || super::choices::owns_ladder(statement, result))
         .collect();
-    for (statement, owner) in body.iter_mut().zip(&owners) {
+    let terminal_decision = body
+        .len()
+        .checked_sub(2)
+        .filter(|_| matches!(body.last(), Some(Statement::Return(None))));
+    let last = body.len() - 1;
+    for (index, (statement, owner)) in body.iter_mut().zip(&owners).enumerate() {
         if let Statement::Loop { label, body, .. } = statement {
             super::loops::prepare_body(body, label);
         }
         let preserve = matches!(statement, Statement::If { .. }) && *owner;
+        let mut private = decision_locals(
+            statement,
+            accesses,
+            !scope.protected && terminal_decision == Some(index),
+        );
+        // An enclosing decision's private value can still be read after an
+        // inner decision. Only its final decision shares the same lifetime.
+        if index == last && matches!(statement, Statement::If { .. }) {
+            private.extend(private_locals.iter().copied());
+        }
+        let mut nested = scope;
+        if let Statement::Try { cleanup, .. } = statement {
+            nested.cleanup |= cleanup.is_some();
+            nested.protected = true;
+        }
         children(statement, |body| {
-            inline_body(body, accesses, observers, result, preserve)
+            inline_body(
+                body, accesses, observers, nested, &private, result, preserve,
+            )
         });
     }
     let mut original = Effects::default();
@@ -96,7 +134,14 @@ fn inline_body(
             .collect();
     }
     loop {
-        let mut changed = inline_bindings(body, &mut owners, accesses, observers);
+        let mut changed = inline_bindings(
+            body,
+            &mut owners,
+            accesses,
+            observers,
+            !scope.cleanup,
+            private_locals,
+        );
         changed |= present_choices(body, &mut owners, result, accesses);
         changed |= present_loops(body, &mut owners, result, accesses);
         if !changed {
@@ -110,6 +155,8 @@ fn inline_bindings(
     owners: &mut Vec<bool>,
     accesses: &mut BTreeMap<LocalId, usize>,
     observers: &BTreeSet<LocalId>,
+    exits_directly: bool,
+    private_locals: &BTreeSet<LocalId>,
 ) -> bool {
     if !body
         .windows(2)
@@ -129,10 +176,18 @@ fn inline_bindings(
             unreachable!("inline candidate is an assignment")
         };
         let local = binding.local;
+        // A direct return cannot throw after the store. Without enclosing
+        // cleanup, handlers see the old value if its RHS fails, with or
+        // without substitution. Cleanup can instead override the return.
+        let returned = matches!(suffix.first(), Some(Statement::Return(Some(Expr {
+            kind: Expression::Local { id, .. }, ..
+        }))) if *id == local)
+            && exits_directly;
         // Coalescing can reuse this storage elsewhere. A straight-line kill
         // or terminal consumer proves this particular definition dead too.
         if accesses.get(&local) != Some(&2)
-            && (observers.contains(&local) || !confined_use(suffix, local))
+            && (observers.contains(&local) && !returned && !private_locals.contains(&local)
+                || !confined_use(suffix, local, private_locals.contains(&local)))
         {
             index += 1;
             continue;
@@ -178,9 +233,88 @@ fn inline_bindings(
     changed
 }
 
-fn confined_use(body: &mut [Statement], local: LocalId) -> bool {
+/// Decision arms can share physical temporary slots. Their stores are private
+/// when all accesses belong to the decision, or it immediately returns without
+/// an enclosing handler. Every path must define each value before reading it.
+fn decision_locals(
+    statement: &mut Statement,
+    accesses: &BTreeMap<LocalId, usize>,
+    terminal: bool,
+) -> BTreeSet<LocalId> {
+    if !matches!(statement, Statement::Switch { .. } | Statement::If { .. }) {
+        return BTreeSet::new();
+    }
+    let uses = statement_effects(statement);
+    let mut selector = Effects::default();
+    immediate(statement, &mut selector);
+    let mut private: BTreeSet<_> = uses
+        .writes
+        .iter()
+        .filter_map(|(&local, writes)| {
+            ((terminal
+                || accesses.get(&local)
+                    == Some(&(writes + uses.reads.get(&local).copied().unwrap_or(0))))
+                && !selector.reads.contains_key(&local)
+                && !selector.writes.contains_key(&local))
+            .then_some(local)
+        })
+        .collect();
+    let valid = match statement {
+        Statement::Switch { cases, label, .. } => cases.iter_mut().all(|case| {
+            (matches!(case.body.last(), Some(Statement::Return(_) | Statement::Throw(_)))
+                || matches!(case.body.last(), Some(Statement::Break(target)) if target.is_none() || target == label))
+                && private_arm(&mut case.body, &mut private, &mut BTreeSet::new(), Some(label))
+        }),
+        Statement::If { yes, no, .. } => {
+            private_arm(yes, &mut private, &mut BTreeSet::new(), None)
+                && private_arm(no, &mut private, &mut BTreeSet::new(), None)
+        }
+        _ => unreachable!(),
+    };
+    if !valid {
+        private.clear();
+    }
+    private
+}
+
+fn private_arm(
+    body: &mut Body,
+    private: &mut BTreeSet<LocalId>,
+    assigned: &mut BTreeSet<LocalId>,
+    exit: Option<&Option<String>>,
+) -> bool {
+    for statement in body {
+        let mut uses = Effects::default();
+        immediate(statement, &mut uses);
+        private.retain(|local| assigned.contains(local) || !uses.reads.contains_key(local));
+        match statement {
+            Statement::Simple(Simple::Assign { binding, .. }) => {
+                assigned.insert(binding.local);
+            }
+            Statement::Simple(_) | Statement::Return(_) | Statement::Throw(_) => (),
+            Statement::Break(target)
+                if exit.is_some_and(|owner| target.is_none() || target == owner) => {}
+            Statement::If { yes, no, .. } => {
+                let mut yes_assigned = assigned.clone();
+                if !private_arm(yes, private, &mut yes_assigned, exit)
+                    || !private_arm(no, private, assigned, exit)
+                {
+                    return false;
+                }
+                assigned.retain(|local| yes_assigned.contains(local));
+            }
+            _ => return false,
+        }
+    }
+    true
+}
+
+fn confined_use(body: &mut [Statement], local: LocalId, terminal: bool) -> bool {
     let mut consumed = false;
     for statement in body {
+        if matches!(statement, Statement::Break(_)) {
+            return terminal && consumed;
+        }
         if !matches!(
             statement,
             Statement::Simple(_) | Statement::Return(_) | Statement::Throw(_)
@@ -203,7 +337,7 @@ fn confined_use(body: &mut [Statement], local: LocalId) -> bool {
             return consumed;
         }
     }
-    false
+    terminal && consumed
 }
 
 fn inline_candidate(statement: &Statement, next: &Statement) -> bool {

@@ -25,6 +25,44 @@ fn stripped_source() -> &'static str {
 }
 
 #[test]
+fn terminal_switch_arguments_ignore_unrelated_later_handlers() {
+    let body = method(stripped_source(), "terminalSwitch");
+    for arguments in [
+        "consumePair(1, 2)",
+        "consumePair(3, 4)",
+        "consumePair(5, 6)",
+    ] {
+        assert_contains(body, arguments);
+    }
+    // The same fixture runs throwing calls under an enclosing handler, a
+    // fallthrough arm, and a loop that reads the preceding iteration's slot.
+    assert_contains(
+        method(stripped_source(), "terminalSwitchObserved"),
+        "catch (",
+    );
+}
+
+#[test]
+fn private_decision_arguments_belong_to_their_call() {
+    let body = method(stripped_source(), "decisionArguments");
+    for (first, second) in [(1, 2), (3, 4), (5, 6)] {
+        assert_contains(
+            body,
+            &format!("consumePair(QualityStorageExpressions.mark({first}), {second})"),
+        );
+    }
+    assert_eq!(word_count(body, "int"), 0, "{body}");
+}
+
+#[test]
+fn nested_decision_stores_survive_reads_in_the_enclosing_arm() {
+    let body = method(stripped_source(), "nestedDecisionJoin");
+    assert_eq!(word_count(body, "int"), 1, "{body}");
+    assert_contains(body, ".count =");
+    assert_contains(body, "consume(");
+}
+
+#[test]
 fn field_choice_inlines_its_result_and_retains_the_old_value_snapshot() {
     let body = method(stripped_source(), "fieldChoice");
     assert_eq!(word_count(body, "boolean"), 1, "{body}");
@@ -155,6 +193,17 @@ fn cleanup_monitor_and_prior_operand_observations_survive_simplification() {
         // The shared runtime batch checks every throwing marker and the stored
         // state after it, so moving a result past a receiver, index, earlier
         // argument, write, or cleanup is observable independently of its spelling.
+    }
+}
+
+#[test]
+fn cleanup_constant_results_return_without_labeled_storage_regions() {
+    for fixture in fixtures() {
+        let body = method(fixture.source("QualityStorageExpressions"), "cleanupChoice");
+        assert_contains(body, "finally {");
+        assert_contains(body, "return true;");
+        assert_contains(body, "return false;");
+        assert_absent(body, "label");
     }
 }
 

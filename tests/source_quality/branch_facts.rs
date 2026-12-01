@@ -82,6 +82,15 @@ fn short_circuit_simplification_keeps_writes_and_effectful_prefixes() {
 }
 
 #[test]
+fn identical_complete_arms_share_one_effectful_body() {
+    let body = body("sharedArms");
+    assert_contains(body, "||");
+    assert_eq!(body.matches("armTest(").count(), 2, "{body}");
+    assert_eq!(body.matches("mutateSelected(").count(), 1, "{body}");
+    assert_eq!(compact(body).matches("count=7;").count(), 1, "{body}");
+}
+
+#[test]
 fn nested_switch_paths_keep_bounded_source() {
     for name in [
         "switchDefault",

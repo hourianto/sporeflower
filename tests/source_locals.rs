@@ -151,6 +151,13 @@ fn declarations_follow_first_assignment_without_moving_effects_or_escaping_scope
         "{monitor}"
     );
 
+    let acquisition = method(&source, "guardedAcquisition");
+    assert!(
+        acquisition.find("String.valueOf").unwrap()
+            < acquisition.match_indices("try {").nth(1).unwrap().0,
+        "the independently guarded initializer belongs before the cleanup try: {acquisition}"
+    );
+
     compile(&source_path, &rebuilt);
     let expected = checked(
         Command::new(crate::common::java())

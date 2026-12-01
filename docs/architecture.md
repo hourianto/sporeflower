@@ -67,9 +67,9 @@ Java representations. Allocation and interface helpers select ordinary IR blocks
 and use the same fragment copier. Scheduled liveness determines which local
 values cross a helper boundary. Interface extraction advances from one field
 publication to the next, preserving callbacks that observe partial initialization.
-Constructor and array operands share scheduled first-use capture recovery. It
-folds bindings only in their original evaluation order; optional choice arms and
-intervening effects keep explicit storage.
+Constructor, array and ordinary operands share scheduled first-use capture
+recovery. It folds bindings only in their original evaluation order; optional
+choice arms, intervening effects and handler-visible writes keep explicit storage.
 
 For a direct `this(...)` or `super(...)`, the constructor planner supplies the
 scheduled invocation and any instructions it must cross. The body binder uses
@@ -92,6 +92,13 @@ aligned when statements are emitted, removed or split. Scheduling introduces
 storage boundaries and copies, and reconciles storage types and lifetimes.
 Coalescing keeps a loop counter separate from a literal-default result in a
 different JVM slot, preserving bounded search loops after storage is simplified.
+Sibling exception snapshots use the same interference proof as direct copies.
+Primitive snapshots can share an original constant's binding instead of
+repeating initialization at each throw point. Nulls share it only without debug
+local declarations and when all uses are exception snapshots, preserving named
+resource types and literal nulls used by later resets.
+Available-copy facts retain exact
+integral contents through a conversion only when both storage types preserve them.
 Before coalescing, local-update recovery uses original slot writes, ordered
 evaluation and liveness to distinguish the old result of `i++` from its new
 stored value. The source tree only chooses the spelling of the proved update.
@@ -143,6 +150,10 @@ Bound calls and allocations carry their intrinsic checked effects; explicit
 throws carry theirs separately from the operand. Final source effect collection
 runs after simplification, so deleting an operation cannot leave stale catch
 eligibility. It uses the program's type hierarchy without rereading method IR.
+Before declaration placement, nonthrowing prefixes can leave a try without
+finally. An independently guarded nested try can also leave when its catches
+cover the outer catches and its handlers cannot throw. This exposes completed
+assignments to Java's definite-assignment rules without introducing default values.
 Checked-exception analysis projects reference origins and reflective class values
 from the lifter's original SSA graph. Reference queries solve the relevant
 backward slice, including cyclic joins; reflective names use direct leaf queries.
@@ -193,6 +204,8 @@ Substitution can use one write and one read across the complete source body,
 including handlers and cleanup, or a confined straight-line lifetime ending in
 a definite overwrite or termination. Conditional writes do not end a lifetime.
 Handlers and cleanup that can observe the stored value prevent its removal.
+Independent decision arms can share temporary slots when each path defines them
+before reading them and no observer outside the decision needs their stores.
 Substitution moves expressions only through a straight-line evaluation region,
 leaving repeated loop headers and nested exception scopes intact.
 `source/normalize.rs` owns value identities and contextual conversions in one

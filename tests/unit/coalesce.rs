@@ -238,6 +238,20 @@ fn sibling_snapshots_share_storage_after_their_source_is_overwritten() {
 }
 
 #[test]
+fn sibling_snapshots_do_not_need_an_explicit_copy_between_them() {
+    for intervening_write in [false, true] {
+        let mut ir = sibling_fixture(intervening_write);
+        ir.blocks[B0].statements.pop();
+        lower(&mut ir);
+        assert_eq!(
+            ir.values[V1].local == ir.values[V5].local,
+            !intervening_write,
+        );
+        assert_ne!(ir.values[V0].local, ir.values[V1].local);
+    }
+}
+
+#[test]
 fn a_write_between_snapshots_prevents_content_based_coalescing() {
     let mut ir = sibling_fixture(true);
     lower(&mut ir);

@@ -1,10 +1,62 @@
 //! Java's checked-catch and method-boundary rules apply to surviving bound
-//! operations. Handler ownership was proved earlier; this pass never changes it.
+//! operations. Nonthrowing prefixes and independent nested guards can narrow a
+//! protected source scope without changing which handlers observe failures.
 use super::bound::{Body, Statement, Throw};
 use crate::{
     java::{exceptions::Thrown, syntax::Expr},
     program::Program,
 };
+
+/// Java's definite-assignment rules do not account for every nonthrowing prefix
+/// or failure intercepted by an inner catch. Put those prefixes before the try,
+/// so their completed assignments are visible at the protected entry without
+/// inventing local initial values.
+pub(super) fn narrow(program: &Program<'_>, body: &mut Body) {
+    let mut result = Vec::with_capacity(body.len());
+    for mut statement in std::mem::take(body) {
+        super::evaluation::children(&mut statement, |body| narrow(program, body));
+        if let Statement::Try {
+            body: protected,
+            catches,
+            cleanup: None,
+        } = &mut statement
+        {
+            let mut prefix = 0;
+            for statement in protected.iter_mut() {
+                let safe = if let Statement::Try {
+                    catches: guards,
+                    cleanup: None,
+                    ..
+                } = statement
+                {
+                    catches.iter().all(|catch| {
+                        guards
+                            .iter()
+                            .any(|guard| program.is_subtype(&catch.catch_type, &guard.catch_type))
+                    }) && guards.iter_mut().all(|guard| {
+                        let mut effects = super::evaluation::Effects::default();
+                        super::evaluation::walk_body(&mut guard.body, &mut effects);
+                        !effects.throws
+                    })
+                } else {
+                    let mut effects = super::evaluation::Effects::default();
+                    super::evaluation::walk_body(std::slice::from_mut(statement), &mut effects);
+                    !effects.throws
+                };
+                if !safe {
+                    break;
+                }
+                prefix += 1;
+            }
+            result.extend(protected.drain(..prefix));
+            if prefix != 0 && protected.is_empty() {
+                continue;
+            }
+        }
+        result.push(statement);
+    }
+    *body = result;
+}
 
 pub(super) fn finalize(program: &Program<'_>, body: &mut Body) -> Thrown {
     let mut result = Thrown::default();

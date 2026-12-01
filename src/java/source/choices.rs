@@ -354,6 +354,15 @@ pub(super) fn append_bound(
         std::mem::swap(yes, no);
     }
     if let bound::Statement::Return(Some(value)) = statement {
+        if let Some(bound::Statement::Block {
+            label: Some(label),
+            body,
+        }) = body.last_mut()
+            && evaluation::effects(&mut value.clone()).discardable()
+            && evaluation::effects(&mut value.clone()).reads.is_empty()
+        {
+            constant_exit(body, label, &value);
+        }
         // Consider the entire adjacent sequence, never an arbitrary short tail
         // of a large lookup. The final expression shares the inliner's budget.
         let guards: Vec<_> = body.iter().rev().map_while(return_guard).collect();
@@ -382,6 +391,17 @@ pub(super) fn append_bound(
         }
     } else {
         body.push(statement);
+    }
+}
+
+/// A constant return can be evaluated before cleanup without changing its
+/// result or throwing. Cleanup still runs and may override the pending exit.
+fn constant_exit(body: &mut bound::Body, label: &str, value: &Expr) {
+    for statement in body {
+        if matches!(statement, bound::Statement::Break(Some(target)) if target == label) {
+            *statement = bound::Statement::Return(Some(value.clone()));
+        }
+        evaluation::children(statement, |body| constant_exit(body, label, value));
     }
 }
 
@@ -420,6 +440,8 @@ fn choose_return(
 }
 
 fn choose(condition: &Expr, yes: &Expr, no: &Expr, result: &bound::ValueType) -> Option<Expr> {
+    let projection = result.ty == crate::classfile::JvmType::Boolean
+        && matches!((yes.boolean_constant(), no.boolean_constant()), (Some(a), Some(b)) if a != b);
     let logical = result.ty == crate::classfile::JvmType::Boolean
         && (yes.boolean_constant().is_some() && no.canonical_boolean()
             || no.boolean_constant().is_some() && yes.canonical_boolean());
@@ -470,7 +492,9 @@ fn choose(condition: &Expr, yes: &Expr, no: &Expr, result: &bound::ValueType) ->
             result.operand(no.clone()),
         )
     };
-    evaluation::expression_fits(&mut value).then_some(value)
+    // Removing complementary constants does not expand the predicate, even
+    // when that predicate already exceeds the composition budget.
+    (projection || evaluation::expression_fits(&mut value)).then_some(value)
 }
 
 fn is_choice(value: &Expr) -> bool {

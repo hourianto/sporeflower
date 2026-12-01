@@ -36,6 +36,7 @@ pub(super) fn run(raw: &mut RawIr) -> usize {
     let mut defaulted = BTreeSet::new();
     let mut weights = HashMap::<(LocalId, LocalId), usize>::default();
     for (block, body) in ir.blocks.iter_enumerated() {
+        let mut snapshots = HashMap::default();
         for (statement, action) in body.statements.iter().enumerate() {
             let Statement::Assign {
                 local: destination,
@@ -62,6 +63,14 @@ pub(super) fn run(raw: &mut RawIr) -> usize {
                 source,
             });
             *weights.entry((destination, source)).or_default() += 1;
+            // Sibling snapshots may share storage even when the producer must
+            // stay separate. Offer that affinity to the same interference proof
+            // without requiring an otherwise redundant copy between siblings.
+            if let Some(peer) = snapshots.insert(source, destination)
+                && peer != destination
+            {
+                *weights.entry((destination, peer)).or_default() += 1;
+            }
         }
     }
     if !raw.passes.simplify_bindings {

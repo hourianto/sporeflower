@@ -7,7 +7,7 @@ use crate::program::{MemberId, Program};
 use crate::structure::Stmt;
 use std::collections::BTreeSet;
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Thrown {
     pub(super) types: BTreeSet<String>,
     pub(super) unknown: bool,

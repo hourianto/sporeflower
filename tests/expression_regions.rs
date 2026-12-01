@@ -43,6 +43,7 @@ fn expression_regions_preserve_effect_order_and_legacy_conversions() {
         "charsSeed",
         "selectedChain",
         "selectedObject",
+        "stagedArraySpine",
     ] {
         assert!(
             !method(&text, name).contains("StringBuffer"),

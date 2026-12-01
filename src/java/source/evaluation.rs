@@ -387,7 +387,12 @@ pub(super) fn immediate(statement: &mut Statement, visitor: &mut impl Evaluation
         }
         Statement::If { condition, .. } => evaluate(condition, Role::Value, false, visitor),
         Statement::Switch { value, .. } => evaluate(&mut value.value, Role::Value, false, visitor),
-        Statement::Synchronized { monitor, .. } => evaluate(monitor, Role::Value, false, visitor),
+        Statement::Synchronized { monitor, .. } => {
+            evaluate(monitor, Role::Value, false, visitor);
+            // Acquiring a null monitor throws, and synchronization orders heap
+            // accesses even when the monitor expression is just a local read.
+            visitor.operation(Operation::Call);
+        }
         _ => (),
     }
 }

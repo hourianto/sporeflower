@@ -68,6 +68,24 @@ fn bitwise_and_logical_grouping_exposes_mixed_operator_boundaries() {
 }
 
 #[test]
+fn logical_continuations_keep_one_indent_and_left_to_right_operand_order() {
+    for and in [false, true] {
+        let parts: Vec<_> = (0..20).map(|i| atom(&format!("condition{i}()"))).collect();
+        let mut right = parts.last().unwrap().clone();
+        for part in parts[..parts.len() - 1].iter().rev() {
+            right = Expr::logical(and, vec![part.clone(), right]);
+        }
+        assert_eq!(right.render(), Expr::logical(and, parts).render());
+    }
+    let mixed = Expr::logical(true, vec![atom("b()"), atom("c()")]);
+    let right = Expr::logical(false, vec![mixed, atom("d()")]);
+    assert_eq!(
+        Expr::logical(false, vec![atom("a()"), right]).render(),
+        "a() || (b() && c()) || d()"
+    );
+}
+
+#[test]
 fn bitwise_literals_keep_their_java_width_and_other_contexts_keep_decimal() {
     use crate::classfile::JvmType;
     for (value, ty, decimal, hexadecimal) in [

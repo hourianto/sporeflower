@@ -429,7 +429,11 @@ impl ExprPlanner<'_, '_> {
                 return Ok((Expr::boolean(v != 0), SourceType::value(expected)));
             }
             return Ok((
-                Expr::binary(Operator::NotEqual, expression, Expr::atom("0")),
+                Expr::binary(
+                    Operator::NotEqual,
+                    expression,
+                    Expr::integer(0, JvmType::Int, "0"),
+                ),
                 SourceType::value(expected),
             ));
         }

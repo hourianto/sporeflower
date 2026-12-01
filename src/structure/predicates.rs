@@ -18,15 +18,15 @@ pub(super) fn normalize(ir: &MethodIr, body: Vec<Stmt>) -> Vec<Stmt> {
 // thousands of lexical regions even when their bytecode graph is acyclic.
 // Child bodies are normalized once, then moved back into their parent.
 enum Work {
-    Sequence(Vec<Stmt>, Option<Continuation>, Scope),
+    Sequence(Vec<Stmt>, Option<Continuation>, Scope, bool),
     FinishSequence {
         remaining: Vec<Stmt>,
         fragments: Vec<Vec<Stmt>>,
         scope: Scope,
         exit: Option<Continuation>,
     },
-    Statement(Stmt, Option<Continuation>, Scope),
-    FinishStatement(Stmt),
+    Statement(Stmt, Option<Continuation>, Scope, bool),
+    FinishStatement(Stmt, Option<Stmt>, Option<usize>, bool),
 }
 
 fn normalize_with_exit(
@@ -34,12 +34,13 @@ fn normalize_with_exit(
     body: Vec<Stmt>,
     implicit_exit: Option<Continuation>,
 ) -> Vec<Stmt> {
-    let mut work = vec![Work::Sequence(body, implicit_exit, None)];
+    let mut work = vec![Work::Sequence(body, implicit_exit, None, false)];
     let mut bindings = Bindings::default();
+    let liveness = std::cell::OnceCell::new();
     let mut completed: Vec<Vec<Stmt>> = Vec::new();
     while let Some(task) = work.pop() {
         match task {
-            Work::Sequence(mut body, exit, scope) => {
+            Work::Sequence(mut body, exit, scope, else_if) => {
                 if let Some(statement) = body.pop() {
                     work.push(Work::FinishSequence {
                         remaining: body,
@@ -47,12 +48,12 @@ fn normalize_with_exit(
                         scope,
                         exit: exit.clone(),
                     });
-                    work.push(Work::Statement(statement, exit, scope));
+                    work.push(Work::Statement(statement, exit, scope, else_if));
                 } else {
                     completed.push(Vec::new());
                 }
             }
-            Work::Statement(mut statement, exit, scope) => {
+            Work::Statement(mut statement, exit, scope, else_if) => {
                 if let Stmt::Break { target } = statement {
                     completed.push(bindings.transfer(ir, target, scope));
                     continue;
@@ -70,8 +71,13 @@ fn normalize_with_exit(
                         }
                         _ => None,
                     };
-                    bindings.bind(scope, binder.region(), follow)
+                    if matches!(statement, Stmt::Switch { .. }) {
+                        bindings.bind_switch(scope, binder.region(), follow)
+                    } else {
+                        bindings.bind(scope, binder.region(), follow)
+                    }
                 });
+                let guard_exit = exit.as_ref().and_then(Continuation::guard_exit);
                 let child_exit = match &statement {
                     Stmt::If { .. } => exit,
                     Stmt::Label { region, .. } => {
@@ -81,23 +87,52 @@ fn normalize_with_exit(
                     _ => None,
                 };
                 let scopes = bindings.children(ir, &statement, scope);
+                // Preserve a single nested decision as an else-if ladder.
+                // layout_if follows bytecode order when both entries are known.
+                let else_index = match &statement {
+                    Stmt::If {
+                        then_body,
+                        else_body,
+                        ..
+                    } => Some(match (entry_pc(ir, then_body), entry_pc(ir, else_body)) {
+                        (Some(yes), Some(no)) if no < yes => 0,
+                        _ => 1,
+                    }),
+                    _ => None,
+                };
                 let bodies: Vec<_> = statement.bodies_mut().map(std::mem::take).collect();
                 if bodies.is_empty() {
                     completed.push(normalize_statement(ir, statement));
                 } else {
-                    work.push(Work::FinishStatement(statement));
-                    for (body, scope) in bodies.into_iter().zip(scopes).rev() {
-                        work.push(Work::Sequence(body, child_exit.clone(), scope));
+                    work.push(Work::FinishStatement(
+                        statement,
+                        guard_exit,
+                        bindings.switch_region(scope),
+                        else_if,
+                    ));
+                    for (index, (mut body, scope)) in
+                        bodies.into_iter().zip(scopes).enumerate().rev()
+                    {
+                        if Some(index) == else_index {
+                            body.retain(|statement| !empty(ir, statement));
+                        }
+                        let else_if = Some(index) == else_index
+                            && matches!(body.as_slice(), [Stmt::If { .. }]);
+                        work.push(Work::Sequence(body, child_exit.clone(), scope, else_if));
                     }
                 }
             }
-            Work::FinishStatement(mut statement) => {
+            Work::FinishStatement(mut statement, guard_exit, switch, else_if) => {
                 let count = statement.bodies().count();
                 let normalized = completed.split_off(completed.len() - count);
                 for (body, normalized) in statement.bodies_mut().zip(normalized) {
                     *body = normalized;
                 }
-                completed.push(normalize_statement(ir, statement));
+                let mut normalized = normalize_statement(ir, statement);
+                if !else_if {
+                    expose_guard(&mut normalized, guard_exit, switch);
+                }
+                completed.push(normalized);
             }
             Work::FinishSequence {
                 mut remaining,
@@ -120,7 +155,7 @@ fn normalize_with_exit(
                         scope,
                         exit: exit.clone(),
                     });
-                    work.push(Work::Statement(statement, exit, scope));
+                    work.push(Work::Statement(statement, exit, scope, false));
                     continue;
                 }
                 let mut result = Vec::new();
@@ -132,12 +167,71 @@ fn normalize_with_exit(
                     }
                     append(&mut result, statements);
                 }
+                super::stackify::inline_switch_arguments(ir, &mut result, &liveness);
                 completed.push(result);
             }
         }
     }
     debug_assert_eq!(completed.len(), 1);
     completed.pop().unwrap()
+}
+
+/// A substantial conditional at a known exit reads more directly as a guard.
+/// Expose a direct exit or an empty arm's existing continuation in the same
+/// lexical scope; loop iteration continuations and pending stores stay owned.
+fn expose_guard(body: &mut Vec<Stmt>, exit: Option<Stmt>, switch: Option<usize>) {
+    let [
+        Stmt::If {
+            then_body,
+            else_body,
+            ..
+        },
+    ] = body.as_slice()
+    else {
+        return;
+    };
+    let eligible = |statement: &Stmt| {
+        matches!(statement, Stmt::Return(_))
+            || matches!(statement, Stmt::Break { target } if Some(*target) == switch)
+    };
+    let leaves = |arm: &[Stmt]| match arm {
+        [] => exit.clone().filter(eligible),
+        [statement] if eligible(statement) => Some(statement.clone()),
+        _ => None,
+    };
+    let (success, exit, negate) = if let Some(exit) = leaves(else_body) {
+        (then_body, exit, true)
+    } else if let Some(exit) = leaves(then_body) {
+        (else_body, exit, false)
+    } else {
+        return;
+    };
+    if !substantial(success) {
+        return;
+    }
+    let Stmt::If {
+        condition,
+        then_body,
+        else_body,
+    } = body.pop().unwrap()
+    else {
+        unreachable!()
+    };
+    let (condition, success) = if negate {
+        (condition.negated(), then_body)
+    } else {
+        (condition, else_body)
+    };
+    body.push(Stmt::If {
+        condition,
+        then_body: vec![exit],
+        else_body: Vec::new(),
+    });
+    body.extend(success);
+}
+
+fn substantial(body: &[Stmt]) -> bool {
+    body.len() > 1 && body.iter().any(|s| s.bodies().next().is_some())
 }
 
 fn empty(ir: &MethodIr, statement: &Stmt) -> bool {
@@ -465,7 +559,10 @@ fn layout_else_tail(ir: &MethodIr, body: &mut Vec<Stmt>) {
     else {
         return;
     };
-    if !else_body.is_empty() || super::can_complete(then_body) {
+    if !else_body.is_empty()
+        || super::can_complete(then_body)
+        || substantial(tail) && matches!(then_body.as_slice(), [Stmt::Return(_)])
+    {
         return;
     }
     let (Some(exit), Some(success)) = (entry_pc(ir, then_body), entry_pc(ir, tail)) else {
@@ -1018,6 +1115,85 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn identical_result_tails_share_a_label_without_crossing_another_cleanup() {
+        let mut ir = returning_ir();
+        ir.blocks.push(ir.blocks[B1].clone());
+        // Independent SSA constants still describe the same physical store.
+        let literal = ir.values.push(ir.values[V0].clone());
+        ir.blocks[B2].statements = vec![crate::ir::Statement::Assign {
+            local: L0,
+            value: crate::ir::ValueUse::Reference(literal),
+        }];
+        let continuation = |block| {
+            Continuation::before(
+                &ir,
+                &Stmt::Basic(block),
+                Some(ImmediateExit::Break(10).into()),
+            )
+            .unwrap()
+        };
+        let cleanup = Stmt::TryFinally {
+            body: Vec::new(),
+            cleanup: vec![Stmt::Basic(B1)],
+            handler: B0,
+        };
+        for intervening_cleanup in [false, true] {
+            let mut bindings = Bindings::default();
+            let mut outer = bindings.bind(None, 9, Some(continuation(B1)));
+            if intervening_cleanup {
+                outer = bindings.children(&ir, &cleanup, outer)[0];
+            }
+            let inner = bindings.bind(outer, 8, Some(continuation(B2)));
+            let protected = bindings.children(&ir, &cleanup, inner)[0];
+            let result = bindings.transfer(&ir, 8, protected);
+            assert!(matches!(result.as_slice(), [Stmt::Break { target }]
+                if *target == if intervening_cleanup { 8 } else { 9 }));
+        }
+        let mut bindings = Bindings::default();
+        let outer = bindings.bind(None, 9, Some(continuation(B1)));
+        let middle = bindings.bind(outer, 8, Some(continuation(B2)));
+        let inner = bindings.bind(middle, 7, Some(continuation(B1)));
+        // A copied terminal break would bind to this nested owner. Sharing the
+        // outer continuation instead exits it before executing the same store.
+        let shadowed = bindings.bind(inner, 10, None);
+        let protected = bindings.children(&ir, &cleanup, shadowed)[0];
+        assert!(matches!(
+            bindings.transfer(&ir, 7, protected).as_slice(),
+            [Stmt::Break { target: 9 }]
+        ));
+        let between = bindings.bind(outer, 10, None);
+        let inner = bindings.bind(between, 8, Some(continuation(B2)));
+        let protected = bindings.children(&ir, &cleanup, inner)[0];
+        assert!(matches!(
+            bindings.transfer(&ir, 8, protected).as_slice(),
+            [Stmt::Break { target: 8 }]
+        ));
+        ir.values[literal].kind = ValueKind::Literal(Literal::Int(18));
+        let mut bindings = Bindings::default();
+        let outer = bindings.bind(
+            None,
+            9,
+            Some(
+                Continuation::before(&ir, &Stmt::Basic(B1), Some(ImmediateExit::Break(10).into()))
+                    .unwrap(),
+            ),
+        );
+        let inner = bindings.bind(
+            outer,
+            8,
+            Some(
+                Continuation::before(&ir, &Stmt::Basic(B2), Some(ImmediateExit::Break(10).into()))
+                    .unwrap(),
+            ),
+        );
+        let protected = bindings.children(&ir, &cleanup, inner)[0];
+        assert!(matches!(
+            bindings.transfer(&ir, 8, protected).as_slice(),
+            [Stmt::Break { target: 8 }]
+        ));
     }
 
     #[test]

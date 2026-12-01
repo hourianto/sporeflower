@@ -82,6 +82,16 @@ public class QualityChoices {
         return input > 0;
     }
 
+    static boolean widePredicate(int input) {
+        boolean result;
+        if (checked(input) || checked(input + 1) || checked(input + 2) || checked(input + 3) || checked(input + 4) || checked(input + 5) || checked(input + 6) || checked(input + 7) || checked(input + 8) || checked(input + 9) || checked(input + 10) || checked(input + 11) || checked(input + 12) || checked(input + 13) || checked(input + 14) || checked(input + 15)) {
+            result = false;
+        } else {
+            result = true;
+        }
+        return result;
+    }
+
     static int caughtDefault(boolean first, boolean second, int input) {
         int result = -17;
         try {
@@ -277,6 +287,13 @@ public class QualityChoices {
     static int calls(boolean first, boolean second) { return first && second ? observe(1) : observe(2); }
 
     public static void main(String[] args) {
+        int[] wideInputs = { -16, -15, -14, 0, 9 };
+        for (int i = 0; i < wideInputs.length; i++) {
+            trace = 0;
+            try { System.out.println("wide:" + widePredicate(wideInputs[i])); }
+            catch (IllegalArgumentException expected) { System.out.println("wide-throw"); }
+            System.out.println(trace);
+        }
         for (int flags = 0; flags < 8; flags++) {
             boolean enabled = (flags & 1) != 0;
             boolean first = (flags & 2) != 0;

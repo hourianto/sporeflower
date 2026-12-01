@@ -10,7 +10,7 @@ use crate::ir::scheduled::ValueUse;
 use crate::ir::{MethodIr, Statement, Terminator, ValueKind, local_effects};
 use std::collections::BTreeSet;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ImmediateExit {
     Return(BlockId),
     Break(usize),
@@ -95,6 +95,11 @@ impl From<ImmediateExit> for Continuation {
 }
 
 impl Continuation {
+    pub(super) fn guard_exit(&self) -> Option<Stmt> {
+        (self.stores.is_empty() && !matches!(self.exit, ImmediateExit::Continue(_)))
+            .then(|| self.exit.statement())
+    }
+
     /// New loop/switch exits may expose direct results, which source lowering
     /// can join with their owning stores. Keep a shared calculation or store
     /// prefix at its existing continuation instead of repeating it per arm.
@@ -181,6 +186,46 @@ impl Continuation {
             .chain(std::iter::once(self.exit.statement()))
     }
 
+    fn same_as(&self, ir: &MethodIr, other: &Self) -> bool {
+        if self.exit != other.exit || self.operations != other.operations {
+            return false;
+        }
+        let left = self
+            .stores
+            .iter()
+            .flat_map(|s| s.scheduled(ir).unwrap().statements);
+        let right = other
+            .stores
+            .iter()
+            .flat_map(|s| s.scheduled(ir).unwrap().statements);
+        left.zip(right).all(|(left, right)| {
+            let (
+                Statement::Assign { local, value },
+                Statement::Assign {
+                    local: other,
+                    value: rhs,
+                },
+            ) = (left, right)
+            else {
+                return false;
+            };
+            local == other
+                && (value == rhs
+                    || match (
+                        value.local(ir),
+                        rhs.local(ir),
+                        &ir.values[value.value()].kind,
+                        &ir.values[rhs.value()].kind,
+                    ) {
+                        (Some(left), Some(right), _, _) => left == right,
+                        (None, None, ValueKind::Literal(left), ValueKind::Literal(right)) => {
+                            left == right
+                        }
+                        _ => false,
+                    })
+        })
+    }
+
     fn crosses(&self, ir: &MethodIr, cleanup: &CleanupWrites) -> bool {
         // Cleanup may throw or override the pending exit. In either case a
         // result store originally after it might never execute. Keep stores
@@ -233,6 +278,7 @@ enum Boundary {
     Region {
         region: usize,
         continuation: Option<Continuation>,
+        switch: bool,
     },
     Cleanup(CleanupWrites),
 }
@@ -253,8 +299,35 @@ impl Bindings {
             Boundary::Region {
                 region,
                 continuation,
+                switch: false,
             },
         )
+    }
+
+    pub(super) fn bind_switch(
+        &mut self,
+        parent: Scope,
+        region: usize,
+        continuation: Option<Continuation>,
+    ) -> Scope {
+        self.push(
+            parent,
+            Boundary::Region {
+                region,
+                continuation,
+                switch: true,
+            },
+        )
+    }
+
+    pub(super) fn switch_region(&self, scope: Scope) -> Option<usize> {
+        self.0
+            .iter(scope)
+            .find_map(|boundary| match boundary {
+                Boundary::Region { region, switch, .. } => Some(switch.then_some(*region)),
+                _ => None,
+            })
+            .flatten()
     }
 
     pub(super) fn children(&mut self, ir: &MethodIr, statement: &Stmt, scope: Scope) -> Vec<Scope> {
@@ -274,25 +347,53 @@ impl Bindings {
         let unchanged = || vec![Stmt::Break { target }];
         let mut barriers = Vec::new();
         let mut shadowed = Vec::new();
-        for boundary in self.0.iter(scope) {
+        let mut ancestors = self.0.iter(scope);
+        while let Some(boundary) = ancestors.next() {
             match boundary {
                 Boundary::Region {
                     region,
                     continuation,
+                    ..
                 } if *region == target => {
                     let Some(continuation) = continuation else {
                         return unchanged();
                     };
                     if matches!(continuation.exit, ImmediateExit::Break(destination)
                         if destination == target || shadowed.contains(&destination))
+                        || barriers
+                            .into_iter()
+                            .any(|cleanup| !continuation.crosses(ir, cleanup))
                     {
-                        return unchanged();
-                    }
-                    if barriers
-                        .into_iter()
-                        .any(|cleanup| !continuation.crosses(ir, cleanup))
-                    {
-                        return unchanged();
+                        // Equal result tails outside the same cleanup can share
+                        // their outer label. This changes only the destination:
+                        // the stores still execute after the cleanup completes.
+                        shadowed.push(target);
+                        let mut shared = None;
+                        for ancestor in ancestors {
+                            let Boundary::Region {
+                                region,
+                                continuation: other,
+                                ..
+                            } = ancestor
+                            else {
+                                break;
+                            };
+                            if matches!(continuation.exit, ImmediateExit::Break(destination) if destination == *region)
+                            {
+                                break;
+                            }
+                            if !shadowed.contains(region)
+                                && other
+                                    .as_ref()
+                                    .is_some_and(|other| continuation.same_as(ir, other))
+                            {
+                                shared = Some(*region);
+                            }
+                            shadowed.push(*region);
+                        }
+                        return vec![Stmt::Break {
+                            target: shared.unwrap_or(target),
+                        }];
                     }
                     return continuation.statements().collect();
                 }

@@ -101,7 +101,9 @@ impl Evaluation for Normalize {
         {
             *expression = integral_prefix(*op, value, ty);
         }
-        if let Some(value) = guarded_choice(expression) {
+        if let Some(value) = constant_comparison(expression) {
+            *expression = Expr::boolean(value);
+        } else if let Some(value) = guarded_choice(expression) {
             *expression = value;
         } else if let Some(value) = bitwise_identity(expression) {
             *expression = value;
@@ -118,6 +120,31 @@ impl Evaluation for Normalize {
         }
         normalize_conversions(expression);
     }
+}
+
+fn constant_comparison(expression: &Expr) -> Option<bool> {
+    let Expression::Binary(operator, operands) = &expression.kind else {
+        return None;
+    };
+    let [left, right] = operands.as_ref();
+    if ![left, right].iter().all(|value| {
+        matches!(
+            value.source_type(),
+            Some(JvmType::Byte | JvmType::Short | JvmType::Char | JvmType::Int | JvmType::Long)
+        )
+    }) {
+        return None;
+    }
+    let (left, right) = (left.integer_value()?, right.integer_value()?);
+    Some(match operator {
+        Operator::Equal => left == right,
+        Operator::NotEqual => left != right,
+        Operator::Less => left < right,
+        Operator::LessEqual => left <= right,
+        Operator::Greater => left > right,
+        Operator::GreaterEqual => left >= right,
+        _ => return None,
+    })
 }
 
 fn integral_width(ty: &JvmType) -> Option<u8> {
@@ -649,26 +676,55 @@ fn merge_choice(statement: &mut Statement) {
 }
 
 fn same_arm(left: &[Statement], right: &[Statement]) -> bool {
-    match (left, right) {
-        ([Statement::Return(a)], [Statement::Return(b)]) => same_return(a, b),
-        (
-            [
-                Statement::Simple(Simple::Assign {
-                    binding: a,
-                    value: AssignmentValue::Value(av),
-                    declaration: false,
-                }),
-            ],
-            [
-                Statement::Simple(Simple::Assign {
-                    binding: b,
-                    value: AssignmentValue::Value(bv),
-                    declaration: false,
-                }),
-            ],
-        ) => a.local == b.local && same_value(av, bv),
-        _ => false,
-    }
+    // These are alternative executions of the same complete arm, not two
+    // evaluations whose values are interchangeable. Exact expression identity
+    // therefore permits calls, writes and allocations while retaining their
+    // selected types and exception/publication contracts.
+    left.len() == right.len()
+        && left
+            .iter()
+            .zip(right)
+            .all(|(left, right)| match (left, right) {
+                (Statement::Return(a), Statement::Return(b)) => a == b || same_return(a, b),
+                (
+                    Statement::Simple(Simple::Expression(a)),
+                    Statement::Simple(Simple::Expression(b)),
+                ) => a == b,
+                (Statement::Break(a), Statement::Break(b))
+                | (Statement::Continue(a), Statement::Continue(b)) => a == b,
+                (
+                    Statement::Simple(Simple::Assign {
+                        binding: a,
+                        value: av,
+                        declaration: false,
+                    }),
+                    Statement::Simple(Simple::Assign {
+                        binding: b,
+                        value: bv,
+                        declaration: false,
+                    }),
+                ) if a.local == b.local => match (av, bv) {
+                    (AssignmentValue::Value(a), AssignmentValue::Value(b)) => {
+                        a == b || same_value(a, b)
+                    }
+                    (
+                        AssignmentValue::Increment { increment: a },
+                        AssignmentValue::Increment { increment: b },
+                    ) => a == b,
+                    (
+                        AssignmentValue::Compound {
+                            operator: a,
+                            value: av,
+                        },
+                        AssignmentValue::Compound {
+                            operator: b,
+                            value: bv,
+                        },
+                    ) => a == b && av == bv,
+                    _ => false,
+                },
+                _ => false,
+            })
 }
 
 fn same_return(left: &Option<Expr>, right: &Option<Expr>) -> bool {

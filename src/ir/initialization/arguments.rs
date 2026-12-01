@@ -5,6 +5,11 @@ struct Boundary {
     pc: u32,
 }
 
+struct LocalUses {
+    spills: HashSet<LocalId>,
+    liveness: Option<super::super::scheduled_liveness::LocalLiveness>,
+}
+
 /// Physical local coalescing can make a catch-visible argument an ordinary
 /// assignment expression. At this point the handler reads the very same local,
 /// so a throwing producer leaves its previous value intact.
@@ -34,10 +39,6 @@ pub(super) fn inline(raw: &mut RawIr, sites: &[InitializationSite]) -> bool {
             .iter()
             .position(|&origin| origin > pc)
             .unwrap_or(pcs.len());
-        if inline_argument_bindings(raw, site, start, &mut spills) {
-            changed = true;
-            continue;
-        }
         let count = raw.ir.blocks[site.block].statements[start..]
             .iter()
             .take_while(|stmt| matches!(stmt, Statement::Assign { .. }))
@@ -49,7 +50,7 @@ pub(super) fn inline(raw: &mut RawIr, sites: &[InitializationSite]) -> bool {
     changed
 }
 
-fn single_use_spills(raw: &RawIr) -> HashSet<LocalId> {
+fn local_uses(raw: &RawIr) -> LocalUses {
     let (reads, writes) = schedule::local_access_counts(&raw.ir);
     let mut spills: HashSet<_> = raw
         .ir
@@ -76,14 +77,23 @@ fn single_use_spills(raw: &RawIr) -> HashSet<LocalId> {
             spills.remove(&local);
         }
     }
-    spills
+    LocalUses {
+        spills,
+        liveness: raw
+            .ir
+            .blocks
+            .iter()
+            .any(|b| !b.handlers.is_empty())
+            .then(|| super::super::scheduled_liveness::LocalLiveness::analyze(&raw.ir).ok())
+            .flatten(),
+    }
 }
 
 fn inline_argument_bindings(
     raw: &mut RawIr,
     site: &Boundary,
     start: usize,
-    spills: &mut Option<HashSet<LocalId>>,
+    spills: &mut Option<LocalUses>,
 ) -> bool {
     let ir = &raw.ir;
     let block = &ir.blocks[site.block];
@@ -130,17 +140,30 @@ fn inline_argument_bindings(
         }
         bindings.push(local);
     }
-    let Some(ArgumentUse { path, read }) =
-        argument_binding_path(ir, site, start + bindings.len(), rhs, &bindings)
+    let uses = spills.get_or_insert_with(|| local_uses(raw));
+    let Some(ArgumentUse {
+        path,
+        operand,
+        consumer,
+        read,
+    }) = argument_binding_path(ir, site, start + bindings.len(), rhs, &bindings, uses)
     else {
         return false;
     };
     let count = bindings.len();
-    let drop_spill = count == 1
-        && read == Some(local)
-        && spills
-            .get_or_insert_with(|| single_use_spills(raw))
-            .contains(&local);
+    let drop_spill = count == 1 && read == Some(local) && uses.spills.contains(&local);
+    // Ordinary consumers need only discard scheduling temporaries. Keep named
+    // or shared bindings as statements unless the original allocation requires
+    // their writes to live inside its operand expression.
+    if !drop_spill
+        && !path.iter().any(|&(value, _)| {
+            matches!(ir.values[value].kind,
+            ValueKind::New { allocation_pc, .. } | ValueKind::ArrayInitializer { allocation_pc, .. }
+            if allocation_pc == site.pc)
+        })
+    {
+        return false;
+    }
     let ir = &mut raw.ir;
     let mut binding = rhs;
     if drop_spill {
@@ -163,8 +186,7 @@ fn inline_argument_bindings(
     }
     // Only rewrite this occurrence. Other expressions may reuse a pure
     // subtree without owning the catch-visible assignment.
-    let (&(allocation, index), nested) = path.split_first().unwrap();
-    for &(parent, index) in nested.iter().rev() {
+    for &(parent, index) in path.iter().rev() {
         let mut value = ir.values[parent].clone();
         let mut position = 0;
         value.kind.map_operands(|operand| {
@@ -174,27 +196,35 @@ fn inline_argument_bindings(
         });
         binding = ir.values.push(value);
     }
-    let arguments = match &mut ir.values[allocation].kind {
-        ValueKind::New { args, .. } => args,
-        ValueKind::ArrayInitializer { values, .. } => values,
-        _ => unreachable!(),
+    let mut position = 0;
+    let replace = |value| {
+        let replaced = if position == operand { binding } else { value };
+        position += 1;
+        replaced
     };
-    arguments[index] = binding;
+    if let Some(statement) = ir.blocks[site.block].statements.get_mut(consumer) {
+        statement.map_operands(replace);
+    } else {
+        ir.blocks[site.block].terminator.map_operands(replace);
+    }
     raw.retain_statements(site.block, |i| !(start..start + count).contains(&i));
     true
 }
 
 struct ArgumentUse {
     path: Vec<(ValueId, usize)>,
+    operand: usize,
+    consumer: usize,
     read: Option<LocalId>,
 }
 
 fn argument_binding_path(
     ir: &MethodIr,
     site: &Boundary,
-    consumer: usize,
+    mut consumer: usize,
     rhs: ValueId,
     bindings: &[LocalId],
+    uses: &LocalUses,
 ) -> Option<ArgumentUse> {
     // Only step past pure expressions independent of this binding. In particular, a
     // conditional operand, another NEW or a prior call can throw or skip the
@@ -212,36 +242,64 @@ fn argument_binding_path(
                 .local(ir)
                 .is_some_and(|local| bindings.contains(&local))
     };
+    let block = &ir.blocks[site.block];
+    let mut protected: HashSet<_> = scheduled::values(ir, ValueUse::Definition(rhs))
+        .filter_map(|usage| usage.local(ir))
+        .chain(bindings.iter().copied())
+        .collect();
+    for handler in crate::cfg::dispatch::effective(&block.handlers) {
+        protected.extend(uses.liveness.as_ref()?.at_handler(ir, handler.target));
+    }
     let independent = |usage: ValueUse| {
         scheduled::values(ir, usage).all(|usage| {
             !captured(usage)
-                && (usage.local(ir).is_some() || !ir.operation_is_observable(usage.value()))
+                && (usage.local(ir).is_some()
+                    || !ir.operation_is_observable(usage.value())
+                    || ir.values[usage.value()]
+                        .kind
+                        .local_write()
+                        .is_some_and(|(local, _)| !protected.contains(&local)))
         })
     };
-    let block = &ir.blocks[site.block];
-    let mut first = None;
-    let operand = |usage| {
-        if first.is_none() && !independent(usage) {
-            first = Some(usage);
+    let (operand, mut root) = loop {
+        let mut first = None;
+        let mut index = 0;
+        let operand = |usage| {
+            if first.is_none() && !independent(usage) {
+                first = Some((index, usage));
+            }
+            index += 1;
+        };
+        if let Some(statement) = block.statements.get(consumer) {
+            scheduled::for_each_statement_root(statement, operand);
+        } else {
+            block
+                .terminator
+                .operands()
+                .into_iter()
+                .map(ValueUse::Reference)
+                .for_each(operand);
         }
+        if let Some(first) = first {
+            break first;
+        }
+        // Commute only independent pure stores. Neither the delayed RHS nor
+        // a handler entered before its result commits may observe their writes.
+        if !matches!(block.statements.get(consumer), Some(Statement::Eval(_)))
+            && !matches!(block.statements.get(consumer), Some(Statement::Assign { local, .. }) if !protected.contains(local))
+        {
+            return None;
+        }
+        consumer += 1;
     };
-    if let Some(statement) = block.statements.get(consumer) {
-        scheduled::for_each_statement_root(statement, operand);
-    } else {
-        block
-            .terminator
-            .operands()
-            .into_iter()
-            .map(ValueUse::Reference)
-            .for_each(operand);
-    }
-    let mut root = first?;
     let mut path = Vec::new();
     for _ in 0..schedule::MAX_EXPRESSION_DEPTH {
         let id = root.value();
         if captured(root) {
-            return (!path.is_empty()).then(|| ArgumentUse {
+            return Some(ArgumentUse {
                 path,
+                operand,
+                consumer,
                 read: root.local(ir),
             });
         }
@@ -251,18 +309,16 @@ fn argument_binding_path(
         // Most operations evaluate every operand left-to-right before doing
         // their own work. Allocation starts before its operands; only cross
         // an allocation that already preceded the original binding.
-        let at_allocation = match ir.values[id].kind {
+        match ir.values[id].kind {
             ValueKind::New { allocation_pc, .. }
             | ValueKind::ArrayInitializer { allocation_pc, .. }
-                if allocation_pc <= site.pc =>
-            {
-                allocation_pc == site.pc
-            }
+                if allocation_pc <= site.pc => {}
             ValueKind::New { .. }
             | ValueKind::ArrayInitializer { .. }
             | ValueKind::CompoundUpdate { .. } => return None,
-            _ => false,
-        };
+            ValueKind::LocalUpdate { local, .. } if bindings.contains(&local) => return None,
+            _ => (),
+        }
         let mut next = None;
         let mut index = 0;
         root.for_each_child(ir, |child| {
@@ -276,9 +332,7 @@ fn argument_binding_path(
         if matches!(ir.values[id].kind, ValueKind::Select { .. }) && index >= 2 {
             return None;
         }
-        if at_allocation || !path.is_empty() {
-            path.push((id, index));
-        }
+        path.push((id, index));
         root = child;
     }
     None

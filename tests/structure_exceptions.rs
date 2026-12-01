@@ -2,6 +2,69 @@ use crate::common::{checked_stdout as checked, javac as compiler};
 use sporeflower::{classfile::ClassFile, ir, structure};
 use std::{fs, process::Command};
 
+#[test]
+fn equal_catch_results_preserve_cleanup_order_and_outer_observation() {
+    use crate::common::{compile, decompile, execute, sources};
+    let work = tempfile::tempdir().unwrap();
+    let original = work.path().join("original");
+    let output = work.path().join("source");
+    let rebuilt = work.path().join("rebuilt");
+    let java = work.path().join("CatchResults.java");
+    fs::write(
+        &java,
+        r#"public class CatchResults {
+    static void mark(int n) { System.out.print(n + ","); }
+    static void operation(int mode) throws Exception {
+        mark(mode);
+        if (mode == 1) throw new SecurityException();
+        if (mode == 2) throw new java.io.IOException();
+        if (mode == 3) throw new Exception();
+        if (mode == 4) throw new AssertionError();
+    }
+    static void cleanup(boolean fail) {
+        mark(90);
+        if (fail) throw new IllegalStateException();
+    }
+    static void privateResult(int mode, boolean fail) {
+        boolean failed = false;
+        try { operation(mode); }
+        catch (SecurityException e) { mark(10); failed = true; }
+        catch (java.io.IOException e) { mark(20); failed = true; }
+        catch (Exception e) { mark(30); failed = true; }
+        finally { cleanup(fail); }
+        if (failed) mark(40);
+    }
+    static void observedResult(int mode, boolean fail) {
+        int result = 8;
+        try {
+            try { operation(mode); result = 0; }
+            catch (SecurityException e) { mark(10); result = 1; }
+            catch (java.io.IOException e) { mark(20); result = 1; }
+            catch (Exception e) { mark(30); result = 1; }
+            finally { cleanup(fail); }
+        } catch (Throwable e) { mark(100 + result); }
+        mark(200 + result);
+    }
+    public static void main(String[] args) {
+        for (int mode = 0; mode < 5; mode++) {
+            for (int failure = 0; failure < 2; failure++) {
+                try { privateResult(mode, failure != 0); }
+                catch (Throwable e) { mark(70); }
+                observedResult(mode, failure != 0);
+                System.out.println();
+            }
+        }
+    }
+}"#,
+    )
+    .unwrap();
+    compile(&[java], &original, None);
+    let expected = execute(&original, "CatchResults");
+    decompile(&original, &output);
+    compile(&sources(&output), &rebuilt, None);
+    assert_eq!(execute(&rebuilt, "CatchResults"), expected);
+}
+
 // A finite version of the legacy loop whose outer table range covers a
 // nonthrowing inner catch. The second variant adds a real outer dispatch edge.
 fn nested_handler_loop(name: &str, throwing_catch: bool) -> Vec<u8> {

@@ -90,6 +90,25 @@ fn cleanup_uses_one_catch_for_ordered_stream_closes() {
 }
 
 #[test]
+fn original_snapshot_initializers_keep_one_protected_decision() {
+    let body = method(fixture().source("CleanupQuality"), "snapshotBranches");
+    assert_eq!(body.matches("catch (RuntimeException").count(), 1, "{body}");
+    assert_eq!(body.matches("catch (IOException").count(), 2, "{body}");
+    assert_eq!(body.matches(".close()").count(), 1, "{body}");
+    assert_eq!(compact(body).matches("finally{").count(), 1, "{body}");
+}
+
+#[test]
+fn declared_resource_supertypes_do_not_create_null_snapshot_carriers() {
+    let fixture = Fixture::build("tests/fixtures/source_quality/cleanup", "CleanupQuality");
+    let body = method(fixture.source("CleanupQuality"), "declaredResourceSnapshot");
+    assert_eq!(body.matches(" = null;").count(), 1, "{body}");
+    assert_eq!(compact(body).matches("finally{").count(), 1, "{body}");
+    assert_absent(body, "Object resource");
+    assert_absent(body, "$sf$rethrow");
+}
+
+#[test]
 fn loop_tail_catches_fall_through_their_cleanup() {
     let body = method(fixture().source("CleanupQuality"), "repeatedCleanup");
     assert_eq!(compact(body).matches("try{").count(), 1, "{body}");

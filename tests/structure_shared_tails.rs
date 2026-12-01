@@ -5,6 +5,63 @@ use crate::common::checked_stdout as checked;
 use sporeflower::{classfile::ClassFile, ir, structure};
 use std::{collections::BTreeMap, fs, process::Command};
 
+#[test]
+fn many_case_argument_spills_become_direct_calls_without_changing_cleanup() {
+    use crate::common::{compile, decompile, execute, sources};
+    let work = tempfile::tempdir().unwrap();
+    let original = work.path().join("original");
+    let output = work.path().join("source");
+    let rebuilt = work.path().join("rebuilt");
+    let java = work.path().join("SwitchArguments.java");
+    let arms = (0..11)
+        .map(|n| {
+            format!(
+                "case {n}: mark({n}); left = {n}; right = {}; break;",
+                n + 10
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(
+        &java,
+        format!(
+            r#"public class SwitchArguments {{
+    static void mark(int value) {{ System.out.print(value + ","); }}
+    static void consume(int left, int right, boolean fail) {{
+        mark(left * 100 + right);
+        if (fail) throw new IllegalStateException();
+    }}
+    static void run(int choice, boolean fail) {{
+        try {{
+            int left, right;
+            switch (choice) {{ {arms} default: mark(99); return; }}
+            consume(left, right, fail);
+        }} catch (RuntimeException e) {{ mark(80); }}
+        finally {{ mark(90); }}
+    }}
+    public static void main(String[] args) {{
+        for (int choice = -1; choice < 12; choice++) {{
+            run(choice, false); run(choice, true); System.out.println();
+        }}
+    }}
+}}"#
+        ),
+    )
+    .unwrap();
+    compile(&[java], &original, None);
+    let expected = execute(&original, "SwitchArguments");
+    decompile(&original, &output);
+    let source = fs::read_to_string(output.join("SwitchArguments.java")).unwrap();
+    for case in 0..11 {
+        assert!(
+            source.contains(&format!("consume({case}, {},", case + 10)),
+            "{source}"
+        );
+    }
+    compile(&sources(&output), &rebuilt, None);
+    assert_eq!(execute(&rebuilt, "SwitchArguments"), expected);
+}
+
 #[derive(Default)]
 struct Code {
     bytes: Vec<u8>,

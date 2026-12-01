@@ -200,6 +200,91 @@ public class SourceLocals {
         return input < 0 ? null : new Object();
     }
 
+    static String guardedAcquisition(int input) {
+        String value = null;
+        try {
+            try {
+                value = String.valueOf(step(input));
+            } catch (Exception failure) {
+                value = null;
+                return "acquire";
+            }
+            step(input - 1);
+        } catch (Exception failure) {
+            return value == null ? "missing" : value;
+        }
+        return value;
+    }
+
+    static String throwingAcquisitionHandler(int input) {
+        String value = null;
+        try {
+            try {
+                value = String.valueOf(step(input));
+            } catch (Exception failure) {
+                return String.valueOf(step(input));
+            }
+            step(input - 1);
+        } catch (Exception failure) {
+            return value == null ? "missing" : value;
+        }
+        return value;
+    }
+
+    static String monitorAcquisitionHandler(int input, Object monitor) {
+        String value = null;
+        try {
+            try {
+                value = String.valueOf(step(input));
+            } catch (Exception failure) {
+                synchronized (monitor) {
+                    return "acquire";
+                }
+            }
+            step(input - 1);
+        } catch (Exception failure) {
+            return value == null ? "missing" : value;
+        }
+        return value;
+    }
+
+    static String finalizedAcquisition(int input) {
+        String value = null;
+        try {
+            try {
+                value = String.valueOf(step(input));
+            } catch (Exception failure) {
+                return "acquire";
+            }
+            step(input - 1);
+        } catch (Exception failure) {
+            return value == null ? "missing" : value;
+        } finally {
+            trace = trace * 31 + 41;
+        }
+        return value;
+    }
+
+    static String acquire(int input) throws java.io.IOException {
+        if (input == -2) throw new java.io.IOException();
+        return String.valueOf(step(input));
+    }
+
+    static String narrowAcquisitionHandler(int input) {
+        String value = null;
+        try {
+            try {
+                value = acquire(input);
+            } catch (RuntimeException failure) {
+                return "acquire";
+            }
+            step(input - 1);
+        } catch (Exception failure) {
+            return value == null ? "missing" : value;
+        }
+        return value;
+    }
+
     static int guardedMonitor(int input) {
         int result = 17;
         try {
@@ -242,6 +327,12 @@ public class SourceLocals {
             System.out.println(guardedLong(i, true));
             System.out.println(guardedReference(i));
             System.out.println(guardedMonitor(i));
+            System.out.println(guardedAcquisition(i));
+            System.out.println(throwingAcquisitionHandler(i));
+            System.out.println(monitorAcquisitionHandler(i, null));
+            System.out.println(monitorAcquisitionHandler(i, new Object()));
+            System.out.println(finalizedAcquisition(i));
+            System.out.println(narrowAcquisitionHandler(i));
             System.out.println(switching(i));
             System.out.println(branches(i % 2 == 0));
             System.out.println(delayedBranches(i % 2 == 0));

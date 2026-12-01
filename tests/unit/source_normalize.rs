@@ -1,6 +1,45 @@
 use super::*;
 
 #[test]
+fn integral_literal_comparisons_normalize_after_substitution() {
+    for (left, expected) in [(0, "false"), (1, "true"), (-1, "true"), (2, "true")] {
+        let mut expression = Expr::binary(
+            Operator::NotEqual,
+            Expr::integer(left, JvmType::Int, left.to_string()),
+            Expr::integer(0, JvmType::Int, "0"),
+        );
+        Normalize.finish(&mut expression);
+        assert_eq!(expression.render(), expected);
+    }
+    let mut mixed = Expr::binary(
+        Operator::Less,
+        Expr::integer(i64::from(i32::MAX), JvmType::Int, "2147483647"),
+        Expr::integer(i64::MAX, JvmType::Long, "9223372036854775807L"),
+    );
+    Normalize.finish(&mut mixed);
+    assert_eq!(mixed.render(), "true");
+
+    let mut unknown = Expr::binary(
+        Operator::NotEqual,
+        Expr::local(crate::ir::LocalId::from_index(0), "value", &JvmType::Int),
+        Expr::integer(0, JvmType::Int, "0"),
+    );
+    Normalize.finish(&mut unknown);
+    assert_eq!(unknown.render(), "value != 0");
+    let mut raw_boolean = Expr::binary(
+        Operator::Equal,
+        Expr::local(
+            crate::ir::LocalId::from_index(0),
+            "value",
+            &JvmType::Boolean,
+        ),
+        Expr::boolean(true),
+    );
+    Normalize.finish(&mut raw_boolean);
+    assert_eq!(raw_boolean.render(), "value == true");
+}
+
+#[test]
 fn null_substitution_removes_inner_cast_but_keeps_the_consumer_type() {
     let ty = JvmType::Array(Box::new(JvmType::Int));
     let mut expression =

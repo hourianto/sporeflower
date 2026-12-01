@@ -24,6 +24,10 @@ public class CleanupQuality {
         }
     }
 
+    static class ConcreteStream extends Stream {
+        ConcreteStream(int id) { super(id); }
+    }
+
     static void checkpoint(int current) throws IOException {
         if (stage != current) return;
         if (failure == 1) throw io;
@@ -82,6 +86,51 @@ public class CleanupQuality {
         return count;
     }
 
+    static boolean snapshotBranches(String selector) {
+        Stream resource = null;
+        boolean failed = false;
+        try {
+            if (selector != null && selector.length() > 0) {
+                checkpoint(0);
+                Stream pending = new Stream(1);
+                checkpoint(1);
+                resource = pending;
+            } else {
+                checkpoint(0);
+                resource = new Stream(2);
+            }
+            checkpoint(2);
+        } catch (IOException problem) {
+            failed = true;
+            trace += "io";
+        } catch (RuntimeException problem) {
+            failed = true;
+            trace += "runtime";
+        } finally {
+            if (resource != null) {
+                try { resource.close(); }
+                catch (IOException problem) { trace += "close"; }
+            }
+        }
+        return failed;
+    }
+
+    static void declaredResourceSnapshot() {
+        Stream resource = null;
+        try {
+            checkpoint(0);
+            resource = new ConcreteStream(1);
+            checkpoint(1);
+        } catch (IOException problem) {
+            trace += "io";
+        } finally {
+            if (resource != null) {
+                try { resource.close(); }
+                catch (IOException problem) { trace += "close"; }
+            }
+        }
+    }
+
     public static void main(String[] arguments) {
         int cases = 0;
         for (stage = 0; stage != 4; stage++) {
@@ -121,6 +170,28 @@ public class CleanupQuality {
         for (int failure = -1; failure < 4; failure++) {
             trace = "";
             System.out.println(repeatedCleanup(failure) + ":" + trace);
+        }
+        closeFirst = closeSecond = 0;
+        for (stage = 0; stage < 2; stage++) {
+            for (failure = 0; failure < 4; failure++) {
+                trace = "";
+                try { declaredResourceSnapshot(); }
+                catch (RuntimeException expected) { trace += "runtime"; }
+                catch (Error expected) { trace += "error"; }
+                System.out.println(trace);
+            }
+        }
+        for (stage = 0; stage < 3; stage++) {
+            for (failure = 0; failure < 4; failure++) {
+                for (int choice = 0; choice < 3; choice++) {
+                    trace = "";
+                    String result;
+                    try {
+                        result = String.valueOf(snapshotBranches(choice == 0 ? null : choice == 1 ? "" : "present"));
+                    } catch (Error expected) { result = "error"; }
+                    System.out.println(result + ":" + trace);
+                }
+            }
         }
     }
 }

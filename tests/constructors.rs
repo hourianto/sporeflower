@@ -401,6 +401,8 @@ fn receiver_stores_cross_only_compatible_constructor_chains() {
         class Base {
             int base;
             static int callbacks;
+            static void publish(Object receiver) { callbacks++; }
+            static void fail() { throw new IllegalArgumentException(); }
             Base(int x) { this(x + 1, 0); }
             private Base(int x, int ignored) {
                 int copy = x;
@@ -408,20 +410,28 @@ fn receiver_stores_cross_only_compatible_constructor_chains() {
                 else base = copy + 2;
             }
             Base() { callbacks++; inspect(); }
+            Base(long publish) { publish(this); }
+            // A failed constructor can expose the receiver through finalization
+            // even though the failing call never received or published it.
+            Base(double failure) { fail(); }
             void inspect() {}
         }
         class Capture extends Base {
             final int capture;
             int tag, extra;
             static int calls;
+            static int finalized;
             static int value(int x) { calls++; return x; }
             Capture(int x) { super(value(x)); capture = x; }
             Capture(int x, boolean observe) { super(); capture = x; }
+            Capture(long publish) { super(publish); capture = 3; }
+            Capture(double failure) { super(failure); capture = 7; }
             Capture() { super(2); tag = 1; capture = 0; }
             Capture(byte x) { this(); tag = 1; }
             Capture(char x) { this((byte)0); extra = 3; }
             Capture(short x) { this(); tag = 2; }
             void inspect() { base = capture; }
+            protected void finalize() { finalized = capture; }
         }
     "#,
     )
@@ -455,6 +465,14 @@ fn receiver_stores_cross_only_compatible_constructor_chains() {
                 catch (Error failure) {
                     System.out.println(failure.getMessage().indexOf("Capture.<init>(IZ)V") >= 0);
                 }
+                try { new Capture(1L); }
+                catch (Error failure) {
+                    System.out.println(failure.getMessage().indexOf("Capture.<init>(J)V") >= 0);
+                }
+                try { new Capture(1.0); }
+                catch (Error failure) {
+                    System.out.println(failure.getMessage().indexOf("Capture.<init>(D)V") >= 0);
+                }
                 System.out.println(Base.callbacks);
             }
         }"#,
@@ -466,7 +484,7 @@ fn receiver_stores_cross_only_compatible_constructor_chains() {
             ..Default::default()
         };
         let output = java::decompile_class(&program, &names, 0, &options).unwrap();
-        assert_eq!(output.failed_methods, 2, "{:?}", output.diagnostics);
+        assert_eq!(output.failed_methods, 4, "{:?}", output.diagnostics);
         assert_eq!(
             output.inspection_fallback_methods, 0,
             "{:?}",
@@ -506,7 +524,7 @@ fn receiver_stores_cross_only_compatible_constructor_chains() {
         compile(&[source, driver.clone()], &rebuilt, None);
         assert_eq!(
             crate::common::execute(&rebuilt, "Driver"),
-            b"10:7\n1:3\ntrue\n0\n"
+            b"10:7\n1:3\ntrue\ntrue\ntrue\n0\n"
         );
     }
 
@@ -515,7 +533,7 @@ fn receiver_stores_cross_only_compatible_constructor_chains() {
     let program = Program::new(own, library).unwrap();
     let names = NamePlan::build(&program, &Default::default()).unwrap();
     let output = java::decompile_class(&program, &names, 0, &Default::default()).unwrap();
-    assert_eq!(output.failed_methods, 6, "{:?}", output.diagnostics);
+    assert_eq!(output.failed_methods, 8, "{:?}", output.diagnostics);
 }
 
 #[test]

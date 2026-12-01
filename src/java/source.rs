@@ -62,6 +62,7 @@ pub(super) fn plan(
         };
         simplify::simplify(&mut body, &result);
     }
+    effects::narrow(expr.cx.program, &mut body);
     super::source_locals::place(&mut body, declarations);
     let thrown = effects::finalize(expr.cx.program, &mut body);
     let initializers = if initializer {

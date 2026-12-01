@@ -66,7 +66,16 @@ pub(super) fn condition(
             reads.insert(local);
             equal
         }
-        (Operand::Local(_), Operand::Local(_)) => return None,
+        (Operand::Local(left), Operand::Local(right)) => {
+            if !analysis
+                .available()
+                .reads_same(point.0, point.1, left, right)
+            {
+                return None;
+            }
+            reads.extend([left, right]);
+            true
+        }
     };
     Some(Decision {
         taken: equal == (condition.op == CompareOp::Eq),

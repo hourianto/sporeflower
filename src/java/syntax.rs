@@ -7,13 +7,13 @@
 //! child while semantic planning is still in progress.
 use crate::{classfile::JvmType, ir::LocalId};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct Expr {
     pub kind: Expression,
     pub facts: ExpressionFacts,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct ExpressionFacts {
     pub ty: Option<JvmType>,
     pub canonical_boolean: bool,
@@ -22,7 +22,7 @@ pub(super) struct ExpressionFacts {
     pub details: Option<Box<ExpressionDetails>>,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct ExpressionDetails {
     /// A selected publication survives source simplification so class initializers
     /// can consume its already-bound right-hand expression at a declaration.
@@ -31,7 +31,7 @@ pub(super) struct ExpressionDetails {
     pub throws: super::exceptions::Thrown,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) enum Expression {
     Atom(String),
     Null,
@@ -102,14 +102,14 @@ pub(super) enum Expression {
     },
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Prefix {
     Negate,
     Not,
     Complement,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Operator {
     Multiply,
     Divide,
@@ -762,14 +762,27 @@ impl Expr {
                 );
             }
             Expression::Logical { and, parts } => {
-                let parts = parts
-                    .iter()
-                    .map(|part| {
+                // One short-circuit chain has one continuation indent, however
+                // its source decisions happened to associate the operands.
+                let mut pending: Vec<_> = parts.iter().rev().collect();
+                let mut rendered = Vec::new();
+                while let Some(part) = pending.pop() {
+                    if let Expression::Logical { and: inner, parts } = &part.kind
+                        && inner == and
+                    {
+                        pending.extend(parts.iter().rev());
+                    } else {
                         let mixed = matches!(&part.kind, Expression::Logical { and: inner, .. } if inner != and);
-                        part.render_at(if mixed { 5 } else if *and { 4 } else { 3 })
-                    })
-                    .collect();
-                output.push_str(&super::layout::logical(parts, *and));
+                        rendered.push(part.render_at(if mixed {
+                            5
+                        } else if *and {
+                            4
+                        } else {
+                            3
+                        }));
+                    }
+                }
+                output.push_str(&super::layout::logical(rendered, *and));
             }
             Expression::Cast {
                 ty,

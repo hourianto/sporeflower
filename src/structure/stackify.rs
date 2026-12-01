@@ -645,6 +645,121 @@ fn small_tail_cost(ir: &MethodIr, tail: &[Stmt]) -> Option<usize> {
     })
 }
 
+/// A shared call can cost more argument spills than repeating the call at the
+/// ends of independent switch arms. Keep it outside every arm's protected
+/// children, and let source substitution fold the adjacent argument stores.
+pub(super) fn inline_switch_arguments(
+    ir: &MethodIr,
+    body: &mut Vec<Stmt>,
+    liveness: &std::cell::OnceCell<Option<crate::ir::scheduled_liveness::LocalLiveness>>,
+) {
+    let mut index = 0;
+    while index + 1 < body.len() {
+        let (before, after) = body.split_at_mut(index + 1);
+        let Stmt::Switch { region, cases, .. } = &mut before[index] else {
+            index += 1;
+            continue;
+        };
+        if !argument_spills_pay_for_call(ir, cases, *region, &after[..1], liveness) {
+            index += 1;
+            continue;
+        }
+        let terminal = after
+            .get(1)
+            .filter(|s| matches!(s, Stmt::Return(_)))
+            .cloned();
+        for case in cases {
+            if matches!(case.body.last(), Some(Stmt::Break { target }) if target == region) {
+                case.body.pop();
+                case.body.push(after[0].clone());
+                case.body
+                    .push(terminal.clone().unwrap_or(Stmt::Break { target: *region }));
+            }
+        }
+        body.drain(index + 1..index + 2 + usize::from(terminal.is_some()));
+        index += 1;
+    }
+}
+
+fn argument_spills_pay_for_call(
+    ir: &MethodIr,
+    cases: &[SwitchCase],
+    region: RegionId,
+    tail: &[Stmt],
+    liveness: &std::cell::OnceCell<Option<crate::ir::scheduled_liveness::LocalLiveness>>,
+) -> bool {
+    let [statement] = tail else { return false };
+    let Some(scheduled) = statement.scheduled(ir) else {
+        return false;
+    };
+    let [Statement::Eval(value)] = scheduled.statements else {
+        return false;
+    };
+    if !matches!(ir.values[*value].kind, crate::ir::ValueKind::Call { .. })
+        || !cases.iter().any(|case| case.default)
+        || crate::ir::scheduled::statement_values(ir, &scheduled.statements[0])
+            .take(13)
+            .count()
+            > 12
+    {
+        return false;
+    }
+    let mut reads = BTreeSet::new();
+    local_effects::statement(ir, &scheduled.statements[0], false)
+        .reads_before_writes(&mut reads, &mut BTreeSet::new());
+    let mut handlers =
+        crate::cfg::dispatch::effective(&ir.blocks[scheduled.block].handlers).peekable();
+    if handlers.peek().is_some() {
+        let Some(liveness) =
+            liveness.get_or_init(|| crate::ir::scheduled_liveness::LocalLiveness::analyze(ir).ok())
+        else {
+            return false;
+        };
+        // A catch can observe argument storage after this call fails. Those
+        // stores must remain visible, so copies cannot remove their spills and
+        // would additionally widen Java's definite-assignment merge.
+        if handlers.any(|handler| !reads.is_disjoint(&liveness.at_handler(ir, handler.target))) {
+            return false;
+        }
+    }
+    let mut owners = 0;
+    for case in cases {
+        if super::can_complete(&case.body) {
+            return false;
+        }
+        let direct = matches!(case.body.last(), Some(Stmt::Break { target }) if *target == region);
+        let prefix = &case.body[..case.body.len() - usize::from(direct)];
+        if super::contains_break(prefix, region) {
+            return false;
+        }
+        if !direct {
+            continue;
+        }
+        owners += 1;
+        let mut assigned = BTreeSet::new();
+        'suffix: for statement in prefix.iter().rev() {
+            let Some(scheduled) = statement.scheduled(ir) else {
+                break;
+            };
+            for statement in scheduled.statements.iter().rev() {
+                match statement {
+                    Statement::Assign { local, value }
+                        if reads.contains(local)
+                            && super::continuations::pure_expression(ir, *value, false) =>
+                    {
+                        assigned.insert(*local);
+                    }
+                    _ => break 'suffix,
+                }
+            }
+        }
+        if assigned.len() < 2 {
+            return false;
+        }
+    }
+    owners >= 2
+}
+
 /// Find free transfers, respecting binders which reuse a private region ID.
 fn references_region(statement: &Stmt, region: RegionId) -> bool {
     let mut pending = vec![statement];

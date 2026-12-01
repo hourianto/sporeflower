@@ -290,6 +290,46 @@ fn allocation_extraction_uses_ordered_dispatch_across_table_ranges() {
         .to_vec();
     let direct = render(&class);
     assert!(direct.contains("new External(Probe.tick())"), "{direct}");
+
+    // Inspection keeps the unused slot store between the producer and its
+    // consumer. It does not need an allocation helper merely to retain it.
+    let code = class.methods[0].code.as_mut().unwrap();
+    code.bytes = vec![
+        0xbb, 0, 2, 0x59, 0xb8, 0, 8, 0x3b, 0x01, 0x4d, 0x1a, 0xb7, 0, 12, 0xb0,
+    ];
+    code.exception_table.clear();
+    let program = Program::new(std::slice::from_ref(&class), &[]).unwrap();
+    let names = NamePlan::build(&program, &Default::default()).unwrap();
+    let output = crate::java::decompile_class(
+        &program,
+        &names,
+        0,
+        &crate::java::JavaOptions {
+            preserve_bytecode: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(output.failed_methods, 0, "{:?}", output.diagnostics);
+    assert!(!output.source.contains("$sf$argument"), "{}", output.source);
+    assert!(output.source.contains(" = null;"), "{}", output.source);
+
+    // The same intervening store is a barrier when a catch observes it. A
+    // failing tick must leave five in the slot; a failing constructor sees zero.
+    class.methods[0].descriptor = "()I".into();
+    let code = class.methods[0].code.as_mut().unwrap();
+    code.bytes = vec![
+        0x08, 0x3d, 0xbb, 0, 2, 0x59, 0xb8, 0, 8, 0x3b, 0x03, 0x3d, 0x1a, 0xb7, 0, 12, 0x57, 0x1c,
+        0xac, 0x4c, 0x1c, 0xac,
+    ];
+    code.exception_table = vec![ExceptionHandler {
+        start_pc: 2,
+        end_pc: 16,
+        handler_pc: 19,
+        catch_type: None,
+    }];
+    let observed = render(&class);
+    assert!(observed.contains("$sf$argument"), "{observed}");
 }
 
 #[test]

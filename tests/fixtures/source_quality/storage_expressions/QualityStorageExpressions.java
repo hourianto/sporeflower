@@ -19,6 +19,7 @@ public class QualityStorageExpressions {
     static boolean probe(int value) { return mark(value) > 0; }
     static int combine(int first, int second) { return first * 100 + second; }
     static void consume(int value) { mark(value); }
+    static void consumePair(int first, int second) { mark(first); mark(second); }
     static QualityStorageExpressions receiver() { mark(7); return shared; }
     static int[] array() { mark(8); return currentArray; }
     static int index() { mark(9); return 0; }
@@ -89,6 +90,113 @@ public class QualityStorageExpressions {
         return result;
     }
 
+    static int switchObserved(int selector) {
+        int value = 7;
+        try {
+            switch (selector) {
+                case 0: value = mark(1); observeHandlerValue(value); break;
+                case 1: value = mark(2); observeHandlerValue(value); break;
+                default: break;
+            }
+        } catch (RuntimeException expected) {
+            return value;
+        }
+        return value;
+    }
+
+    static void terminalSwitch(boolean selected, int selector) {
+        if (selected) {
+            int first;
+            int second;
+            switch (selector) {
+                case 0: first = 1; second = 2; break;
+                case 1: first = 3; second = 4; break;
+                case 2: first = 5; second = 6; break;
+                default: return;
+            }
+            consumePair(first, second);
+            return;
+        }
+        int first = 7;
+        try { first = mark(3); mark(4); }
+        catch (RuntimeException expected) { consume(first); }
+        consume(first);
+    }
+
+    static void decisionArguments(int selector) {
+        int first;
+        int second;
+        if (selector < 0) {
+            first = mark(1);
+            second = 2;
+            consumePair(first, second);
+        } else if (selector > 0) {
+            first = mark(3);
+            second = 4;
+            consumePair(first, second);
+        } else {
+            first = mark(5);
+            second = 6;
+            consumePair(first, second);
+        }
+        consume(9);
+    }
+
+    static int nestedDecisionJoin(boolean outer, boolean selected, int left, int right) {
+        if (outer) {
+            int value = mark(5);
+            shared.count = value;
+            if (left != 0) {
+                if (selected) {
+                    value = left + right;
+                    shared.count = value;
+                } else {
+                    value = left - right;
+                    shared.count = value;
+                    if (value == 0) value = 5;
+                }
+            }
+            consume(value);
+            return value;
+        }
+        if (left < 0) consume(7);
+        else consume(8);
+        shared.count = -9;
+        return -1;
+    }
+
+    static void terminalSwitchObserved(int selector) {
+        int first = 7;
+        int second = 8;
+        try {
+            switch (selector) {
+                case 0: first = 1; second = 2; break;
+                case 1: first = 3; second = 4; break;
+                default: return;
+            }
+            consumePair(first, second);
+            return;
+        } catch (RuntimeException expected) {
+            consumePair(first, second);
+        }
+    }
+
+    static void switchCarried(int selector, int value) {
+        for (int iteration = 0; iteration < 3; iteration++) {
+            switch ((selector + iteration) & 1) {
+                case 0: value = mark(1); observeHandlerValue(value); break;
+                case 1: observeHandlerValue(value); break;
+            }
+        }
+    }
+
+    static void switchFallthrough(int selector, int value) {
+        switch (selector) {
+            case 0: value = mark(1);
+            default: observeHandlerValue(value);
+        }
+    }
+
     static int terminalResultObserved(int selector) {
         int result = -1;
         try {
@@ -99,6 +207,21 @@ public class QualityStorageExpressions {
             }
         } finally {
             shared.count = result;
+        }
+    }
+
+    static boolean cleanupChoice(int mode) {
+        try {
+            mark(1);
+            if (mode == 1) throw new IllegalArgumentException();
+            if (mode == 2) throw new IllegalStateException();
+            return true;
+        } catch (IllegalArgumentException expected) {
+            return false;
+        } catch (IllegalStateException expected) {
+            return false;
+        } finally {
+            mark(3);
         }
     }
 

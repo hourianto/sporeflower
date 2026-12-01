@@ -4,6 +4,23 @@ public class QualityBranchFacts {
     static volatile int changing;
     int value;
 
+    static boolean armTest(int mode, int bit) {
+        trace = trace * 31 + bit;
+        if (mode < 0) throw new IllegalArgumentException();
+        return (mode & bit) != 0;
+    }
+
+    static int sharedArms(int mode, boolean[] values) {
+        if (armTest(mode, 1)) {
+            count = 7;
+            values[0] = mutateSelected(mode);
+        } else if (armTest(mode, 2)) {
+            count = 7;
+            values[0] = mutateSelected(mode);
+        }
+        return count;
+    }
+
     static int completedReceiver(String text) {
         int length = text.length();
         if (text != null) return length + 1;
@@ -270,6 +287,16 @@ public class QualityBranchFacts {
     }
 
     public static void main(String[] args) {
+        for (int mode = -1; mode < 4; mode++) {
+            for (int shape = 0; shape < 3; shape++) {
+                trace = 0;
+                count = 3;
+                boolean[] target = shape == 0 ? null : new boolean[shape - 1];
+                try { System.out.println("shared:" + sharedArms(mode, target)); }
+                catch (RuntimeException expected) { System.out.println("shared-failure:" + count); }
+                System.out.println(trace);
+            }
+        }
         System.out.println(completedReceiver("abc") + ":" + completedArray(new int[3]));
         try { completedReceiver(null); } catch (NullPointerException expected) { System.out.println("null receiver"); }
         try { completedArray(null); } catch (NullPointerException expected) { System.out.println("null array"); }

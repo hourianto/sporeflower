@@ -253,6 +253,17 @@ fn large_return_decisions_keep_the_entire_guard_sequence() {
 }
 
 #[test]
+fn wide_boolean_predicates_do_not_need_constant_result_arms() {
+    for stripped in [false, true] {
+        let body = method(fixture(stripped).source("QualityChoices"), "widePredicate");
+        assert_absent(body, "if (");
+        assert_absent(body, " = true");
+        assert_absent(body, " = false");
+        assert_eq!(body.matches("checked(").count(), 16, "{body}");
+    }
+}
+
+#[test]
 fn independent_mask_updates_and_post_update_predicates_stay_compact() {
     for stripped in [false, true] {
         let source = fixture(stripped).source("QualityChoices");

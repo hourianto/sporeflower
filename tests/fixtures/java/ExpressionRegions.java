@@ -62,6 +62,56 @@ public class ExpressionRegions {
         String shared;
         return new Object[] { shared = item(8), shared };
     }
+    static Object[] stagedArraySpine() {
+        Object[] values = new Object[2];
+        int shared = number(1);
+        String text = new StringBuffer().append("x").append(shared).append(" = ").toString();
+        values[0] = item(2);
+        values[1] = text;
+        return values;
+    }
+    static Object[] stagedArrayWrites(boolean selected) {
+        Object[] values = new Object[2];
+        int saved = 7;
+        int first = number(selected ? (saved = 1) : (saved = 2));
+        int observed = saved;
+        values[0] = String.valueOf(observed);
+        values[1] = String.valueOf(first);
+        return values;
+    }
+    static int arrayInputWrite(int input) {
+        int[] values = new int[2];
+        int delayed = input + 1;
+        values[0] = number(input = 3);
+        values[1] = delayed;
+        return values[0] * 100 + values[1] + input;
+    }
+    static int arrayBindingRead(int input) {
+        int[] values = new int[2];
+        int delayed = input + 1;
+        values[0] = number(delayed);
+        values[1] = delayed;
+        return values[0] * 100 + values[1];
+    }
+    static int arrayObservedBinding(int input, int divisor) {
+        int delayed = 9;
+        try {
+            int[] values = new int[2];
+            delayed = input + 1;
+            values[0] = number(2) / divisor;
+            values[1] = delayed;
+            return values[0] * 100 + values[1];
+        } catch (ArithmeticException failure) {
+            return delayed;
+        }
+    }
+    static int arrayThrowingArithmetic(int input, int divisor) {
+        int[] values = new int[2];
+        int delayed = input / divisor;
+        values[0] = number(2);
+        values[1] = delayed;
+        return values[0] * 100 + values[1];
+    }
     static String selectedChain(boolean selected, int divisor) {
         return new StringBuffer().append(item(1)).append(label)
             .append(selected && number(2) / divisor > 0 ? item(3) : item(4)).toString();
@@ -227,6 +277,28 @@ public class ExpressionRegions {
         Object[] shared = sharedCapture();
         System.out.println(shared[0] == shared[1]);
         System.out.println(trace);
+        trace = 0;
+        Object[] staged = stagedArraySpine();
+        System.out.println(staged[0]);
+        System.out.println(staged[1]);
+        System.out.println(trace);
+        for (int selected = 0; selected < 2; selected++) {
+            trace = 0;
+            Object[] writes = stagedArrayWrites(selected != 0);
+            System.out.println(writes[0] + ":" + writes[1] + ":" + trace);
+        }
+        for (int input = -1; input < 2; input++) {
+            trace = 0;
+            System.out.println(arrayInputWrite(input) + ":" + arrayBindingRead(input) + ":" + trace);
+            for (int divisor = 0; divisor < 2; divisor++) {
+                trace = 0;
+                System.out.println(arrayObservedBinding(input, divisor) + ":" + trace);
+                trace = 0;
+                try { System.out.println(arrayThrowingArithmetic(input, divisor)); }
+                catch (ArithmeticException failure) { System.out.println("division"); }
+                System.out.println(trace);
+            }
+        }
         for (int selected = 0; selected < 2; selected++) {
             for (int divisor = 0; divisor < 3; divisor++) {
                 trace = 0;
