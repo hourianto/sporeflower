@@ -137,6 +137,44 @@ fn call(ir: &mut MethodIr, block: BlockId, name: &str, args: Vec<ValueId>) -> Va
 }
 
 #[test]
+fn straight_line_projection_keeps_block_order_and_yields_to_cleanup() {
+    let mut ir = sequential_cleanups(0);
+    let first = ir.entry;
+    let last = BlockId::from_index(1);
+    let prologue = ir.blocks.push(IrBlock {
+        caught_exception: None,
+        pc: 0,
+        statements: vec![],
+        terminator: Terminator::Goto(first),
+        handlers: vec![],
+    });
+    ir.entry = prologue;
+    assert!(matches!(
+        crate::structure::linear_body(&ir).unwrap().as_slice(),
+        [Stmt::Basic(b), Stmt::Return(exit)] if *b == first && *exit == last
+    ));
+    ir.blocks[last].terminator = Terminator::Goto(first);
+    assert!(crate::structure::linear_body(&ir).is_none());
+    let null = ir.values.push(Value {
+        kind: ValueKind::Literal(crate::ir::Literal::Null),
+        local: None,
+        ty: JvmType::Object("java/lang/Throwable".into()),
+        pc: 0,
+        block: last,
+    });
+    ir.blocks[last].terminator = Terminator::Throw { value: null, pc: 0 };
+    assert!(
+        matches!(crate::structure::linear_body(&ir).unwrap().last(), Some(Stmt::Throw(b)) if *b == last)
+    );
+    ir.blocks[last].statements.push(Statement::Monitor {
+        value: null,
+        enter: true,
+    });
+    assert!(crate::structure::linear_body(&ir).is_none());
+    assert!(crate::structure::linear_body(&sequential_cleanups(1)).is_none());
+}
+
+#[test]
 fn independent_cleanup_candidates_share_one_lazy_copy_analysis() {
     for count in [0, 2] {
         let prepared = crate::structure::PreparedIr::new(sequential_cleanups(count));

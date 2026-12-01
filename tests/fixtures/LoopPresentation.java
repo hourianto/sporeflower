@@ -409,6 +409,24 @@ public class LoopPresentation {
         return found;
     }
 
+    static int carriedAcrossContinue(int[][] rows) {
+        int previous = 7;
+        int total = 0;
+        outer: for (int i = 0; i < rows.length; i++) {
+            total += previous;
+            try {
+                for (int j = 0; j < rows[i].length; j++) {
+                    previous = effect(rows[i][j]);
+                    if (previous < 0) continue outer;
+                }
+            } catch (NullPointerException e) {
+                total += effect(previous);
+            }
+            previous = 2;
+        }
+        return total;
+    }
+
     static int cleanupObservedSearch(int[] values, int wanted, boolean fail) {
         int result = -3;
         try {
@@ -506,6 +524,8 @@ public class LoopPresentation {
             System.out.println(mutatedSearch(new int[] {1, 3}, limit, false) + ":" + mutatedSearch(new int[] {1, 3}, limit, true) + ":" + trace);
             System.out.println(persistentMatch(new int[][] {{1, 1}, {3, 3}, {2, 3}}, limit) + ":" + trace);
         }
+        trace = 0;
+        System.out.println(carriedAcrossContinue(new int[][] {{4, -5}, null, {9}, {-8}, {}}) + ":" + trace);
         System.out.println(repeatedSearch(new int[] {1, 3}) + ":" + repeatedSearch(new int[0]) + ":" + trace);
         System.out.println(effectfulSearch(new int[0], 0) + ":" + observedExhaustion(null, 0) + ":" + trace);
         try { effectfulSearch(null, 0); }

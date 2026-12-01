@@ -435,6 +435,21 @@ pub(super) fn eliminate_after_coalescing(raw: &mut super::lift::RawIr) {
 }
 
 fn eliminate_repeated(raw: &mut super::lift::RawIr, literals: bool) {
+    let removable = |ir: &MethodIr, statement: &Statement| {
+        if literals {
+            has_assignment_contents(ir, statement)
+        } else {
+            copy(ir, statement, false).is_some()
+        }
+    };
+    if !raw.ir.blocks.iter().any(|block| {
+        block
+            .statements
+            .iter()
+            .any(|statement| removable(&raw.ir, statement))
+    }) {
+        return;
+    }
     let analysis = AvailableCopies::analyze(&raw.ir);
     for (block, actions) in analysis.actions.iter_enumerated() {
         let Some(mut facts) = analysis.entries[block].clone() else {
@@ -443,10 +458,7 @@ fn eliminate_repeated(raw: &mut super::lift::RawIr, literals: bool) {
         let mut removed = Vec::new();
         for &action in actions {
             let statement = raw.ir.blocks[block].statements.get(action.statement);
-            let removable = statement.is_some_and(|statement| {
-                copy(&raw.ir, statement, false).is_some()
-                    || literals && assignment_rhs(&raw.ir, statement).is_some()
-            });
+            let removable = statement.is_some_and(|statement| removable(&raw.ir, statement));
             let repeated = match action.kind {
                 ActionKind::Copy(source) => Some(content(&facts, source)),
                 ActionKind::Literal(literal) => Some(literal),
@@ -457,7 +469,9 @@ fn eliminate_repeated(raw: &mut super::lift::RawIr, literals: bool) {
             }
             transfer(&mut facts, action);
         }
-        raw.retain_statements(block, |index| removed.binary_search(&index).is_err());
+        if !removed.is_empty() {
+            raw.retain_statements(block, |index| removed.binary_search(&index).is_err());
+        }
     }
 }
 

@@ -503,6 +503,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tinyvec",
  "toml",
  "unicode-general-category",
  "unicode-normalization",

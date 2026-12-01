@@ -52,18 +52,11 @@ impl Live {
             *dst |= src;
         }
     }
+}
 
-    fn is_subset(&self, other: &Self) -> bool {
-        self.0
-            .iter()
-            .enumerate()
-            .all(|(i, &word)| (word & !other.0.get(i).copied().unwrap_or(0)) == 0)
-    }
-
-    fn extend_ids(&mut self, ids: impl IntoIterator<Item = LocalId>) {
-        for id in ids {
-            self.insert(id);
-        }
+impl Evaluation for Live {
+    fn read(&mut self, _: &mut Expr, local: LocalId, _: bool) {
+        self.insert(local);
     }
 }
 
@@ -272,28 +265,25 @@ fn live_after_head(
             header,
             body,
         } => {
-            let mut header_reads = Effects::default();
+            let mut header_reads = Live::default();
             evaluate_header(header, &mut header_reads);
             let mut repeated = after.clone();
-            repeated.extend_ids(header_reads.reads.keys().copied());
+            repeated.union_with(&header_reads);
             let nested = scope.with_loop(label, after, &repeated);
-            let first = live_before_body(body, &repeated, &nested);
-            let grew = !first.is_subset(&repeated);
-            repeated.union_with(&first);
-            let nested = scope.with_loop(label, after, &repeated);
+            // Liveness passes each local through independently or generates or
+            // kills it. Feeding the body entry back into its own continuation
+            // therefore cannot add another live local at that same entry.
+            let mut live = live_before_body(body, &repeated, &nested);
             if let Some(visit) = visit {
+                repeated.union_with(&live);
+                let nested = scope.with_loop(label, after, &repeated);
                 visit(body, &repeated, &nested, false);
                 return Live::new();
             }
-            let mut live = if grew {
-                live_before_body(body, &repeated, &nested)
-            } else {
-                first
-            };
             if !matches!(header, super::LoopHeader::DoWhile(_)) {
                 live.union_with(after);
             }
-            live.extend_ids(header_reads.reads.into_keys());
+            live.union_with(&header_reads);
             live
         }
         Statement::Try {
@@ -331,9 +321,7 @@ fn live_after_head(
 
 fn live_before_statement(statement: &mut Statement, after: &Live, scope: &Scope) -> Live {
     let mut live = live_after_head(statement, after, scope, None);
-    let mut accesses = Effects::default();
-    immediate(statement, &mut accesses);
-    live.extend_ids(accesses.reads.into_keys());
+    immediate(statement, &mut live);
     live
 }
 

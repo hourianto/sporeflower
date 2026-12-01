@@ -656,6 +656,13 @@ fn split_monitor_copies(raw: &mut RawIr) {
 }
 
 pub(super) fn live_values(raw: &RawIr) -> IdVec<ValueId, bool> {
+    visit_live_reads(raw, |_| {})
+}
+
+/// Trace from required evaluations and record each actual operand read.
+/// Retaining an effect or an explicit source binding makes it live without
+/// introducing another read of its result.
+pub(super) fn visit_live_reads(raw: &RawIr, mut read: impl FnMut(ValueId)) -> IdVec<ValueId, bool> {
     let mut live: IdVec<ValueId, _> = vec![false; raw.ir.values.len()].into();
     let mut work = raw.retained.clone();
     for events in &raw.events {
@@ -669,22 +676,31 @@ pub(super) fn live_values(raw: &RawIr) -> IdVec<ValueId, bool> {
                 EventKind::Define(value) if evaluation::has_effect(raw, *value) => {
                     work.push(*value)
                 }
-                EventKind::Action(action) => work.extend(action.operands()),
+                EventKind::Action(action) => {
+                    for operand in action.operands() {
+                        read(operand);
+                        work.push(operand);
+                    }
+                }
                 _ => {}
             }
         }
     }
     for block in &raw.ir.blocks {
-        work.extend(block.terminator.operands());
+        for operand in block.terminator.operands() {
+            read(operand);
+            work.push(operand);
+        }
     }
     while let Some(value) = work.pop() {
         if live[value] {
             continue;
         }
         live[value] = true;
-        raw.ir.values[value]
-            .kind
-            .for_each_operand(|operand| work.push(operand));
+        raw.ir.values[value].kind.for_each_operand(|operand| {
+            read(operand);
+            work.push(operand);
+        });
     }
     live
 }

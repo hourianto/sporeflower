@@ -10,7 +10,7 @@ use crate::ir::{
     ValueUse,
     execution::{Boundary, Evaluator, Fold, Operation},
 };
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, VecDeque};
 use std::{borrow::Cow, rc::Rc};
 
 pub(super) type NodeId = usize;
@@ -115,7 +115,7 @@ pub(super) struct Node {
     pub site: Site,
     pub ty: JvmType,
     pub op: Op,
-    pub guards: Rc<BTreeSet<Guard>>,
+    pub guards: Guards,
     pub reachable: bool,
 }
 
@@ -148,12 +148,17 @@ pub(super) struct Guard {
     dependencies: BTreeSet<LocalId>,
 }
 
+type Definitions = IdVec<LocalId, Rc<BTreeSet<NodeId>>>;
+// Branch snapshots share individual facts as well as unchanged sets. A fact
+// can carry the full set of definitions of a local used in a comparison.
+type Guards = Rc<BTreeSet<Rc<Guard>>>;
+
 // Block entries, exceptional edges and expression occurrences share snapshots.
 // A write detaches only the definitions or guards it actually changes.
 #[derive(Clone, PartialEq, Eq)]
 enum State {
-    Definitions(IdVec<LocalId, Rc<BTreeSet<NodeId>>>),
-    Guards(Rc<BTreeSet<Guard>>),
+    Definitions(Definitions),
+    Guards(Guards),
 }
 
 impl State {
@@ -184,7 +189,7 @@ impl State {
 
 #[derive(Default)]
 pub(super) struct Graph {
-    empty_guards: Rc<BTreeSet<Guard>>,
+    empty_guards: Guards,
     pub nodes: Vec<Node>,
     pub parameters: BTreeMap<usize, NodeId>,
 }
@@ -241,10 +246,7 @@ impl Graph {
             },
         }
         .build();
-        graph.solve(ir, &blocks, State::Definitions(definitions));
-        // Read sources are now frozen. Guard propagation uses those sources,
-        // never the reaching-definition states from the first pass.
-        graph.solve(ir, &blocks, State::Guards(Rc::clone(&graph.empty_guards)));
+        graph.connect(ir, &blocks, definitions, Rc::clone(&graph.empty_guards));
         graph
     }
 
@@ -274,13 +276,45 @@ impl Graph {
         events.push(node);
     }
 
-    fn solve(&mut self, ir: &MethodIr, blocks: &IdVec<BlockId, Block>, initial: State) {
+    fn connect(
+        &mut self,
+        ir: &MethodIr,
+        blocks: &IdVec<BlockId, Block>,
+        definitions: Definitions,
+        guards: Guards,
+    ) {
+        // Visit forward predecessors before their joins. Repeatedly propagating
+        // partial sets down a long branch is particularly costly for definitions.
+        let postorder = crate::cfg::postorder(blocks.len(), ir.entry, |id| {
+            let block = &ir.blocks[id];
+            block
+                .terminator
+                .successors()
+                .into_iter()
+                .chain(crate::cfg::dispatch::effective(&block.handlers).map(|h| h.target))
+        });
+        let mut priority: IdVec<BlockId, _> = vec![0; blocks.len()].into();
+        for (rank, block) in postorder.into_iter().enumerate() {
+            priority[block] = rank;
+        }
+        self.solve(ir, blocks, State::Definitions(definitions), &priority);
+        // Guard keys use the complete reaching definitions at each read.
+        self.solve(ir, blocks, State::Guards(guards), &priority);
+    }
+
+    fn solve(
+        &mut self,
+        ir: &MethodIr,
+        blocks: &IdVec<BlockId, Block>,
+        initial: State,
+        priority: &IdVec<BlockId, usize>,
+    ) {
         let mut entries: IdVec<BlockId, Option<State>> = vec![None; blocks.len()].into();
         entries[ir.entry] = Some(initial);
-        let mut queue = VecDeque::from([ir.entry]);
+        let mut queue = BinaryHeap::from([(priority[ir.entry], ir.entry)]);
         let mut queued: IdVec<BlockId, bool> = vec![false; blocks.len()].into();
         queued[ir.entry] = true;
-        while let Some(block) = queue.pop_front() {
+        while let Some((_, block)) = queue.pop() {
             queued[block] = false;
             let mut state = entries[block].as_ref().unwrap().clone();
             let mut exceptional = None;
@@ -298,7 +332,7 @@ impl Graph {
                 };
                 if changed && !queued[target] {
                     queued[target] = true;
-                    queue.push_back(target);
+                    queue.push((priority[target], target));
                 }
             };
             let inputs = &blocks[block].inputs;
@@ -461,22 +495,16 @@ impl Graph {
         }
     }
 
-    fn assume_number(
-        &self,
-        guards: &mut Rc<BTreeSet<Guard>>,
-        node: NodeId,
-        number: i64,
-        op: CompareOp,
-    ) {
+    fn assume_number(&self, guards: &mut Guards, node: NodeId, number: i64, op: CompareOp) {
         if let Some(key) = self.key(node) {
             let mut dependencies = BTreeSet::new();
             self.dependencies(node, &mut dependencies, &mut HashSet::default());
-            Rc::make_mut(guards).insert(Guard {
+            Rc::make_mut(guards).insert(Rc::new(Guard {
                 key,
                 relation: relation(op),
                 number,
                 dependencies,
-            });
+            }));
         }
     }
 

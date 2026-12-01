@@ -538,7 +538,7 @@ fn induction_is_body_only_and_preserves_record_alignment() {
         .find(|guard| guard.relation == 2)
         .unwrap()
         .clone();
-    later_bound.number = 100;
+    std::rc::Rc::make_mut(&mut later_bound).number = 100;
     let exit_read = graph
         .nodes
         .iter()

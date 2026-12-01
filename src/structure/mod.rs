@@ -188,7 +188,7 @@ fn terminator_may_throw(ir: &MethodIr, terminator: &Terminator) -> bool {
     crate::ir::failures::terminator(ir, terminator, crate::ir::failures::Failure::in_source)
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct StructuredMethod {
     pub body: Vec<Stmt>,
     pub statistics: StructureStatistics,
@@ -481,7 +481,14 @@ pub(crate) fn structure_with_filter(
     filter: Option<&HandlerFilter<'_>>,
     method: Option<crate::program::MethodFacts<'_>>,
 ) -> crate::Result<StructuredMethod> {
-    let analysis = analysis::MethodAnalysis::new(prepared.ir(), method);
+    let ir = prepared.ir();
+    if let Some(body) = linear_body(ir) {
+        return Ok(StructuredMethod {
+            body,
+            ..Default::default()
+        });
+    }
+    let analysis = analysis::MethodAnalysis::new(ir, method);
     let source = filter.map(|filter| SourceHandlers {
         analysis: &analysis,
         filter,
@@ -494,6 +501,34 @@ pub(crate) fn structure_with_filter(
     };
     let result = cleanup::recover(&analysis, source).lower(source, leaf_budget)?;
     finalize_source(analysis.ir, result)
+}
+
+/// An unprotected chain has no joins, scopes or transfers to reconstruct.
+fn linear_body(ir: &MethodIr) -> Option<Vec<Stmt>> {
+    let mut body = Vec::new();
+    let mut next = ir.entry;
+    for visited in 1..=ir.blocks.len() {
+        let block = ir.blocks.get(next)?;
+        if !block.handlers.is_empty() {
+            return None;
+        }
+        if !block.statements.is_empty() {
+            body.push(Stmt::Basic(next));
+        }
+        let exit = match block.terminator {
+            Terminator::Goto(target) => {
+                next = target;
+                continue;
+            }
+            Terminator::Return(_) => Stmt::Return(next),
+            Terminator::Throw { .. } => Stmt::Throw(next),
+            Terminator::Unreachable => Stmt::Unreachable(next),
+            _ => return None,
+        };
+        body.push(exit);
+        return (visited == ir.blocks.len() && !cleanup::has_monitor_entry(ir)).then_some(body);
+    }
+    None
 }
 
 /// All recovery strategies end with expanded lexical regions. Source scope
@@ -535,12 +570,7 @@ fn structure_graph_with_budget(
     analysis::validate(graph)?;
     let mut recovery_attempts = Vec::new();
     if graph.blocks.is_empty() {
-        return Ok(StructuredMethod {
-            body: Vec::new(),
-            statistics: StructureStatistics::default(),
-            recovery_attempts,
-            suppressed_monitors: Vec::new(),
-        });
+        return Ok(StructuredMethod::default());
     }
     if graph.blocks.iter().any(|block| !block.handlers.is_empty())
         && let Some(body) =

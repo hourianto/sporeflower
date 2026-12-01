@@ -633,7 +633,7 @@ fn compact_liveness_transfer_matches_ordered_events_for_all_input_sets() {
         }
     }
     let positions: IdVec<LocalId, _> = vec![Some(0), Some(1), Some(2)].into();
-    let all = Bits(vec![7]);
+    let all = Bits([7].into());
     let mut seed = 1;
     for _ in 0..64 {
         let effect = tree(&mut seed, 4);
@@ -645,8 +645,8 @@ fn compact_liveness_transfer_matches_ordered_events_for_all_input_sets() {
         summarize(&effect, &mut summary, &positions, &all, &mut 10000).unwrap();
         for normal in 0..8 {
             for exceptional in 0..8 {
-                let normal = Bits(vec![normal]);
-                let exceptional = Bits(vec![exceptional]);
+                let normal = Bits([normal].into());
+                let exceptional = Bits([exceptional].into());
                 let mut explicit = normal.clone();
                 reverse(
                     &effect,

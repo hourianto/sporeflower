@@ -7,12 +7,65 @@ use super::*;
 use crate::hash::HashSet;
 use crate::index::{BlockId, IdVec, ValueId};
 
+/// Live operand counts include statement and control-flow roots. Replacing a
+/// branch and its result phi with a select transfers exactly the same reads.
+/// Projecting a consumer changes those reads and starts a fresh analysis.
+struct ChoiceUses {
+    live: IdVec<ValueId, bool>,
+    reads: IdVec<ValueId, usize>,
+    phis: IdVec<BlockId, Vec<ValueId>>,
+    catch_phis: Vec<ValueId>,
+}
+
+impl ChoiceUses {
+    fn new(raw: &RawIr) -> Self {
+        let mut reads: IdVec<ValueId, _> = vec![0; raw.ir.values.len()].into();
+        let live = super::schedule::visit_live_reads(raw, |id| reads[id] += 1);
+        let mut phis: IdVec<BlockId, _> = vec![Vec::new(); raw.ir.blocks.len()].into();
+        let mut catch_phis = Vec::new();
+        for (id, value) in raw.ir.values.iter_enumerated() {
+            if live[id]
+                && let ValueKind::Phi { inputs, .. } = &value.kind
+            {
+                phis[value.block].push(id);
+                if inputs.iter().any(|input| input.throw_pc.is_some()) {
+                    catch_phis.push(id);
+                }
+            }
+        }
+        Self {
+            live,
+            reads,
+            phis,
+            catch_phis,
+        }
+    }
+
+    /// The local operations own a subset of the method's reads. Equal counts
+    /// establish that no other operation or exception snapshot reads a member.
+    fn all_reads_within(
+        &self,
+        raw: &RawIr,
+        selected: &HashSet<ValueId>,
+        definitions: impl Iterator<Item = ValueId>,
+        roots: impl Iterator<Item = ValueId>,
+    ) -> bool {
+        let mut local = roots.filter(|operand| selected.contains(operand)).count();
+        for id in definitions.filter(|&id| self.live[id]) {
+            raw.ir.values[id].kind.for_each_operand(|operand| {
+                local += usize::from(selected.contains(&operand));
+            });
+        }
+        local == selected.iter().map(|&id| self.reads[id]).sum::<usize>()
+    }
+}
+
 pub(super) fn recover(raw: &mut RawIr, retained: Option<&HashSet<ValueId>>, code_len: usize) {
     // Limit presentation-driven duplication across the method. Large original
     // methods also need room for javac's local loads and longer jumps.
     let mut extra = ((u16::MAX as usize).saturating_sub(code_len + 1024) / 16).min(256);
+    let mut analysis = None;
     loop {
-        let live = super::schedule::live_values(raw);
         let mut predecessors: IdVec<BlockId, _> = vec![Vec::new(); raw.ir.blocks.len()].into();
         let mut exceptional_entry: IdVec<BlockId, _> = vec![false; raw.ir.blocks.len()].into();
         for (source, block) in raw.ir.blocks.iter_enumerated() {
@@ -27,7 +80,7 @@ pub(super) fn recover(raw: &mut RawIr, retained: Option<&HashSet<ValueId>>, code
         // conditional evaluation before the result diamond, so values already
         // on the stack need not acquire storage merely to cross the tests.
         if retained.is_none()
-            && recover_short_circuit(raw, &predecessors, &exceptional_entry, &live)
+            && recover_short_circuit(raw, &predecessors, &exceptional_entry, &mut analysis)
         {
             continue;
         }
@@ -104,16 +157,22 @@ pub(super) fn recover(raw: &mut RawIr, retained: Option<&HashSet<ValueId>>, code
                 continue;
             }
             let handlers = raw.ir.blocks[scope].handlers.clone();
+            let uses = analysis.get_or_insert_with(|| ChoiceUses::new(raw));
             if recover_expression(
                 raw,
                 [header, left, right, join],
                 condition,
                 &handlers,
-                &live,
+                uses,
                 retained.is_some(),
-            ) || retained.is_none()
-                && project_consumer(raw, &[left, right], join, Some(&handlers), &live, 1).is_some()
+            ) {
+                changed = true;
+                break;
+            }
+            if retained.is_none()
+                && project_consumer(raw, &[left, right], join, Some(&handlers), uses, 1).is_some()
             {
+                analysis = None;
                 changed = true;
                 break;
             }
@@ -121,13 +180,7 @@ pub(super) fn recover(raw: &mut RawIr, retained: Option<&HashSet<ValueId>>, code
         // All incoming edges still execute the shared consumer when the
         // operands come from separate guards or switch cases.
         if !changed && retained.is_none() && extra != 0 {
-            let mut stack_inputs: IdVec<BlockId, u8> = vec![0; raw.ir.blocks.len()].into();
-            for (id, value) in raw.ir.values.iter_enumerated() {
-                if live[id] && matches!(value.kind, ValueKind::Phi { slot: None, .. }) {
-                    stack_inputs[value.block] = stack_inputs[value.block].saturating_add(1);
-                }
-            }
-            for join in raw.ir.blocks.ids().filter(|&join| stack_inputs[join] >= 2) {
+            for join in raw.ir.blocks.ids() {
                 let arms = predecessors[join].as_slice();
                 if arms.len() < 2
                     || exceptional_entry[join]
@@ -140,10 +193,22 @@ pub(super) fn recover(raw: &mut RawIr, retained: Option<&HashSet<ValueId>>, code
                 {
                     continue;
                 }
+                let uses = analysis.get_or_insert_with(|| ChoiceUses::new(raw));
+                if uses.phis[join]
+                    .iter()
+                    .filter(|&&id| {
+                        matches!(raw.ir.values[id].kind, ValueKind::Phi { slot: None, .. })
+                    })
+                    .nth(1)
+                    .is_none()
+                {
+                    continue;
+                }
                 let copies = arms.len() - 1;
                 if let Some(cost) =
-                    project_consumer(raw, arms, join, None, &live, extra.min(48) / copies)
+                    project_consumer(raw, arms, join, None, uses, extra.min(48) / copies)
                 {
+                    analysis = None;
                     extra -= copies * cost;
                     changed = true;
                     break;
@@ -161,27 +226,17 @@ fn recover_expression(
     [header, left, right, join]: [BlockId; 4],
     condition: Condition,
     handlers: &[crate::cfg::HandlerEdge],
-    live: &IdVec<ValueId, bool>,
+    uses: &mut ChoiceUses,
     stack_only: bool,
 ) -> bool {
-    let phis: Vec<_> = raw
-        .ir
-        .values
-        .iter_enumerated()
-        .filter_map(|(id, value)| {
-            (live[id] && value.block == join && matches!(value.kind, ValueKind::Phi { .. }))
-                .then_some(id)
-        })
-        .collect();
-    if phis.len() != 1 {
+    let &[value] = uses.phis[join].as_slice() else {
         return false;
-    }
+    };
     // Catch locals are also outputs. Stable incoming snapshots can be
     // taken before the choice, but an arm-dependent local needs the CFG.
-    if !stable_exception_inputs(raw, &[left, right], live) {
+    if !stable_exception_inputs(raw, &[left, right], uses) {
         return false;
     }
-    let value = phis[0];
     let ValueKind::Phi { inputs, slot } = &raw.ir.values[value].kind else {
         unreachable!()
     };
@@ -208,12 +263,13 @@ fn recover_expression(
     else {
         return false;
     };
-    if !region_is_expression(raw, left, &[then_value], Some(value), live)
-        || !region_is_expression(raw, right, &[else_value], Some(value), live)
+    if !region_is_expression(raw, left, &[then_value], Some(value), uses)
+        || !region_is_expression(raw, right, &[else_value], Some(value), uses)
     {
         return false;
     }
     let pc = raw.ir.blocks[left].pc.max(raw.ir.blocks[right].pc);
+    uses.phis[join].clear();
     raw.ir.values[value].kind = ValueKind::Select {
         condition,
         then_value,
@@ -355,7 +411,7 @@ fn project_consumer(
     arms: &[BlockId],
     join: BlockId,
     diamond_handlers: Option<&[crate::cfg::HandlerEdge]>,
-    live: &IdVec<ValueId, bool>,
+    uses: &ChoiceUses,
     allowance: usize,
 ) -> Option<usize> {
     let Consumer {
@@ -384,15 +440,22 @@ fn project_consumer(
     let cost = prefix_defs.len() + 1;
     let mut selected: HashSet<_> = prefix_defs.iter().copied().collect();
     let mut incoming = crate::hash::HashMap::default();
-    for (value, source) in raw.ir.values.iter_enumerated() {
-        if source.block != join || !live[value] && !external.contains(&value) {
-            continue;
-        }
-        let ValueKind::Phi { inputs, slot } = &source.kind else {
-            if external.contains(&value) {
-                return None;
-            }
-            continue;
+    if external.iter().any(|&id| {
+        let value = &raw.ir.values[id];
+        value.block == join && !matches!(value.kind, ValueKind::Phi { .. })
+    }) {
+        return None;
+    }
+    // Dead external phis can feed a discarded consumer. Their original
+    // incoming values still belong to the projected operation.
+    for value in uses.phis[join].iter().copied().chain(
+        external
+            .iter()
+            .copied()
+            .filter(|&id| !uses.live[id] && raw.ir.values[id].block == join),
+    ) {
+        let ValueKind::Phi { inputs, slot } = &raw.ir.values[value].kind else {
+            unreachable!()
         };
         if slot.is_none() && external.contains(&value) {
             selected.insert(value);
@@ -409,20 +472,17 @@ fn project_consumer(
     }
     // An operand tuple is owned here only if no later computation, local state,
     // or exceptional snapshot also needs the selected stack values.
-    let reads_selected =
-        |operands: Vec<ValueId>| operands.iter().any(|value| selected.contains(value));
-    if raw.ir.values.iter_enumerated().any(|(id, value)| {
-        let mut escapes = false;
-        if live[id] && Some(id) != result && !prefix_defs.contains(&id) {
-            value.kind.for_each_operand(|operand| escapes |= selected.contains(&operand));
-        }
-        escapes
-    }) || raw.events.iter_enumerated().any(|(block, events)| {
-        events.iter().enumerate().any(|(position, event)| {
-            (block != join || position > end)
-                && matches!(&event.kind, EventKind::Action(action) if reads_selected(action.operands()))
-        })
-    }) || raw.ir.blocks.iter().any(|block| reads_selected(block.terminator.operands())) {
+    if !uses.all_reads_within(
+        raw,
+        &selected,
+        prefix_defs.iter().copied().chain(result),
+        raw.events[join][..=end]
+            .iter()
+            .flat_map(|event| match &event.kind {
+                EventKind::Action(action) => action.operands(),
+                _ => Vec::new(),
+            }),
+    ) {
         return None;
     }
     let prefix: Vec<_> = raw.events[join].drain(..=end).collect();
@@ -499,7 +559,7 @@ fn recover_short_circuit(
     raw: &mut RawIr,
     predecessors: &IdVec<BlockId, Vec<BlockId>>,
     exceptional_entry: &IdVec<BlockId, bool>,
-    live: &IdVec<ValueId, bool>,
+    analysis: &mut Option<ChoiceUses>,
 ) -> bool {
     for header in raw.ir.blocks.ids() {
         let Terminator::Branch {
@@ -550,62 +610,37 @@ fn recover_short_circuit(
             ) else {
                 continue;
             };
-            if join != other_join
-                || [header, tail, shared, other].contains(join)
-                || !collapsed_inputs_agree(raw, header, tail, live)
-                || !stable_exception_inputs(raw, &[tail], live)
-                || !region_is_expression(raw, tail, &[next.left, next.right], None, live)
+            if join != other_join || [header, tail, shared, other].contains(join) {
+                continue;
+            }
+            let uses = analysis.get_or_insert_with(|| ChoiceUses::new(raw));
+            if !collapsed_inputs_agree(raw, header, tail, uses)
+                || !stable_exception_inputs(raw, &[tail], uses)
+                || !region_is_expression(raw, tail, &[next.left, next.right], None, uses)
             {
                 continue;
             }
             let pc = raw.ir.blocks[tail].pc;
-            let yes = raw.ir.values.next_id();
-            raw.ir.values.push(Value {
-                local: None,
-                kind: ValueKind::Literal(Literal::Int(1)),
-                ty: JvmType::Boolean,
-                pc,
-                block: header,
+            let mut predicate = |kind| raw.ir.push_value(kind, JvmType::Boolean, header, pc, None);
+            let yes = predicate(ValueKind::Literal(Literal::Int(1)));
+            let no = predicate(ValueKind::Literal(Literal::Int(0)));
+            let next_result = predicate(ValueKind::Select {
+                condition: next,
+                then_value: if next_then == shared { yes } else { no },
+                else_value: if next_else == shared { yes } else { no },
             });
-            let no = raw.ir.values.next_id();
-            raw.ir.values.push(Value {
-                local: None,
-                kind: ValueKind::Literal(Literal::Int(0)),
-                ty: JvmType::Boolean,
-                pc,
-                block: header,
-            });
-            let next_result = raw.ir.values.next_id();
-            raw.ir.values.push(Value {
-                local: None,
-                kind: ValueKind::Select {
-                    condition: next,
-                    then_value: if next_then == shared { yes } else { no },
-                    else_value: if next_else == shared { yes } else { no },
+            let result = predicate(ValueKind::Select {
+                condition,
+                then_value: if then_target == shared {
+                    yes
+                } else {
+                    next_result
                 },
-                ty: JvmType::Boolean,
-                pc,
-                block: header,
-            });
-            let result = raw.ir.values.next_id();
-            raw.ir.values.push(Value {
-                local: None,
-                kind: ValueKind::Select {
-                    condition,
-                    then_value: if then_target == shared {
-                        yes
-                    } else {
-                        next_result
-                    },
-                    else_value: if else_target == shared {
-                        yes
-                    } else {
-                        next_result
-                    },
+                else_value: if else_target == shared {
+                    yes
+                } else {
+                    next_result
                 },
-                ty: JvmType::Boolean,
-                pc,
-                block: header,
             });
             let mut owned = Vec::new();
             let events = std::mem::take(&mut raw.events[tail]);
@@ -655,6 +690,20 @@ fn recover_short_circuit(
                     }
                 }
             }
+            // The original conditions moved from branches to live selects.
+            // Count the reads introduced for the synthetic predicate values.
+            uses.live.resize(raw.ir.values.len(), true);
+            uses.reads.resize(raw.ir.values.len(), 0);
+            for operand in raw.ir.values[next_result]
+                .kind
+                .operands()
+                .into_iter()
+                .chain(raw.ir.values[result].kind.operands())
+                .chain(raw.ir.blocks[header].terminator.operands())
+                .filter(|&id| id >= yes)
+            {
+                uses.reads[operand] += 1;
+            }
             return true;
         }
     }
@@ -665,40 +714,33 @@ fn recover_short_circuit(
 /// observes the same incoming frame value on those edges. Stores of existing
 /// values (parameters, literals, or earlier definitions) create no Define event
 /// in the tail and therefore cannot be detected by expression ownership alone.
-fn collapsed_inputs_agree(
-    raw: &RawIr,
-    header: BlockId,
-    tail: BlockId,
-    live: &IdVec<ValueId, bool>,
-) -> bool {
-    raw.ir.values.iter_enumerated().all(|(id, value)| {
-        if !live[id] {
-            return true;
-        }
-        let ValueKind::Phi { inputs, .. } = &value.kind else {
-            return true;
-        };
-        let mut incoming = None;
-        inputs.iter().all(|input| {
-            if input.throw_pc.is_some() || ![header, tail].contains(&input.block) {
-                return true;
-            }
-            if incoming.is_some_and(|value| value != input.value) {
-                return false;
-            }
-            incoming = Some(input.value);
-            true
+fn collapsed_inputs_agree(raw: &RawIr, header: BlockId, tail: BlockId, uses: &ChoiceUses) -> bool {
+    [header, tail]
+        .into_iter()
+        .flat_map(|block| raw.ir.blocks[block].terminator.successors())
+        .flat_map(|target| &uses.phis[target])
+        .all(|&id| {
+            let ValueKind::Phi { inputs, .. } = &raw.ir.values[id].kind else {
+                unreachable!()
+            };
+            let mut incoming = None;
+            inputs.iter().all(|input| {
+                if input.throw_pc.is_some() || ![header, tail].contains(&input.block) {
+                    return true;
+                }
+                if incoming.is_some_and(|value| value != input.value) {
+                    return false;
+                }
+                incoming = Some(input.value);
+                true
+            })
         })
-    })
 }
 
-fn stable_exception_inputs(raw: &RawIr, arms: &[BlockId], live: &IdVec<ValueId, bool>) -> bool {
-    raw.ir.values.iter_enumerated().all(|(id, value)| {
-        if !live[id] {
-            return true;
-        }
-        let ValueKind::Phi { inputs, .. } = &value.kind else {
-            return true;
+fn stable_exception_inputs(raw: &RawIr, arms: &[BlockId], uses: &ChoiceUses) -> bool {
+    uses.catch_phis.iter().all(|&id| {
+        let ValueKind::Phi { inputs, .. } = &raw.ir.values[id].kind else {
+            unreachable!()
         };
         let mut snapshot = None;
         inputs.iter().all(|input| {
@@ -728,12 +770,12 @@ fn stable_exception_inputs(raw: &RawIr, arms: &[BlockId], live: &IdVec<ValueId, 
 /// and order, including nested choices, before accepting that evaluation site.
 /// NEW starts allocation/class initialization before its argument expressions;
 /// its constructor invocation completes afterward. Both boundaries participate.
-pub(super) fn region_is_expression(
+fn region_is_expression(
     raw: &RawIr,
     block: BlockId,
     roots: &[ValueId],
     output: Option<ValueId>,
-    live: &IdVec<ValueId, bool>,
+    uses: &ChoiceUses,
 ) -> bool {
     if raw.events[block]
         .iter()
@@ -748,9 +790,9 @@ pub(super) fn region_is_expression(
             _ => None,
         })
         .collect();
-    let nested: HashSet<_> = raw
-        .conditional_regions
-        .values()
+    let nested: HashSet<_> = owned
+        .iter()
+        .filter_map(|id| raw.conditional_regions.get(id))
         .flatten()
         .flatten()
         .copied()
@@ -785,32 +827,17 @@ pub(super) fn region_is_expression(
     }
     // Values used after the join, in another arm, or by an exception snapshot
     // constitute additional outputs even when the region has only one phi.
-    let references_owned =
-        |operands: Vec<ValueId>| operands.iter().any(|operand| owned.contains(operand));
-    if raw.ir.values.iter_enumerated().any(|(id, value)| {
-        if !live[id] || Some(id) == output || owned.contains(&id) {
-            return false;
-        }
-        let mut escapes = false;
-        value.kind.for_each_operand(|operand| {
-            escapes = escapes || owned.contains(&operand);
-        });
-        escapes
-    }) {
-        return false;
-    }
-    if raw.events.iter().flatten().any(|event| {
-        matches!(&event.kind, EventKind::Action(action) if references_owned(action.operands()))
-    }) {
-        return false;
-    }
-    if raw
-        .ir
-        .blocks
-        .iter_enumerated()
-        .any(|(id, source)| id != block && references_owned(source.terminator.operands()))
-    {
-        return false;
-    }
-    raw.captures_dominate_reads(roots, &owned)
+    uses.all_reads_within(
+        raw,
+        &owned,
+        owned
+            .iter()
+            .copied()
+            .chain(output.filter(|id| !owned.contains(id))),
+        raw.ir.blocks[block].terminator.operands().into_iter(),
+    ) && raw.captures_dominate_reads(roots, &owned)
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/select.rs"]
+mod tests;

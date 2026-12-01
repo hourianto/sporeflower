@@ -104,12 +104,10 @@ fn graph(operations: impl IntoIterator<Item = Op>) -> Graph {
     graph
 }
 
-fn definitions(ids: impl IntoIterator<Item = NodeId>) -> State {
-    State::Definitions(
-        ids.into_iter()
-            .map(|id| Rc::new(BTreeSet::from([id])))
-            .collect(),
-    )
+fn definitions(ids: impl IntoIterator<Item = NodeId>) -> Definitions {
+    ids.into_iter()
+        .map(|id| Rc::new(BTreeSet::from([id])))
+        .collect()
 }
 
 fn read() -> Op {
@@ -119,8 +117,8 @@ fn read() -> Op {
     }
 }
 
-fn guard(node: NodeId) -> Guard {
-    Guard {
+fn guard(node: NodeId) -> Rc<Guard> {
+    Rc::new(Guard {
         key: Key {
             root: KeyRoot::Value(node),
             mask: None,
@@ -128,7 +126,7 @@ fn guard(node: NodeId) -> Guard {
         relation: relation(CompareOp::Ne),
         number: 42,
         dependencies: BTreeSet::new(),
-    }
+    })
 }
 
 #[test]
@@ -189,8 +187,8 @@ fn assignment_and_later_storage_read_keep_their_own_types_and_definitions() {
 
 #[test]
 fn joins_report_growth_and_stabilize_without_losing_later_locals() {
-    let mut state = definitions([0, 1]);
-    let other = definitions([2, 3]);
+    let mut state = State::Definitions(definitions([0, 1]));
+    let other = State::Definitions(definitions([2, 3]));
     assert!(state.join(&other));
     let State::Definitions(sources) = &state else {
         panic!()
@@ -240,8 +238,7 @@ fn successful_index_bounds_do_not_reach_the_access_exception_handler() {
         catch_type: None,
         table_index: 0,
     });
-    graph.solve(&ir, &blocks, definitions([0]));
-    graph.solve(&ir, &blocks, State::Guards(Rc::default()));
+    graph.connect(&ir, &blocks, definitions([0]), Rc::default());
     assert_eq!(graph.nodes[1].guards.len(), 2);
     assert_eq!(graph.nodes[2].guards, graph.nodes[1].guards);
     assert!(graph.nodes[3].guards.is_empty());
@@ -292,11 +289,11 @@ fn protected_choices_capture_each_throw_before_later_writes() {
                 table_index: 0,
             });
         }
-        graph.solve(&ir, &blocks, definitions([0]));
-        graph.solve(
+        graph.connect(
             &ir,
             &blocks,
-            State::Guards(Rc::new(BTreeSet::from([guard(7)]))),
+            definitions([0]),
+            Rc::new(BTreeSet::from([guard(7)])),
         );
 
         let Op::Read { sources, .. } = &graph.nodes[5].op else {
@@ -367,8 +364,7 @@ fn writes_invalidate_choice_guards_before_later_throws() {
         catch_type: None,
         table_index: 0,
     });
-    graph.solve(&ir, &blocks, definitions([1]));
-    graph.solve(&ir, &blocks, State::Guards(Rc::default()));
+    graph.connect(&ir, &blocks, definitions([1]), Rc::default());
 
     assert_eq!(graph.known_at(3, 3), Some(0));
     assert!(graph.excludes_at(5, 5, 0));
@@ -421,8 +417,7 @@ fn loop_reads_use_complete_definitions_and_keep_only_body_guards() {
         else_target: B2,
     };
     ir.blocks[B1].terminator = Terminator::Goto(B0);
-    graph.solve(&ir, &blocks, definitions([1]));
-    graph.solve(&ir, &blocks, State::Guards(Rc::default()));
+    graph.connect(&ir, &blocks, definitions([1]), Rc::default());
 
     for node in [3, 4, 5] {
         let Op::Read { sources, .. } = &graph.nodes[node].op else {
@@ -468,8 +463,7 @@ fn shared_switch_targets_merge_guards_and_revisited_definitions() {
         default: B2,
     };
     ir.blocks[B1].terminator = Terminator::Goto(B0);
-    graph.solve(&ir, &blocks, definitions([1]));
-    graph.solve(&ir, &blocks, State::Guards(Rc::default()));
+    graph.connect(&ir, &blocks, definitions([1]), Rc::default());
 
     for node in [2, 3, 4] {
         let Op::Read { sources, .. } = &graph.nodes[node].op else {

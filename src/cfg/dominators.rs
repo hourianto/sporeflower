@@ -16,22 +16,7 @@ impl Dominators {
         root: BlockId,
     ) -> Self {
         let n = successors.len();
-        let mut visited: IdVec<BlockId, _> = vec![false; n].into();
-        let mut postorder = Vec::new();
-        let mut stack = vec![(root, 0)];
-        visited[root] = true;
-        while let Some((node, next)) = stack.last_mut() {
-            if *next == successors[*node].len() {
-                postorder.push(*node);
-                stack.pop();
-            } else {
-                let child = successors[*node][*next];
-                *next += 1;
-                if !std::mem::replace(&mut visited[child], true) {
-                    stack.push((child, 0));
-                }
-            }
-        }
+        let mut postorder = super::postorder(n, root, |node| successors[node].iter().copied());
         postorder.reverse();
         let mut order: IdVec<BlockId, _> = vec![usize::MAX; n].into();
         for (index, &node) in postorder.iter().enumerate() {

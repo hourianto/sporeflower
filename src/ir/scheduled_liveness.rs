@@ -156,12 +156,16 @@ pub(super) fn analyze(
     }
     Some(Liveness { entries: live, all })
 }
+
+// Most copy components fit in one word. Keep that word with the block state.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Bits(pub(super) Vec<u64>);
+pub(super) struct Bits(pub(super) tinyvec::TinyVec<[u64; 1]>);
 
 impl Bits {
     pub(super) fn zero(words: usize) -> Self {
-        Self(vec![0; words])
+        let mut bits = tinyvec::TinyVec::with_capacity(words);
+        bits.resize(words, 0);
+        Self(bits)
     }
     pub(super) fn one(words: usize, bit: usize) -> Self {
         let mut result = Self::zero(words);

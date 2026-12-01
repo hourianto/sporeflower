@@ -59,6 +59,15 @@ impl Recovery {
     }
 }
 
+pub(super) fn has_monitor_entry(ir: &MethodIr) -> bool {
+    ir.blocks.iter().any(|block| {
+        block
+            .statements
+            .iter()
+            .any(|statement| matches!(statement, crate::ir::Statement::Monitor { enter: true, .. }))
+    })
+}
+
 /// Recover semantic ownership before selecting the outer source strategy or
 /// normalizing predicates, continuations, and lexical cleanup presentation.
 pub(super) fn recover(
@@ -66,14 +75,10 @@ pub(super) fn recover(
     source: Option<SourceHandlers<'_>>,
 ) -> Recovery {
     let ir = analysis.ir;
-    let monitors = ir.blocks.iter().any(|block| {
-        block
-            .statements
-            .iter()
-            .any(|statement| matches!(statement, crate::ir::Statement::Monitor { enter: true, .. }))
-    });
     let mut monitor_facts = CleanupFacts::default();
-    if monitors && let Some(proof) = super::synchronized::validate_monitor_stacks(analysis) {
+    if has_monitor_entry(ir)
+        && let Some(proof) = super::synchronized::validate_monitor_stacks(analysis)
+    {
         monitor_facts = proof.cleanups(ir);
         if let Some(mut recovered) = super::synchronized::recover(analysis, proof, source) {
             recovered.regions.cleanups.extend(monitor_facts);

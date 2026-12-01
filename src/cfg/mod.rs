@@ -42,6 +42,29 @@ pub use prepared::PreparedCode;
 mod subroutines;
 pub use subroutines::{NormalizedCode, normalize_subroutines};
 
+/// Depth-first postorder of the blocks reachable through the supplied edges.
+pub(crate) fn postorder<I: Iterator<Item = BlockId>>(
+    count: usize,
+    root: BlockId,
+    successors: impl Fn(BlockId) -> I,
+) -> Vec<BlockId> {
+    let mut visited: IdVec<BlockId, _> = vec![false; count].into();
+    let mut order = Vec::new();
+    let mut stack = vec![(root, successors(root))];
+    visited[root] = true;
+    while let Some((node, edges)) = stack.last_mut() {
+        if let Some(child) = edges.next() {
+            if !std::mem::replace(&mut visited[child], true) {
+                stack.push((child, successors(child)));
+            }
+        } else {
+            order.push(*node);
+            stack.pop();
+        }
+    }
+    order
+}
+
 impl ControlFlowGraph {
     pub fn build(instructions: &[Instruction], exceptions: &[ExceptionHandler]) -> Result<Self> {
         build(instructions, exceptions)
