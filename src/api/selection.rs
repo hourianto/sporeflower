@@ -3,7 +3,10 @@ use super::{
     requirements::{self, Member, Requirements},
 };
 use crate::hash::{HashMap, HashSet};
-use crate::{Result, classfile::ClassFile};
+use crate::{
+    Result,
+    classfile::{ClassFile, INTERFACE},
+};
 use anyhow::Context;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -39,6 +42,7 @@ pub(super) fn select(
     }
     for class in supplied.values() {
         requirements.declaration(class);
+        requirements.record_parent_kinds(class);
     }
     supplied.extend(project.iter().map(|class| (class.name.as_str(), class)));
     let wants_cldc10 = options
@@ -177,8 +181,12 @@ impl Selection<'_> {
             })
         {
             Some(owner.to_owned())
-        } else if !self.catalog.providers.contains_key(owner)
-            && self.requirements.superclasses.contains(owner)
+        } else if self.requirements.superclasses.contains(owner)
+            && self.catalog.providers.get(owner).is_none_or(|providers| {
+                providers
+                    .iter()
+                    .all(|c| self.catalog.libraries[c.library].compile_only)
+            })
         {
             // This is an unresolved superclass boundary, not a real declaration.
             // Carry the observed shape only into its export-only placeholder.
@@ -216,29 +224,17 @@ impl Selection<'_> {
 
     fn missing(&self, candidate: Candidate) -> usize {
         let definition = self.catalog.definition(candidate);
-        let kind_mismatches = self
-            .requirements
-            .interface_owners
+        self.requirements
+            .members
             .get(definition.name)
-            .map_or(0, |kinds| {
-                kinds
+            .map_or(0, |members| {
+                members
                     .iter()
-                    .filter(|&&interface| interface != (definition.access & 0x0200 != 0))
+                    .filter(|member| {
+                        !self.definition_supports(candidate, member, &mut HashSet::default())
+                    })
                     .count()
-            });
-        kind_mismatches
-            + self
-                .requirements
-                .members
-                .get(definition.name)
-                .map_or(0, |members| {
-                    members
-                        .iter()
-                        .filter(|member| {
-                            !self.definition_supports(candidate, member, &mut HashSet::default())
-                        })
-                        .count()
-                })
+            })
     }
 
     fn choose_boot(&self) -> Option<usize> {
@@ -289,25 +285,62 @@ impl Selection<'_> {
         if self.project.contains_key(owner) {
             return None;
         }
+        let accepts = |candidate| {
+            let interface = self.catalog.definition(candidate).access & INTERFACE != 0;
+            if interface {
+                !self.requirements.instantiated_classes.contains(owner)
+                    && !self.requirements.superclasses.contains(owner)
+                    && !self.requirements.invoked_classes.contains(owner)
+            } else {
+                !self.requirements.declared_interfaces.contains(owner)
+                    && !self.requirements.invoked_interfaces.contains(owner)
+            }
+        };
         if self.catalog.core_owners.contains(owner) {
             let library = boot?;
             let &class = self.catalog.libraries[library].by_name.get(owner)?;
-            return Some(Candidate { library, class });
+            let candidate = Candidate { library, class };
+            return accepts(candidate).then_some(candidate);
         }
         let alternatives = self.catalog.providers.get(owner)?;
-        if let [only] = alternatives.as_slice() {
-            return Some(*only);
+        if let [only] = alternatives.as_slice()
+            && !self.catalog.libraries[only.library].compile_only
+        {
+            return accepts(*only).then_some(*only);
         }
-        alternatives.iter().copied().min_by_key(|&candidate| {
-            let library = &self.catalog.libraries[candidate.library];
-            (
-                self.missing(candidate),
-                library.fallback,
-                library.by_name.contains_key("java/lang/Object"),
-                library.classes.len(),
-                library.name,
-            )
-        })
+        alternatives
+            .iter()
+            .copied()
+            .filter(|candidate| accepts(*candidate))
+            .filter_map(|candidate| {
+                let library = &self.catalog.libraries[candidate.library];
+                let missing = self.missing(candidate);
+                if library.compile_only && missing != 0 {
+                    return None;
+                }
+                // A pool entry can be unused. Its tag breaks a tie between
+                // candidates compatible with the instructions and hierarchy.
+                let interface = self.catalog.definition(candidate).access & INTERFACE != 0;
+                let pool_mismatch = self
+                    .requirements
+                    .interface_owners
+                    .get(owner)
+                    .is_some_and(|kinds| !kinds.contains(&interface));
+                Some((
+                    (
+                        missing,
+                        pool_mismatch,
+                        library.compile_only,
+                        library.fallback,
+                        library.by_name.contains_key("java/lang/Object"),
+                        library.classes.len(),
+                        library.name,
+                    ),
+                    candidate,
+                ))
+            })
+            .min_by_key(|(score, _)| *score)
+            .map(|(_, candidate)| candidate)
     }
 
     fn supports_selected(
@@ -334,9 +367,10 @@ impl Selection<'_> {
     }
 
     fn materialize(mut self, boot: Option<usize>, include_all: bool) -> Result<ApiSelection> {
-        let (inferred, inference_warnings) = super::inferred::build(&self.requirements, |name| {
-            self.project.contains_key(name) || self.choose(name, boot).is_some()
-        })?;
+        let (mut inferred, inference_warnings) =
+            super::inferred::build(&self.requirements, |name| {
+                self.project.contains_key(name) || self.choose(name, boot).is_some()
+            })?;
         self.requirements.warnings.extend(inference_warnings);
         let mut pending: VecDeque<String> = if include_all {
             self.catalog
@@ -390,12 +424,30 @@ impl Selection<'_> {
             let mut dependencies = Requirements::default();
             dependencies.declaration(&class);
             pending.extend(dependencies.classes);
-            providers.insert(
-                name.clone(),
-                self.catalog.libraries[candidate.library].name.to_owned(),
-            );
-            bytes.insert(definition.name, definition.bytes);
-            classes.insert(name, class);
+            let library = &self.catalog.libraries[candidate.library];
+            providers.insert(name.clone(), library.name.to_owned());
+            if library.compile_only {
+                // A handset extension adds methods to the exported stub. Only the
+                // original SDK class is authoritative for hierarchy, access and throws.
+                if let Some(base) = library.extension_bases.get(name.as_str()) {
+                    classes.insert(name.clone(), ClassFile::parse(base)?);
+                }
+                let members = self
+                    .requirements
+                    .members
+                    .get(&name)
+                    .into_iter()
+                    .flatten()
+                    .cloned()
+                    .collect();
+                inferred.insert(
+                    name,
+                    super::inferred::CompileClass::reconstructed(definition.bytes, members),
+                );
+            } else {
+                bytes.insert(definition.name, definition.bytes);
+                classes.insert(name, class);
+            }
         }
         for (owner, members) in &self.requirements.members {
             if self.project.contains_key(owner.as_str()) || !selected.contains_key(owner.as_str()) {

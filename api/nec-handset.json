@@ -1,0 +1,139 @@
+{"fallback": true, "classes": [
+  {"name":"com/nec/device/PhoneControl","version":196653,"access":49,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"ATTR_BACKLIGHT_OFF","descriptor":"I","access":25,"constant":"1"},
+      {"name":"ATTR_BACKLIGHT_ON","descriptor":"I","access":25,"constant":"2"},
+      {"name":"ATTR_VIBRATION_1_ON","descriptor":"I","access":25,"constant":"5"},
+      {"name":"ATTR_VIBRATION_2_ON","descriptor":"I","access":25,"constant":"6"},
+      {"name":"ATTR_VIBRATION_3_ON","descriptor":"I","access":25,"constant":"7"},
+      {"name":"ATTR_VIBRATION_OFF","descriptor":"I","access":25,"constant":"4"},
+      {"name":"DEV_BACKLIGHT","descriptor":"I","access":25,"constant":"0"},
+      {"name":"DEV_VIBRATION","descriptor":"I","access":25,"constant":"3"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"getAttribute","descriptor":"(I)I","access":25,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"isAvailable","descriptor":"(I)Z","access":25,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"setAttribute","descriptor":"(II)V","access":25,"exceptions":["java/lang/IllegalArgumentException"]}
+    ]
+  },
+  {"name":"com/nec/graphics/ImageEffector","version":196653,"access":49,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":2},
+      {"name":"changeColors","descriptor":"(Ljavax/microedition/lcdui/Image;[[II)Ljavax/microedition/lcdui/Image;","access":9,"exceptions":["java/lang/IllegalArgumentException","java/lang/NullPointerException"]}
+    ]
+  },
+  {"name":"com/nec/graphics/ImageMap","version":196653,"access":49,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(II)V","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"<init>","descriptor":"(IIII[B[Ljavax/microedition/lcdui/Image;)V","access":1,"exceptions":["java/lang/NullPointerException","java/lang/IllegalArgumentException"]},
+      {"name":"moveWindow","descriptor":"(II)V","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"scrollWindow","descriptor":"(II)V","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"setImageMap","descriptor":"(II[B[Ljavax/microedition/lcdui/Image;)V","access":1,"exceptions":["java/lang/NullPointerException","java/lang/IllegalArgumentException"]},
+      {"name":"setTransparent","descriptor":"(I)V","access":1,"exceptions":["java/lang/ArrayIndexOutOfBoundsException"]},
+      {"name":"setTransparent","descriptor":"(II)V","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"setWindow","descriptor":"(IIII)V","access":1,"exceptions":["java/lang/IllegalArgumentException"]}
+    ]
+  },
+  {"name":"com/nec/graphics/NxCanvas","version":196653,"access":1057,"superName":"javax/microedition/lcdui/Canvas","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"NX_KEY_DOWN","descriptor":"I","access":25,"constant":"-2"},
+      {"name":"NX_KEY_FIRE","descriptor":"I","access":25,"constant":"-5"},
+      {"name":"NX_KEY_LEFT","descriptor":"I","access":25,"constant":"-3"},
+      {"name":"NX_KEY_RIGHT","descriptor":"I","access":25,"constant":"-4"},
+      {"name":"NX_KEY_UP","descriptor":"I","access":25,"constant":"-1"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"getPressedKeys","descriptor":"()I","access":1}
+    ]
+  },
+  {"name":"com/nec/graphics/NxGraphics","version":196653,"access":49,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"copyArea","descriptor":"(IIIIII)V","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"drawImageMap","descriptor":"(Lcom/nec/graphics/ImageMap;II)V","access":1,"exceptions":["java/lang/NullPointerException","java/lang/IllegalArgumentException"]},
+      {"name":"drawSpriteSet","descriptor":"(Lcom/nec/graphics/SpriteSet;)V","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"getNxGraphics","descriptor":"(Ljavax/microedition/lcdui/Graphics;)Lcom/nec/graphics/NxGraphics;","access":9,"exceptions":["java/lang/NullPointerException"]}
+    ]
+  },
+  {"name":"com/nec/graphics/Sprite","version":196653,"access":49,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"flags","descriptor":"I","access":4},
+      {"name":"image","descriptor":"Ljavax/microedition/lcdui/Image;","access":4},
+      {"name":"priority","descriptor":"I","access":4},
+      {"name":"visible","descriptor":"Z","access":4},
+      {"name":"x","descriptor":"I","access":4},
+      {"name":"y","descriptor":"I","access":4}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"<init>","descriptor":"(Ljavax/microedition/lcdui/Image;IIZ)V","access":1,"exceptions":["java/lang/IllegalArgumentException","java/lang/NullPointerException"]},
+      {"name":"isVisible","descriptor":"()Z","access":1},
+      {"name":"setImage","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"setLocation","descriptor":"(II)V","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"setVisible","descriptor":"(Z)V","access":1}
+    ]
+  },
+  {"name":"com/nec/graphics/SpriteSet","version":196653,"access":49,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"MAX_PRIORITY","descriptor":"I","access":12},
+      {"name":"MAX_SPRITES","descriptor":"I","access":12},
+      {"name":"numSprites","descriptor":"I","access":4},
+      {"name":"spriteList","descriptor":"[Lcom/nec/graphics/Sprite;","access":4}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(I)V","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"<init>","descriptor":"([Lcom/nec/graphics/Sprite;I)V","access":1,"exceptions":["java/lang/NullPointerException","java/lang/IllegalArgumentException"]},
+      {"name":"getCollisionFlag","descriptor":"(I)I","access":1,"exceptions":["java/lang/ArrayIndexOutOfBoundsException"]},
+      {"name":"getCount","descriptor":"()I","access":1},
+      {"name":"getSprite","descriptor":"(I)Lcom/nec/graphics/Sprite;","access":1,"exceptions":["java/lang/ArrayIndexOutOfBoundsException"]},
+      {"name":"getSprites","descriptor":"()[Lcom/nec/graphics/Sprite;","access":1},
+      {"name":"isCollision","descriptor":"(II)Z","access":1,"exceptions":["java/lang/ArrayIndexOutOfBoundsException"]},
+      {"name":"setCollisionAll","descriptor":"()V","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"setCollisionOf","descriptor":"(I)V","access":1,"exceptions":["java/lang/NullPointerException","java/lang/IllegalArgumentException"]},
+      {"name":"setPriority","descriptor":"(II)V","access":1,"exceptions":["java/lang/IllegalArgumentException","java/lang/ArrayIndexOutOfBoundsException"]}
+    ]
+  },
+  {"name":"com/nec/media/AudioClip","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"addAudioListener","descriptor":"(Lcom/nec/media/AudioListener;)V","access":1025},
+      {"name":"getAudioListener","descriptor":"()Lcom/nec/media/AudioListener;","access":1025},
+      {"name":"getChannel","descriptor":"()I","access":1025,"exceptions":["java/lang/IllegalStateException"]},
+      {"name":"getLapsedTime","descriptor":"()I","access":1025,"exceptions":["java/lang/IllegalStateException"]},
+      {"name":"getTempo","descriptor":"()I","access":1025,"exceptions":["java/lang/IllegalStateException"]},
+      {"name":"getTime","descriptor":"()I","access":1025,"exceptions":["java/lang/IllegalStateException"]},
+      {"name":"play","descriptor":"()V","access":1025,"exceptions":["java/lang/IllegalStateException"]},
+      {"name":"setLoopCount","descriptor":"(I)V","access":1025,"exceptions":["java/lang/IllegalArgumentException","java/lang/IllegalStateException"]},
+      {"name":"stop","descriptor":"()V","access":1025,"exceptions":["java/lang/IllegalStateException"]}
+    ]
+  },
+  {"name":"com/nec/media/AudioListener","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"AUDIO_COMPLETE","descriptor":"I","access":25,"constant":"2"},
+      {"name":"AUDIO_STARTED","descriptor":"I","access":25,"constant":"0"},
+      {"name":"AUDIO_STOPPED","descriptor":"I","access":25,"constant":"1"}
+    ],
+    "methods": [
+      {"name":"audioAction","descriptor":"(Lcom/nec/media/AudioClip;II)V","access":1025}
+    ]
+  },
+  {"name":"com/nec/media/Media","version":196653,"access":49,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":2},
+      {"name":"getAudioClip","descriptor":"(Ljava/lang/String;)Lcom/nec/media/AudioClip;","access":25,"exceptions":["java/lang/IllegalArgumentException"]}
+    ]
+  }
+]}

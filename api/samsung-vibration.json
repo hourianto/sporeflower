@@ -1,0 +1,15 @@
+{"fallback": true, "classes": [
+  {"name":"com/samsung/util/Vibration","version":52,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"isSupported","descriptor":"()Z","access":9},
+      {"name":"isSupportedbyDevice","descriptor":"()Z","access":9},
+      {"name":"start","descriptor":"(II)V","access":9},
+      {"name":"startVibration","descriptor":"(II)V","access":9},
+      {"name":"stop","descriptor":"()V","access":9},
+      {"name":"stopVibration","descriptor":"()V","access":9}
+    ]
+  }
+]}

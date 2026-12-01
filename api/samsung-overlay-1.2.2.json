@@ -1,0 +1,54 @@
+{"fallback": false, "classes": [
+  {"name":"com/samsung/util/OverlayEditField","version":47,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"CLOSED_BY_CANCLE","descriptor":"I","access":25,"constant":"3001"},
+      {"name":"CLOSED_BY_DONE","descriptor":"I","access":25,"constant":"3000"},
+      {"name":"ENTER_PRESSED","descriptor":"I","access":25,"constant":"5002"},
+      {"name":"LSK_PRESSED","descriptor":"I","access":25,"constant":"5000"},
+      {"name":"RSK_PRESSED","descriptor":"I","access":25,"constant":"5001"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":2},
+      {"name":"close","descriptor":"()V","access":1},
+      {"name":"getConstraints","descriptor":"()I","access":1},
+      {"name":"getInstance","descriptor":"()Lcom/samsung/util/OverlayEditField;","access":9},
+      {"name":"getString","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"launchOverlayEditField","descriptor":"(Ljava/lang/String;IILjava/lang/String;Ljava/lang/String;)V","access":1},
+      {"name":"setConstraints","descriptor":"(I)V","access":1},
+      {"name":"setListener","descriptor":"(Lcom/samsung/util/OverlayEditFieldListener;)V","access":1},
+      {"name":"setString","descriptor":"(Ljava/lang/String;)V","access":1},
+      {"name":"setString","descriptor":"(Ljava/lang/String;I)V","access":1}
+    ]
+  },
+  {"name":"com/samsung/util/OverlayEditFieldListener","version":47,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"notifyEditFieldEvent","descriptor":"(I)V","access":1025}
+    ]
+  },
+  {"name":"com/samsung/util/OverlayKeypad","version":47,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"ALPHA","descriptor":"I","access":25,"constant":"0"},
+      {"name":"CLOSED_BY_CANCLE","descriptor":"I","access":25,"constant":"3001"},
+      {"name":"ENTER_PRESSED","descriptor":"I","access":25,"constant":"5002"},
+      {"name":"LSK_PRESSED","descriptor":"I","access":25,"constant":"5000"},
+      {"name":"NUMERIC","descriptor":"I","access":25,"constant":"1"},
+      {"name":"RSK_PRESSED","descriptor":"I","access":25,"constant":"5001"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":2},
+      {"name":"close","descriptor":"()V","access":1},
+      {"name":"getInstance","descriptor":"()Lcom/samsung/util/OverlayKeypad;","access":9},
+      {"name":"launchOverlayKeypad","descriptor":"(ILjava/lang/String;Ljava/lang/String;)V","access":1},
+      {"name":"setListener","descriptor":"(Lcom/samsung/util/OverlayKeypadListener;)V","access":1}
+    ]
+  },
+  {"name":"com/samsung/util/OverlayKeypadListener","version":47,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"notifyKeypadEvent","descriptor":"(I)V","access":1025}
+    ]
+  }
+]}

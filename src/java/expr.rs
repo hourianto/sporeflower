@@ -1327,16 +1327,26 @@ impl ExprPlanner<'_, '_> {
     }
 
     fn bound_field(&self, field: &Member, receiver: Option<ValueId>) -> Result<Expr> {
-        let name = self.cx.types.names.resolved_field_name(
-            self.cx.program,
-            &field.owner,
-            &field.name,
-            &field.descriptor,
-        );
+        let program = self.cx.program;
         let declaration =
-            self.cx
-                .program
-                .resolve_field(&field.owner, &field.name, &field.descriptor);
+            match program.field_resolution(&field.owner, &field.name, &field.descriptor) {
+                crate::program::MemberResolution::Found(id) => Some(id),
+                crate::program::MemberResolution::Incomplete if receiver.is_some() => {
+                    // An unavailable interface can affect linkage, but its fields are
+                    // static. A successful getfield/putfield must use the class chain.
+                    std::iter::successors(program.id(&field.owner), |id| {
+                        program
+                            .class(*id)
+                            .super_name
+                            .as_deref()
+                            .and_then(|s| program.id(s))
+                    })
+                    .find_map(|id| program.declared_field(id, &field.name, &field.descriptor))
+                    .filter(|target| program.field(*target).access_flags & 8 == 0)
+                }
+                _ => None,
+            };
+        let name = declaration.map_or(field.name.as_str(), |id| self.cx.types.names.field_name(id));
         if let Some(member) = self.cx.types.units.member(self.cx.types.owner)
             && member.capture.is_some()
             && member.capture == declaration

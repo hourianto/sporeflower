@@ -1,0 +1,12 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/motorola/io/drm/DrmFileConnection","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"checkRights","descriptor":"(I)Z","access":1025},
+      {"name":"close","descriptor":"()V","access":1025,"exceptions":["java/io/IOException"]},
+      {"name":"getContentType","descriptor":"()Ljava/lang/String;","access":1025},
+      {"name":"openInputStream","descriptor":"()Ljava/io/InputStream;","access":1025}
+    ]
+  }
+]}

@@ -1,0 +1,17 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/motorola/funlight/FunLight","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getControl","descriptor":"()V","access":9},
+      {"name":"getRegion","descriptor":"(I)Lcom/motorola/funlight/Region;","access":9}
+    ]
+  },
+  {"name":"com/motorola/funlight/Region","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"setColor","descriptor":"(I)V","access":1}
+    ]
+  }
+]}

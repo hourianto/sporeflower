@@ -1,0 +1,25 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/siemens/mp/util/zip/ZipEntry","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"getCompressedSize","descriptor":"()J","access":257},
+      {"name":"getName","descriptor":"()Ljava/lang/String;","access":257},
+      {"name":"getSize","descriptor":"()J","access":257},
+      {"name":"isDirectory","descriptor":"()Z","access":257}
+    ]
+  },
+  {"name":"com/siemens/mp/util/zip/ZipFile","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1,"exceptions":["java/lang/Exception"]},
+      {"name":"close","descriptor":"()V","access":257,"exceptions":["java/lang/Exception"]},
+      {"name":"entries","descriptor":"()Ljava/util/Enumeration;","access":257},
+      {"name":"getEntry","descriptor":"(Ljava/lang/String;)Lcom/siemens/mp/util/zip/ZipEntry;","access":257},
+      {"name":"getInputStream","descriptor":"(Lcom/siemens/mp/util/zip/ZipEntry;)Ljava/io/InputStream;","access":257},
+      {"name":"size","descriptor":"()I","access":257}
+    ]
+  }
+]}

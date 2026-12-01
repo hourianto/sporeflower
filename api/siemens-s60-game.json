@@ -1,0 +1,107 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/siemens/s60/lcdui/game/GameCanvas","version":52,"access":33,"superName":"javax/microedition/lcdui/Canvas","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"DOWN_PRESSED","descriptor":"I","access":25,"constant":"64"},
+      {"name":"FIRE_PRESSED","descriptor":"I","access":25,"constant":"256"},
+      {"name":"GAME_A_PRESSED","descriptor":"I","access":25,"constant":"512"},
+      {"name":"GAME_B_PRESSED","descriptor":"I","access":25,"constant":"1024"},
+      {"name":"GAME_C_PRESSED","descriptor":"I","access":25,"constant":"2048"},
+      {"name":"GAME_D_PRESSED","descriptor":"I","access":25,"constant":"4096"},
+      {"name":"LEFT_PRESSED","descriptor":"I","access":25,"constant":"4"},
+      {"name":"RIGHT_PRESSED","descriptor":"I","access":25,"constant":"32"},
+      {"name":"UP_PRESSED","descriptor":"I","access":25,"constant":"2"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Z)V","access":4},
+      {"name":"flushGraphics","descriptor":"()V","access":1},
+      {"name":"flushGraphics","descriptor":"(IIII)V","access":1},
+      {"name":"getGraphics","descriptor":"()Ljavax/microedition/lcdui/Graphics;","access":4},
+      {"name":"getKeyStates","descriptor":"()I","access":1},
+      {"name":"paint","descriptor":"(Ljavax/microedition/lcdui/Graphics;)V","access":1},
+      {"name":"setFullScreenMode","descriptor":"(Z)V","access":1}
+    ]
+  },
+  {"name":"com/siemens/s60/lcdui/game/Layer","version":52,"access":1057,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getHeight","descriptor":"()I","access":17},
+      {"name":"getWidth","descriptor":"()I","access":17},
+      {"name":"getX","descriptor":"()I","access":17},
+      {"name":"getY","descriptor":"()I","access":17},
+      {"name":"isVisible","descriptor":"()Z","access":17},
+      {"name":"move","descriptor":"(II)V","access":1},
+      {"name":"paint","descriptor":"(Ljavax/microedition/lcdui/Graphics;)V","access":1025},
+      {"name":"setPosition","descriptor":"(II)V","access":1},
+      {"name":"setVisible","descriptor":"(Z)V","access":1}
+    ]
+  },
+  {"name":"com/siemens/s60/lcdui/game/LayerManager","version":52,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"append","descriptor":"(Lcom/siemens/s60/lcdui/game/Layer;)V","access":1},
+      {"name":"getLayerAt","descriptor":"(I)Lcom/siemens/s60/lcdui/game/Layer;","access":1},
+      {"name":"getSize","descriptor":"()I","access":1},
+      {"name":"insert","descriptor":"(Lcom/siemens/s60/lcdui/game/Layer;I)V","access":1},
+      {"name":"paint","descriptor":"(Ljavax/microedition/lcdui/Graphics;II)V","access":1},
+      {"name":"remove","descriptor":"(Lcom/siemens/s60/lcdui/game/Layer;)V","access":1},
+      {"name":"setViewWindow","descriptor":"(IIII)V","access":1}
+    ]
+  },
+  {"name":"com/siemens/s60/lcdui/game/Sprite","version":52,"access":33,"superName":"com/siemens/s60/lcdui/game/Layer","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"TRANS_MIRROR","descriptor":"I","access":25,"constant":"2"},
+      {"name":"TRANS_MIRROR_ROT180","descriptor":"I","access":25,"constant":"1"},
+      {"name":"TRANS_MIRROR_ROT270","descriptor":"I","access":25,"constant":"4"},
+      {"name":"TRANS_MIRROR_ROT90","descriptor":"I","access":25,"constant":"7"},
+      {"name":"TRANS_NONE","descriptor":"I","access":25,"constant":"0"},
+      {"name":"TRANS_ROT180","descriptor":"I","access":25,"constant":"3"},
+      {"name":"TRANS_ROT270","descriptor":"I","access":25,"constant":"6"},
+      {"name":"TRANS_ROT90","descriptor":"I","access":25,"constant":"5"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Lcom/siemens/s60/lcdui/game/Sprite;)V","access":1},
+      {"name":"<init>","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":1},
+      {"name":"<init>","descriptor":"(Ljavax/microedition/lcdui/Image;II)V","access":1},
+      {"name":"collidesWith","descriptor":"(Lcom/siemens/s60/lcdui/game/Sprite;Z)Z","access":17},
+      {"name":"collidesWith","descriptor":"(Lcom/siemens/s60/lcdui/game/TiledLayer;Z)Z","access":17},
+      {"name":"collidesWith","descriptor":"(Ljavax/microedition/lcdui/Image;IIZ)Z","access":17},
+      {"name":"defineCollisionRectangle","descriptor":"(IIII)V","access":1},
+      {"name":"defineReferencePixel","descriptor":"(II)V","access":1},
+      {"name":"getFrame","descriptor":"()I","access":17},
+      {"name":"getFrameSequenceLength","descriptor":"()I","access":1},
+      {"name":"getRawFrameCount","descriptor":"()I","access":1},
+      {"name":"getRefPixelX","descriptor":"()I","access":1},
+      {"name":"getRefPixelY","descriptor":"()I","access":1},
+      {"name":"nextFrame","descriptor":"()V","access":1},
+      {"name":"paint","descriptor":"(Ljavax/microedition/lcdui/Graphics;)V","access":17},
+      {"name":"prevFrame","descriptor":"()V","access":1},
+      {"name":"setFrame","descriptor":"(I)V","access":1},
+      {"name":"setFrameSequence","descriptor":"([I)V","access":1},
+      {"name":"setImage","descriptor":"(Ljavax/microedition/lcdui/Image;II)V","access":1},
+      {"name":"setRefPixelPosition","descriptor":"(II)V","access":1},
+      {"name":"setTransform","descriptor":"(I)V","access":1}
+    ]
+  },
+  {"name":"com/siemens/s60/lcdui/game/TiledLayer","version":52,"access":33,"superName":"com/siemens/s60/lcdui/game/Layer","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(IILjavax/microedition/lcdui/Image;II)V","access":1},
+      {"name":"createAnimatedTile","descriptor":"(I)I","access":1},
+      {"name":"fillCells","descriptor":"(IIIII)V","access":1},
+      {"name":"getAnimatedTile","descriptor":"(I)I","access":1},
+      {"name":"getCell","descriptor":"(II)I","access":1},
+      {"name":"getCellHeight","descriptor":"()I","access":17},
+      {"name":"getCellWidth","descriptor":"()I","access":17},
+      {"name":"getColumns","descriptor":"()I","access":17},
+      {"name":"getRows","descriptor":"()I","access":17},
+      {"name":"paint","descriptor":"(Ljavax/microedition/lcdui/Graphics;)V","access":17},
+      {"name":"setAnimatedTile","descriptor":"(II)V","access":1},
+      {"name":"setCell","descriptor":"(III)V","access":1},
+      {"name":"setStaticTileSet","descriptor":"(Ljavax/microedition/lcdui/Image;II)V","access":1}
+    ]
+  }
+]}

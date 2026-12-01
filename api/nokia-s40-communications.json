@@ -1,0 +1,60 @@
+{"fallback": true, "compileOnly": true, "extensions": [
+  {"name":"com/nokia/mid/ui/lcdui/LCDUIUtils","provider":"nokia-s40-internal-api","methods":[{"name":"setCurrentMIDlet","descriptor":"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljavax/microedition/lcdui/Image;)V","access":9}]}
+], "classes": [
+  {"name":"com/nokia/mid/pim/ContactChange","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"changeType","descriptor":"I","access":1},
+      {"name":"contact","descriptor":"Ljavax/microedition/pim/Contact;","access":1},
+      {"name":"contactUID","descriptor":"Ljava/lang/String;","access":1}
+    ],
+    "methods": []
+  },
+  {"name":"com/nokia/mid/pim/ContactChangeListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"onContactChange","descriptor":"([Lcom/nokia/mid/pim/ContactChange;)V","access":1025}
+    ]
+  },
+  {"name":"com/nokia/mid/pim/ContactChangeManager","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"addChangeListener","descriptor":"(Lcom/nokia/mid/pim/ContactChangeListener;)V","access":9},
+      {"name":"removeChangeListener","descriptor":"(Lcom/nokia/mid/pim/ContactChangeListener;)V","access":9}
+    ]
+  },
+  {"name":"com/nokia/mid/pim/PIMUtils","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"compareContactName","descriptor":"(Ljava/lang/String;Ljava/lang/String;)I","access":9}
+    ]
+  },
+  {"name":"com/nokia/mid/setting/ToneSetting","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"getToneSetting","descriptor":"(I)Ljava/lang/String;","access":9},
+      {"name":"getVolumeSetting","descriptor":"(I)I","access":9},
+      {"name":"subscribeListener","descriptor":"(Lcom/nokia/mid/setting/ToneSettingListener;)V","access":9},
+      {"name":"unSubscribeListener","descriptor":"(Lcom/nokia/mid/setting/ToneSettingListener;)V","access":9}
+    ]
+  },
+  {"name":"com/nokia/mid/setting/ToneSettingListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"settingToneChanged","descriptor":"(ILjava/lang/String;)V","access":1025},
+      {"name":"settingVolumeChanged","descriptor":"(II)V","access":1025}
+    ]
+  },
+  {"name":"com/nokia/mid/sms/SMSRegistrationListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"SMSReceived","descriptor":"(Ljava/lang/String;Ljava/lang/String;)V","access":1025}
+    ]
+  },
+  {"name":"com/nokia/mid/sms/SMSRegistrationManager","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"closeConnection","descriptor":"(Ljavax/microedition/midlet/MIDlet;)V","access":9},
+      {"name":"connect","descriptor":"(Ljavax/microedition/midlet/MIDlet;Lcom/nokia/mid/sms/SMSRegistrationListener;)V","access":9}
+    ]
+  }
+]}

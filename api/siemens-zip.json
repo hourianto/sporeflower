@@ -1,0 +1,41 @@
+{"fallback": true, "classes": [
+  {"name":"com/siemens/mp/util/zip/ZipEntry","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"DEFLATED","descriptor":"I","access":25,"constant":"8"},
+      {"name":"STORED","descriptor":"I","access":25,"constant":"0"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1},
+      {"name":"getComment","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getCompressedSize","descriptor":"()J","access":1},
+      {"name":"getCrc","descriptor":"()J","access":1},
+      {"name":"getExtra","descriptor":"()[B","access":1},
+      {"name":"getMethod","descriptor":"()I","access":1},
+      {"name":"getName","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getSize","descriptor":"()J","access":1},
+      {"name":"getTime","descriptor":"()J","access":1},
+      {"name":"isDirectory","descriptor":"()Z","access":1},
+      {"name":"setComment","descriptor":"(Ljava/lang/String;)V","access":1},
+      {"name":"setCompressedSize","descriptor":"(J)V","access":1},
+      {"name":"setCrc","descriptor":"(J)V","access":1},
+      {"name":"setExtra","descriptor":"([B)V","access":1},
+      {"name":"setMethod","descriptor":"(I)V","access":1},
+      {"name":"setSize","descriptor":"(J)V","access":1},
+      {"name":"setTime","descriptor":"(J)V","access":1},
+      {"name":"toString","descriptor":"()Ljava/lang/String;","access":1}
+    ]
+  },
+  {"name":"com/siemens/mp/util/zip/ZipFile","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"close","descriptor":"()V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"entries","descriptor":"()Ljava/util/Enumeration;","access":1},
+      {"name":"getEntry","descriptor":"(Ljava/lang/String;)Lcom/siemens/mp/util/zip/ZipEntry;","access":1},
+      {"name":"getInputStream","descriptor":"(Lcom/siemens/mp/util/zip/ZipEntry;)Ljava/io/InputStream;","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"getName","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"size","descriptor":"()I","access":1}
+    ]
+  }
+]}

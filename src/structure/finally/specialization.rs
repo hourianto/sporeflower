@@ -51,18 +51,9 @@ pub(super) fn condition(
         },
         (Operand::Local(local), Operand::Literal(literal))
         | (Operand::Literal(literal), Operand::Local(local)) => {
-            let equal = if analysis
+            let equal = analysis
                 .available()
-                .reads_literal(point.0, point.1, local, literal)
-            {
-                true
-            } else if matches!(literal, Literal::Null)
-                && analysis.available().reads_non_null(point.0, point.1, local)
-            {
-                false
-            } else {
-                return None;
-            };
+                .equals_guard_literal(point.0, point.1, local, literal)?;
             reads.insert(local);
             equal
         }

@@ -1,0 +1,444 @@
+{"fallback": false, "classes": [
+  {"name":"com/vodafone/v10/graphics/j3d/ActionTable","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"<init>","descriptor":"([B)V","access":1},
+      {"name":"getNumAction","descriptor":"()I","access":273},
+      {"name":"getNumFrame","descriptor":"(I)I","access":273}
+    ]
+  },
+  {"name":"com/vodafone/v10/graphics/j3d/AffineTrans","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"m00","descriptor":"I","access":1},
+      {"name":"m01","descriptor":"I","access":1},
+      {"name":"m02","descriptor":"I","access":1},
+      {"name":"m03","descriptor":"I","access":1},
+      {"name":"m10","descriptor":"I","access":1},
+      {"name":"m11","descriptor":"I","access":1},
+      {"name":"m12","descriptor":"I","access":1},
+      {"name":"m13","descriptor":"I","access":1},
+      {"name":"m20","descriptor":"I","access":1},
+      {"name":"m21","descriptor":"I","access":1},
+      {"name":"m22","descriptor":"I","access":1},
+      {"name":"m23","descriptor":"I","access":1}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"([[I)V","access":1},
+      {"name":"multiply","descriptor":"(Lcom/vodafone/v10/graphics/j3d/AffineTrans;)V","access":257},
+      {"name":"multiply","descriptor":"(Lcom/vodafone/v10/graphics/j3d/AffineTrans;Lcom/vodafone/v10/graphics/j3d/AffineTrans;)V","access":257},
+      {"name":"rotationV","descriptor":"(Lcom/vodafone/v10/graphics/j3d/Vector3D;I)V","access":257},
+      {"name":"rotationX","descriptor":"(I)V","access":257},
+      {"name":"rotationY","descriptor":"(I)V","access":257},
+      {"name":"rotationZ","descriptor":"(I)V","access":257},
+      {"name":"set","descriptor":"([[I)V","access":257},
+      {"name":"setViewTrans","descriptor":"(Lcom/vodafone/v10/graphics/j3d/Vector3D;Lcom/vodafone/v10/graphics/j3d/Vector3D;Lcom/vodafone/v10/graphics/j3d/Vector3D;)V","access":257},
+      {"name":"transPoint","descriptor":"(Lcom/vodafone/v10/graphics/j3d/Vector3D;)Lcom/vodafone/v10/graphics/j3d/Vector3D;","access":257}
+    ]
+  },
+  {"name":"com/vodafone/v10/graphics/j3d/Effect3D","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"NORMAL_SHADING","descriptor":"I","access":25,"constant":"0"},
+      {"name":"TOON_SHADING","descriptor":"I","access":25,"constant":"1"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(Lcom/vodafone/v10/graphics/j3d/Light;IZLcom/vodafone/v10/graphics/j3d/Texture;)V","access":1},
+      {"name":"getLight","descriptor":"()Lcom/vodafone/v10/graphics/j3d/Light;","access":257},
+      {"name":"getShading","descriptor":"()I","access":257},
+      {"name":"getSphereMap","descriptor":"()Lcom/vodafone/v10/graphics/j3d/Texture;","access":257},
+      {"name":"getThreshold","descriptor":"()I","access":257},
+      {"name":"getThresholdHigh","descriptor":"()I","access":257},
+      {"name":"getThresholdLow","descriptor":"()I","access":257},
+      {"name":"isSemiTransparentEnabled","descriptor":"()Z","access":257},
+      {"name":"setLight","descriptor":"(Lcom/vodafone/v10/graphics/j3d/Light;)V","access":257},
+      {"name":"setSemiTransparentEnabled","descriptor":"(Z)V","access":257},
+      {"name":"setShading","descriptor":"(I)V","access":257},
+      {"name":"setSphereMap","descriptor":"(Lcom/vodafone/v10/graphics/j3d/Texture;)V","access":257},
+      {"name":"setThreshold","descriptor":"(III)V","access":257}
+    ]
+  },
+  {"name":"com/vodafone/v10/graphics/j3d/Figure","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"<init>","descriptor":"([B)V","access":1},
+      {"name":"setPosture","descriptor":"(Lcom/vodafone/v10/graphics/j3d/ActionTable;II)V","access":257},
+      {"name":"setTexture","descriptor":"(Lcom/vodafone/v10/graphics/j3d/Texture;)V","access":257}
+    ]
+  },
+  {"name":"com/vodafone/v10/graphics/j3d/FigureLayout","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(Lcom/vodafone/v10/graphics/j3d/AffineTrans;IIII)V","access":1},
+      {"name":"getAffineTrans","descriptor":"()Lcom/vodafone/v10/graphics/j3d/AffineTrans;","access":257},
+      {"name":"getCenterX","descriptor":"()I","access":257},
+      {"name":"getCenterY","descriptor":"()I","access":257},
+      {"name":"getScaleX","descriptor":"()I","access":257},
+      {"name":"getScaleY","descriptor":"()I","access":257},
+      {"name":"setAffineTrans","descriptor":"(Lcom/vodafone/v10/graphics/j3d/AffineTrans;)V","access":257},
+      {"name":"setCenter","descriptor":"(II)V","access":257},
+      {"name":"setScale","descriptor":"(II)V","access":257}
+    ]
+  },
+  {"name":"com/vodafone/v10/graphics/j3d/Graphics3D","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"drawFigure","descriptor":"(Lcom/vodafone/v10/graphics/j3d/Figure;IILcom/vodafone/v10/graphics/j3d/FigureLayout;Lcom/vodafone/v10/graphics/j3d/Effect3D;)V","access":1025}
+    ]
+  },
+  {"name":"com/vodafone/v10/graphics/j3d/Light","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(Lcom/vodafone/v10/graphics/j3d/Vector3D;II)V","access":1},
+      {"name":"getAmbIntensity","descriptor":"()I","access":257},
+      {"name":"getDirIntensity","descriptor":"()I","access":257},
+      {"name":"getDirection","descriptor":"()Lcom/vodafone/v10/graphics/j3d/Vector3D;","access":257},
+      {"name":"setAmbIntensity","descriptor":"(I)V","access":257},
+      {"name":"setDirIntensity","descriptor":"(I)V","access":257},
+      {"name":"setDirection","descriptor":"(Lcom/vodafone/v10/graphics/j3d/Vector3D;)V","access":257}
+    ]
+  },
+  {"name":"com/vodafone/v10/graphics/j3d/Texture","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;Z)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"<init>","descriptor":"([BZ)V","access":1}
+    ]
+  },
+  {"name":"com/vodafone/v10/graphics/j3d/Util3D","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"cos","descriptor":"(I)I","access":281},
+      {"name":"sin","descriptor":"(I)I","access":281},
+      {"name":"sqrt","descriptor":"(I)I","access":281}
+    ]
+  },
+  {"name":"com/vodafone/v10/graphics/j3d/Vector3D","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"x","descriptor":"I","access":1},
+      {"name":"y","descriptor":"I","access":1},
+      {"name":"z","descriptor":"I","access":1}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(III)V","access":1},
+      {"name":"getX","descriptor":"()I","access":257},
+      {"name":"getY","descriptor":"()I","access":257},
+      {"name":"getZ","descriptor":"()I","access":257},
+      {"name":"innerProduct","descriptor":"(Lcom/vodafone/v10/graphics/j3d/Vector3D;)I","access":257},
+      {"name":"innerProduct","descriptor":"(Lcom/vodafone/v10/graphics/j3d/Vector3D;Lcom/vodafone/v10/graphics/j3d/Vector3D;)I","access":265},
+      {"name":"outerProduct","descriptor":"(Lcom/vodafone/v10/graphics/j3d/Vector3D;)V","access":257},
+      {"name":"outerProduct","descriptor":"(Lcom/vodafone/v10/graphics/j3d/Vector3D;Lcom/vodafone/v10/graphics/j3d/Vector3D;)Lcom/vodafone/v10/graphics/j3d/Vector3D;","access":265},
+      {"name":"set","descriptor":"(III)V","access":257},
+      {"name":"setX","descriptor":"(I)V","access":257},
+      {"name":"setY","descriptor":"(I)V","access":257},
+      {"name":"setZ","descriptor":"(I)V","access":257},
+      {"name":"unit","descriptor":"()V","access":257}
+    ]
+  },
+  {"name":"com/vodafone/v10/graphics/sprite/SpriteCanvas","version":196653,"access":1057,"superName":"javax/microedition/lcdui/Canvas","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(II)V","access":1},
+      {"name":"copyArea","descriptor":"(IIIIII)V","access":257},
+      {"name":"copyFullScreen","descriptor":"(II)V","access":257},
+      {"name":"createCharacterCommand","descriptor":"(IZIZZI)S","access":265},
+      {"name":"createFrameBuffer","descriptor":"(II)V","access":257},
+      {"name":"disposeFrameBuffer","descriptor":"()V","access":257},
+      {"name":"drawBackground","descriptor":"(SSS)V","access":257},
+      {"name":"drawFrameBuffer","descriptor":"(II)V","access":257},
+      {"name":"drawSpriteChar","descriptor":"(SSS)V","access":257},
+      {"name":"getVirtualHeight","descriptor":"()I","access":265},
+      {"name":"getVirtualWidth","descriptor":"()I","access":265},
+      {"name":"setPalette","descriptor":"(II)V","access":257},
+      {"name":"setPattern","descriptor":"(I[B)V","access":257}
+    ]
+  },
+  {"name":"com/vodafone/v10/midlet/ResidentMIDlet","version":196653,"access":1057,"superName":"javax/microedition/midlet/MIDlet","interfaces":["com/vodafone/v10/system/device/TelephonyListener","com/vodafone/v10/system/device/MailListener","com/vodafone/v10/system/device/ScheduledAlarmListener","com/vodafone/v10/system/device/RingStateListener"],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":4},
+      {"name":"hungup","descriptor":"()V","access":1025},
+      {"name":"notice","descriptor":"(Ljava/lang/String;)V","access":1025},
+      {"name":"received","descriptor":"(I)V","access":1025},
+      {"name":"ring","descriptor":"()V","access":1025},
+      {"name":"ringStarted","descriptor":"()V","access":1025},
+      {"name":"ringStopped","descriptor":"()V","access":1025}
+    ]
+  },
+  {"name":"com/vodafone/v10/sound/Sound","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"<init>","descriptor":"([B)V","access":1},
+      {"name":"getSize","descriptor":"()I","access":257},
+      {"name":"getUseTracks","descriptor":"()I","access":257}
+    ]
+  },
+  {"name":"com/vodafone/v10/sound/SoundEventType","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"EV_END","descriptor":"I","access":25,"constant":"-1"},
+      {"name":"EV_LOOP","descriptor":"I","access":25,"constant":"-2"},
+      {"name":"EV_PAUSE","descriptor":"I","access":25,"constant":"-3"},
+      {"name":"EV_USER_0","descriptor":"I","access":25,"constant":"0"},
+      {"name":"EV_USER_1","descriptor":"I","access":25,"constant":"1"},
+      {"name":"EV_USER_10","descriptor":"I","access":25,"constant":"10"},
+      {"name":"EV_USER_11","descriptor":"I","access":25,"constant":"11"},
+      {"name":"EV_USER_12","descriptor":"I","access":25,"constant":"12"},
+      {"name":"EV_USER_13","descriptor":"I","access":25,"constant":"13"},
+      {"name":"EV_USER_14","descriptor":"I","access":25,"constant":"14"},
+      {"name":"EV_USER_15","descriptor":"I","access":25,"constant":"15"},
+      {"name":"EV_USER_2","descriptor":"I","access":25,"constant":"2"},
+      {"name":"EV_USER_3","descriptor":"I","access":25,"constant":"3"},
+      {"name":"EV_USER_4","descriptor":"I","access":25,"constant":"4"},
+      {"name":"EV_USER_5","descriptor":"I","access":25,"constant":"5"},
+      {"name":"EV_USER_6","descriptor":"I","access":25,"constant":"6"},
+      {"name":"EV_USER_7","descriptor":"I","access":25,"constant":"7"},
+      {"name":"EV_USER_8","descriptor":"I","access":25,"constant":"8"},
+      {"name":"EV_USER_9","descriptor":"I","access":25,"constant":"9"}
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/vodafone/v10/sound/SoundPlayer","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"disposePlayer","descriptor":"()V","access":257},
+      {"name":"disposeTrack","descriptor":"(Lcom/vodafone/v10/sound/SoundTrack;)V","access":257},
+      {"name":"getPlayer","descriptor":"()Lcom/vodafone/v10/sound/SoundPlayer;","access":265},
+      {"name":"getTrack","descriptor":"()Lcom/vodafone/v10/sound/SoundTrack;","access":257},
+      {"name":"getTrack","descriptor":"(I)Lcom/vodafone/v10/sound/SoundTrack;","access":257},
+      {"name":"getTrackCount","descriptor":"()I","access":257},
+      {"name":"kill","descriptor":"()V","access":257},
+      {"name":"pause","descriptor":"()V","access":257},
+      {"name":"resume","descriptor":"()V","access":257}
+    ]
+  },
+  {"name":"com/vodafone/v10/sound/SoundTrack","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"NO_DATA","descriptor":"I","access":25,"constant":"0"},
+      {"name":"PAUSED","descriptor":"I","access":25,"constant":"3"},
+      {"name":"PLAYING","descriptor":"I","access":25,"constant":"2"},
+      {"name":"READY","descriptor":"I","access":25,"constant":"1"}
+    ],
+    "methods": [
+      {"name":"getID","descriptor":"()I","access":257},
+      {"name":"getPanpot","descriptor":"()I","access":257},
+      {"name":"getSound","descriptor":"()Lcom/vodafone/v10/sound/Sound;","access":257},
+      {"name":"getState","descriptor":"()I","access":257},
+      {"name":"getSyncMaster","descriptor":"()Lcom/vodafone/v10/sound/SoundTrack;","access":257},
+      {"name":"getVolume","descriptor":"()I","access":257},
+      {"name":"isMute","descriptor":"()Z","access":257},
+      {"name":"mute","descriptor":"(Z)V","access":257},
+      {"name":"pause","descriptor":"()V","access":257},
+      {"name":"play","descriptor":"()V","access":257},
+      {"name":"play","descriptor":"(I)V","access":257},
+      {"name":"removeSound","descriptor":"()V","access":257},
+      {"name":"resume","descriptor":"()V","access":257},
+      {"name":"setEventListener","descriptor":"(Lcom/vodafone/v10/sound/SoundTrackListener;)V","access":257},
+      {"name":"setPanpot","descriptor":"(I)V","access":257},
+      {"name":"setSound","descriptor":"(Lcom/vodafone/v10/sound/Sound;)V","access":257},
+      {"name":"setSubjectTo","descriptor":"(Lcom/vodafone/v10/sound/SoundTrack;)V","access":257},
+      {"name":"setVolume","descriptor":"(I)V","access":257},
+      {"name":"stop","descriptor":"()V","access":257}
+    ]
+  },
+  {"name":"com/vodafone/v10/sound/SoundTrackListener","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"eventOccurred","descriptor":"(I)V","access":1025}
+    ]
+  },
+  {"name":"com/vodafone/v10/system/device/DeviceControl","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"BACK_LIGHT","descriptor":"I","access":25,"constant":"5"},
+      {"name":"BATTERY","descriptor":"I","access":25,"constant":"1"},
+      {"name":"EIGHT_DIRECTIONS","descriptor":"I","access":25,"constant":"6"},
+      {"name":"FIELD_INTENSITY","descriptor":"I","access":25,"constant":"2"},
+      {"name":"KEY_STATE","descriptor":"I","access":25,"constant":"3"},
+      {"name":"VIBRATION","descriptor":"I","access":25,"constant":"4"}
+    ],
+    "methods": [
+      {"name":"blink","descriptor":"(III)V","access":257},
+      {"name":"getDefaultDeviceControl","descriptor":"()Lcom/vodafone/v10/system/device/DeviceControl;","access":281},
+      {"name":"getDeviceState","descriptor":"(I)I","access":257},
+      {"name":"getKeyRepeatState","descriptor":"(I)Z","access":257},
+      {"name":"isDeviceActive","descriptor":"(I)Z","access":257},
+      {"name":"setDeviceActive","descriptor":"(IZ)Z","access":257},
+      {"name":"setKeyRepeatState","descriptor":"(IZ)Z","access":257},
+      {"name":"setMailListener","descriptor":"(Lcom/vodafone/v10/system/device/MailListener;)V","access":265},
+      {"name":"setRingStateListener","descriptor":"(Lcom/vodafone/v10/system/device/RingStateListener;)V","access":265},
+      {"name":"setScheduledAlarmListener","descriptor":"(Lcom/vodafone/v10/system/device/ScheduledAlarmListener;)V","access":265},
+      {"name":"setTelephonyListener","descriptor":"(Lcom/vodafone/v10/system/device/TelephonyListener;)V","access":265}
+    ]
+  },
+  {"name":"com/vodafone/v10/system/device/MailListener","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"CBS","descriptor":"I","access":25,"constant":"3"},
+      {"name":"MMS","descriptor":"I","access":25,"constant":"2"},
+      {"name":"SMS","descriptor":"I","access":25,"constant":"1"},
+      {"name":"WEB","descriptor":"I","access":25,"constant":"4"}
+    ],
+    "methods": [
+      {"name":"received","descriptor":"(I)V","access":1025}
+    ]
+  },
+  {"name":"com/vodafone/v10/system/device/RingStateListener","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"ringStarted","descriptor":"()V","access":1025},
+      {"name":"ringStopped","descriptor":"()V","access":1025}
+    ]
+  },
+  {"name":"com/vodafone/v10/system/device/ScheduledAlarmListener","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"notice","descriptor":"(Ljava/lang/String;)V","access":1025}
+    ]
+  },
+  {"name":"com/vodafone/v10/system/device/TelephonyListener","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"hungup","descriptor":"()V","access":1025},
+      {"name":"ring","descriptor":"()V","access":1025}
+    ]
+  },
+  {"name":"com/vodafone/v10/system/media/MediaPlayer","version":196653,"access":33,"superName":"javax/microedition/lcdui/Canvas","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"ERROR","descriptor":"I","access":25,"constant":"65536"},
+      {"name":"NO_DATA","descriptor":"I","access":25,"constant":"0"},
+      {"name":"PAUSED","descriptor":"I","access":25,"constant":"3"},
+      {"name":"PLAYING","descriptor":"I","access":25,"constant":"2"},
+      {"name":"READY","descriptor":"I","access":25,"constant":"1"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"<init>","descriptor":"([B)V","access":1},
+      {"name":"getHeight","descriptor":"()I","access":257},
+      {"name":"getMediaHeight","descriptor":"()I","access":257},
+      {"name":"getMediaWidth","descriptor":"()I","access":257},
+      {"name":"getState","descriptor":"()I","access":257},
+      {"name":"getWidth","descriptor":"()I","access":257},
+      {"name":"hideNotify","descriptor":"()V","access":260},
+      {"name":"paint","descriptor":"(Ljavax/microedition/lcdui/Graphics;)V","access":260},
+      {"name":"pause","descriptor":"()V","access":257},
+      {"name":"play","descriptor":"()V","access":257},
+      {"name":"play","descriptor":"(Z)V","access":257},
+      {"name":"resume","descriptor":"()V","access":257},
+      {"name":"setContentPos","descriptor":"(II)V","access":257},
+      {"name":"setMediaData","descriptor":"(Ljava/lang/String;)V","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"setMediaData","descriptor":"([B)V","access":257},
+      {"name":"setMediaPlayerListener","descriptor":"(Lcom/vodafone/v10/system/media/MediaPlayerListener;)V","access":257},
+      {"name":"showNotify","descriptor":"()V","access":260},
+      {"name":"stop","descriptor":"()V","access":257}
+    ]
+  },
+  {"name":"com/vodafone/v10/system/media/MediaPlayerListener","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"PAUSED","descriptor":"I","access":25,"constant":"2"},
+      {"name":"PLAYED","descriptor":"I","access":25,"constant":"0"},
+      {"name":"STOPPED","descriptor":"I","access":25,"constant":"1"}
+    ],
+    "methods": [
+      {"name":"mediaStateChanged","descriptor":"(I)V","access":1025}
+    ]
+  },
+  {"name":"com/vodafone/v10/system/media/ResourceOperator","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getIndexOfResource","descriptor":"(I)I","access":1025},
+      {"name":"getResourceCount","descriptor":"()I","access":1025},
+      {"name":"getResourceID","descriptor":"(I)I","access":1025},
+      {"name":"getResourceName","descriptor":"(I)Ljava/lang/String;","access":1025},
+      {"name":"getResourceNames","descriptor":"()[Ljava/lang/String;","access":1025},
+      {"name":"getResourceType","descriptor":"()I","access":1025},
+      {"name":"setResource","descriptor":"(Lcom/vodafone/v10/system/media/MediaPlayer;I)V","access":1025},
+      {"name":"setResourceByID","descriptor":"(Lcom/vodafone/v10/system/media/MediaPlayer;I)V","access":1025},
+      {"name":"setResourceByTitle","descriptor":"(Lcom/vodafone/v10/system/media/MediaPlayer;Ljava/lang/String;)V","access":1025}
+    ]
+  },
+  {"name":"com/vodafone/v10/system/media/ResourceOperatorManager","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"IMAGE_RESOURCE","descriptor":"I","access":25,"constant":"1"},
+      {"name":"MELODY_RESOURCE","descriptor":"I","access":25,"constant":"0"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"getResourceOperator","descriptor":"(I)Lcom/vodafone/v10/system/media/ResourceOperator;","access":265}
+    ]
+  },
+  {"name":"com/vodafone/v10/util/FixedPoint","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(I)V","access":1},
+      {"name":"acos","descriptor":"(Lcom/vodafone/v10/util/FixedPoint;)Lcom/vodafone/v10/util/FixedPoint;","access":257},
+      {"name":"add","descriptor":"(I)Lcom/vodafone/v10/util/FixedPoint;","access":257},
+      {"name":"add","descriptor":"(Lcom/vodafone/v10/util/FixedPoint;)Lcom/vodafone/v10/util/FixedPoint;","access":257},
+      {"name":"asin","descriptor":"(Lcom/vodafone/v10/util/FixedPoint;)Lcom/vodafone/v10/util/FixedPoint;","access":257},
+      {"name":"atan","descriptor":"(Lcom/vodafone/v10/util/FixedPoint;)Lcom/vodafone/v10/util/FixedPoint;","access":257},
+      {"name":"clone","descriptor":"()Lcom/vodafone/v10/util/FixedPoint;","access":257},
+      {"name":"cos","descriptor":"(Lcom/vodafone/v10/util/FixedPoint;)Lcom/vodafone/v10/util/FixedPoint;","access":257},
+      {"name":"divide","descriptor":"(I)Lcom/vodafone/v10/util/FixedPoint;","access":257},
+      {"name":"divide","descriptor":"(Lcom/vodafone/v10/util/FixedPoint;)Lcom/vodafone/v10/util/FixedPoint;","access":257},
+      {"name":"getDecimal","descriptor":"()I","access":257},
+      {"name":"getInteger","descriptor":"()I","access":257},
+      {"name":"getMaximum","descriptor":"()Lcom/vodafone/v10/util/FixedPoint;","access":265},
+      {"name":"getMinimum","descriptor":"()Lcom/vodafone/v10/util/FixedPoint;","access":265},
+      {"name":"getPI","descriptor":"()Lcom/vodafone/v10/util/FixedPoint;","access":265},
+      {"name":"inverse","descriptor":"()Lcom/vodafone/v10/util/FixedPoint;","access":257},
+      {"name":"isInfinite","descriptor":"()Z","access":257},
+      {"name":"multiply","descriptor":"(I)Lcom/vodafone/v10/util/FixedPoint;","access":257},
+      {"name":"multiply","descriptor":"(Lcom/vodafone/v10/util/FixedPoint;)Lcom/vodafone/v10/util/FixedPoint;","access":257},
+      {"name":"pow","descriptor":"()Lcom/vodafone/v10/util/FixedPoint;","access":257},
+      {"name":"setValue","descriptor":"(I)V","access":257},
+      {"name":"sin","descriptor":"(Lcom/vodafone/v10/util/FixedPoint;)Lcom/vodafone/v10/util/FixedPoint;","access":257},
+      {"name":"sqrt","descriptor":"()Lcom/vodafone/v10/util/FixedPoint;","access":257},
+      {"name":"subtract","descriptor":"(I)Lcom/vodafone/v10/util/FixedPoint;","access":257},
+      {"name":"subtract","descriptor":"(Lcom/vodafone/v10/util/FixedPoint;)Lcom/vodafone/v10/util/FixedPoint;","access":257},
+      {"name":"tan","descriptor":"(Lcom/vodafone/v10/util/FixedPoint;)Lcom/vodafone/v10/util/FixedPoint;","access":257}
+    ]
+  },
+  {"name":"com/vodafone/v10/util/Vector2D","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(II)V","access":1},
+      {"name":"<init>","descriptor":"(Lcom/vodafone/v10/util/FixedPoint;Lcom/vodafone/v10/util/FixedPoint;)V","access":1},
+      {"name":"add","descriptor":"(II)V","access":257},
+      {"name":"add","descriptor":"(Lcom/vodafone/v10/util/Vector2D;)V","access":257},
+      {"name":"clone","descriptor":"()Lcom/vodafone/v10/util/Vector2D;","access":257},
+      {"name":"getX","descriptor":"()Lcom/vodafone/v10/util/FixedPoint;","access":257},
+      {"name":"getY","descriptor":"()Lcom/vodafone/v10/util/FixedPoint;","access":257},
+      {"name":"innerProduct","descriptor":"(Lcom/vodafone/v10/util/Vector2D;Lcom/vodafone/v10/util/Vector2D;)Lcom/vodafone/v10/util/FixedPoint;","access":265},
+      {"name":"normalize","descriptor":"()V","access":257},
+      {"name":"outerProduct","descriptor":"(Lcom/vodafone/v10/util/Vector2D;Lcom/vodafone/v10/util/Vector2D;)Lcom/vodafone/v10/util/FixedPoint;","access":265},
+      {"name":"setValue","descriptor":"(II)V","access":257},
+      {"name":"setValue","descriptor":"(Lcom/vodafone/v10/util/FixedPoint;Lcom/vodafone/v10/util/FixedPoint;)V","access":257},
+      {"name":"subtract","descriptor":"(II)V","access":257},
+      {"name":"subtract","descriptor":"(Lcom/vodafone/v10/util/Vector2D;)V","access":257}
+    ]
+  }
+]}

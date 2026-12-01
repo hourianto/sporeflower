@@ -115,40 +115,73 @@ fn loads_every_catalog_and_exports_parseable_stubs() {
         assert_eq!(format!("{}.class", class.name), name);
         class_count += 1;
     }
-    assert_eq!(class_count, selected.classes.len());
+    assert_eq!(
+        class_count,
+        selected.classes.len() + selected.inferred_class_count()
+    );
 }
 
 #[test]
-fn unsupported_return_descriptor_does_not_invent_an_api_variant() {
+fn file_connection_selects_the_matching_return_type_from_real_variants() {
     let catalog = ApiCatalog::bundled().unwrap();
     let owner = "com/motorola/io/file/FileConnection";
-    for descriptor in ["()V", "()Z"] {
+    for (descriptor, provider, exception) in [
+        ("()V", "motorola-io-file", "java/io/IOException"),
+        (
+            "()Z",
+            "motorola-file-boolean",
+            "java/lang/SecurityException",
+        ),
+    ] {
         let mut class = project("Example", "java/lang/Object");
         method_reference(&mut class, owner, "create", descriptor, 0xb9);
         let selected = catalog.select(&[class], &ApiOptions::default()).unwrap();
-        assert_eq!(selected.providers[owner], "motorola-io-file");
-        let warnings: Vec<_> = if descriptor == "()V" {
-            vec![]
-        } else {
-            vec![format!(
-                "selected API has no instance method {owner}.create()Z"
-            )]
-        };
-        assert_eq!(selected.warnings, warnings);
-        assert_eq!(selected.inferred_class_count(), 0);
+        assert_eq!(selected.providers[owner], provider);
+        assert!(selected.warnings.is_empty(), "{:?}", selected.warnings);
         let api = selected
             .classes
             .iter()
             .find(|class| class.name == owner)
             .unwrap();
-        let methods: Vec<_> = api
-            .methods
-            .iter()
-            .filter(|method| method.name == "create")
-            .collect();
-        assert_eq!(methods.len(), 1);
-        assert_eq!(methods[0].descriptor, "()V");
-        assert_eq!(methods[0].exceptions, ["java/io/IOException"]);
+        let mut methods = api.methods.iter().filter(|method| method.name == "create");
+        let method = methods.next().unwrap();
+        assert_eq!(method.descriptor, descriptor);
+        assert_eq!(method.exceptions, [exception]);
+        assert!(methods.next().is_none());
+    }
+}
+
+#[test]
+fn unknown_return_type_is_reported_with_the_selected_sdk() {
+    let owner = "com/motorola/io/file/FileConnection";
+    let mut class = project("Example", "java/lang/Object");
+    method_reference(&mut class, owner, "create", "()I", 0xb9);
+    let selected = ApiCatalog::bundled()
+        .unwrap()
+        .select(&[class], &ApiOptions::default())
+        .unwrap();
+    assert_eq!(selected.providers[owner], "motorola-io-file");
+    assert_eq!(
+        selected.warnings,
+        [format!(
+            "selected API has no instance method {owner}.create()I"
+        )]
+    );
+}
+
+#[test]
+fn graphics_reset_selects_the_skvm_variant() {
+    let owner = "javax/microedition/lcdui/Graphics";
+    let catalog = ApiCatalog::bundled().unwrap();
+    for (name, descriptor, provider) in [
+        ("setColor", "(I)V", "midpapi20-2.0.4"),
+        ("reset", "()V", "skt-skvm-1.0.1f"),
+    ] {
+        let mut client = project("CanvasClient", "java/lang/Object");
+        method_reference(&mut client, owner, name, descriptor, 0xb6);
+        let selected = catalog.select(&[client], &ApiOptions::default()).unwrap();
+        assert_eq!(selected.providers[owner], provider);
+        assert!(selected.warnings.is_empty(), "{:?}", selected.warnings);
     }
 }
 
@@ -475,4 +508,52 @@ fn vendor_service_declarations_preserve_kinds_signatures_and_checked_exceptions(
         get("com/siemens/mp/media/control/VolumeControl").interfaces,
         ["com/siemens/mp/media/Control"]
     );
+}
+
+#[test]
+fn sprint_clip_variants_preserve_the_checked_constructor_exception() {
+    let owner = "com/sprintpcs/media/Clip";
+    let constructor = "(Ljava/lang/String;Ljava/lang/String;II)V";
+    let catalog = ApiCatalog::bundled().unwrap();
+    for (name, descriptor, opcode, provider) in [
+        ("<init>", constructor, 0xb7, "sprintpcs-api"),
+        (
+            "getContentType",
+            "()Ljava/lang/String;",
+            0xb6,
+            "sprintpcs-kemulator",
+        ),
+    ] {
+        let mut client = project("ClipClient", "java/lang/Object");
+        method_reference(&mut client, owner, name, descriptor, opcode);
+        let selected = catalog.select(&[client], &ApiOptions::default()).unwrap();
+        assert_eq!(selected.providers[owner], provider);
+        let clip = selected.classes.iter().find(|c| c.name == owner).unwrap();
+        let method = clip
+            .methods
+            .iter()
+            .find(|m| m.name == "<init>" && m.descriptor == constructor)
+            .unwrap();
+        assert_eq!(method.exceptions, ["java/io/IOException"]);
+    }
+}
+
+#[test]
+fn siemens_image_factory_keeps_the_requested_return_type_and_checked_exception() {
+    let owner = "com/siemens/mp/lcdui/Image";
+    let catalog = ApiCatalog::bundled().unwrap();
+    for return_type in [owner, "javax/microedition/lcdui/Image"] {
+        let descriptor = format!("(Ljava/lang/String;Z)L{return_type};");
+        let mut client = project("ImageClient", "java/lang/Object");
+        method_reference(&mut client, owner, "createImageFromFile", &descriptor, 0xb8);
+        let selected = catalog.select(&[client], &ApiOptions::default()).unwrap();
+        let image = selected.classes.iter().find(|c| c.name == owner).unwrap();
+        let factory = image
+            .methods
+            .iter()
+            .find(|m| m.descriptor == descriptor)
+            .unwrap();
+        assert_eq!(factory.name, "createImageFromFile");
+        assert_eq!(factory.exceptions, ["java/io/IOException"]);
+    }
 }

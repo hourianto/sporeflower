@@ -1,0 +1,16 @@
+{"fallback": false, "classes": [
+  {"name":"com/sun/midp/io/pipe/PipeConnection","version":46,"access":1537,"superName":"java/lang/Object","interfaces":["javax/microedition/io/StreamConnection"],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"getRequestedServerVersion","descriptor":"()Ljava/lang/String;","access":1025},
+      {"name":"getServerName","descriptor":"()Ljava/lang/String;","access":1025}
+    ]
+  },
+  {"name":"com/sun/midp/io/pipe/PipeServerConnection","version":46,"access":1537,"superName":"java/lang/Object","interfaces":["javax/microedition/io/StreamConnectionNotifier"],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"getName","descriptor":"()Ljava/lang/String;","access":1025},
+      {"name":"getVersion","descriptor":"()Ljava/lang/String;","access":1025}
+    ]
+  }
+]}

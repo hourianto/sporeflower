@@ -1,0 +1,15 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"cn/com/sina/sms/SINASMS","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljavax/microedition/midlet/MIDlet;)V","access":1},
+      {"name":"getChannelFirst","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getChannelSecond","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getFreeCode","descriptor":"()[Ljava/lang/String;","access":1},
+      {"name":"getInterChannel","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getSINA","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"requestSMS","descriptor":"(I)[Ljava/lang/String;","access":1}
+    ]
+  }
+]}

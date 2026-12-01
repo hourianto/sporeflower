@@ -1,0 +1,239 @@
+{"fallback": true, "classes": [
+  {"name":"com/nokia/mid/appl/sa/io/common/SAPIException","version":196653,"access":33,"superName":"java/lang/Exception","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"ERR_INTERNAL_DATA_CREATION","descriptor":"I","access":25,"constant":"4"},
+      {"name":"ERR_SENSOR_CHANNEL_TYPE","descriptor":"I","access":25,"constant":"1"},
+      {"name":"ERR_SENSOR_COMMUNICATION","descriptor":"I","access":25,"constant":"3"},
+      {"name":"ERR_SENSOR_CONNECTION","descriptor":"I","access":25,"constant":"2"},
+      {"name":"SAPI_Active","descriptor":"Ljava/lang/String;","access":9},
+      {"name":"SAPI_Available","descriptor":"Ljava/lang/String;","access":9},
+      {"name":"SAPI_Deregistered","descriptor":"Ljava/lang/String;","access":9},
+      {"name":"SAPI_Fail","descriptor":"Ljava/lang/String;","access":9},
+      {"name":"SAPI_NoneFound","descriptor":"Ljava/lang/String;","access":9},
+      {"name":"SAPI_OK","descriptor":"Ljava/lang/String;","access":9},
+      {"name":"SAPI_RegistrationNotFound","descriptor":"Ljava/lang/String;","access":9},
+      {"name":"SAPI_Suspended","descriptor":"Ljava/lang/String;","access":9},
+      {"name":"Sensor_IncorrectRequestID","descriptor":"Ljava/lang/String;","access":9},
+      {"name":"Sensor_IncorrectSensorID","descriptor":"Ljava/lang/String;","access":9},
+      {"name":"Sensor_IncorrectSubscriptionID","descriptor":"Ljava/lang/String;","access":9},
+      {"name":"Sensor_InvalidCondition","descriptor":"Ljava/lang/String;","access":9},
+      {"name":"Sensor_InvalidSearchCriterion","descriptor":"Ljava/lang/String;","access":9},
+      {"name":"Sensor_NotificationAlreadyRegistered","descriptor":"Ljava/lang/String;","access":9},
+      {"name":"Sensor_OK","descriptor":"Ljava/lang/String;","access":9},
+      {"name":"Sensor_SensorUnavailable","descriptor":"Ljava/lang/String;","access":9},
+      {"name":"message","descriptor":"Ljava/lang/String;","access":1}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;Ljava/lang/String;)V","access":1},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;[B)V","access":1},
+      {"name":"getErrorText","descriptor":"(I)Ljava/lang/String;","access":9},
+      {"name":"getMessage","descriptor":"()Ljava/lang/String;","access":1}
+    ]
+  },
+  {"name":"com/nokia/sensor/interfaces/Channel","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"addCondition","descriptor":"(Lcom/nokia/sensor/interfaces/ConditionListener;Lcom/nokia/sensor/interfaces/Condition;)V","access":1025},
+      {"name":"getChannelInfo","descriptor":"()Lcom/nokia/sensor/interfaces/ChannelInfo;","access":1025},
+      {"name":"getChannelUrl","descriptor":"()Ljava/lang/String;","access":1025},
+      {"name":"getConditions","descriptor":"(Lcom/nokia/sensor/interfaces/ConditionListener;)[Lcom/nokia/sensor/interfaces/Condition;","access":1025},
+      {"name":"removeAllConditions","descriptor":"()V","access":1025},
+      {"name":"removeCondition","descriptor":"(Lcom/nokia/sensor/interfaces/ConditionListener;Lcom/nokia/sensor/interfaces/Condition;)V","access":1025},
+      {"name":"removeConditionListener","descriptor":"(Lcom/nokia/sensor/interfaces/ConditionListener;)V","access":1025}
+    ]
+  },
+  {"name":"com/nokia/sensor/interfaces/ChannelInfo","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"TYPE_DOUBLE","descriptor":"I","access":25,"constant":"1"},
+      {"name":"TYPE_INT","descriptor":"I","access":25,"constant":"2"},
+      {"name":"TYPE_OBJECT","descriptor":"I","access":25,"constant":"4"}
+    ],
+    "methods": [
+      {"name":"getAccuracy","descriptor":"()F","access":1025},
+      {"name":"getDataType","descriptor":"()I","access":1025},
+      {"name":"getMeasurementRanges","descriptor":"()[Lcom/nokia/sensor/interfaces/MeasurementRange;","access":1025},
+      {"name":"getName","descriptor":"()Ljava/lang/String;","access":1025},
+      {"name":"getScale","descriptor":"()I","access":1025},
+      {"name":"getUnit","descriptor":"()Lcom/nokia/sensor/interfaces/Unit;","access":1025}
+    ]
+  },
+  {"name":"com/nokia/sensor/interfaces/Condition","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"OP_EQUALS","descriptor":"Ljava/lang/String;","access":25,"constant":"eq"},
+      {"name":"OP_GREATER_THAN","descriptor":"Ljava/lang/String;","access":25,"constant":"gt"},
+      {"name":"OP_GREATER_THAN_OR_EQUALS","descriptor":"Ljava/lang/String;","access":25,"constant":"ge"},
+      {"name":"OP_LESS_THAN","descriptor":"Ljava/lang/String;","access":25,"constant":"lt"},
+      {"name":"OP_LESS_THAN_OR_EQUALS","descriptor":"Ljava/lang/String;","access":25,"constant":"le"}
+    ],
+    "methods": [
+      {"name":"isMet","descriptor":"(D)Z","access":1025},
+      {"name":"isMet","descriptor":"(Ljava/lang/Object;)Z","access":1025}
+    ]
+  },
+  {"name":"com/nokia/sensor/interfaces/ConditionListener","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"conditionMet","descriptor":"(Lcom/nokia/sensor/interfaces/SensorConnection;Lcom/nokia/sensor/interfaces/Data;Lcom/nokia/sensor/interfaces/Condition;)V","access":1025}
+    ]
+  },
+  {"name":"com/nokia/sensor/interfaces/Data","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getChannelInfo","descriptor":"()Lcom/nokia/sensor/interfaces/ChannelInfo;","access":1025},
+      {"name":"getDoubleValues","descriptor":"()[D","access":1025},
+      {"name":"getIntValues","descriptor":"()[I","access":1025},
+      {"name":"getObjectValues","descriptor":"()[Ljava/lang/Object;","access":1025},
+      {"name":"getTimestamp","descriptor":"(I)J","access":1025},
+      {"name":"getUncertainty","descriptor":"(I)F","access":1025},
+      {"name":"isValid","descriptor":"(I)Z","access":1025}
+    ]
+  },
+  {"name":"com/nokia/sensor/interfaces/DataAndErrorListener","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":["com/nokia/sensor/interfaces/DataListener"],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"errorReceived","descriptor":"(Lcom/nokia/sensor/interfaces/SensorConnection;IJ)V","access":1025}
+    ]
+  },
+  {"name":"com/nokia/sensor/interfaces/DataListener","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"dataReceived","descriptor":"(Lcom/nokia/sensor/interfaces/SensorConnection;[Lcom/nokia/sensor/interfaces/Data;Z)V","access":1025}
+    ]
+  },
+  {"name":"com/nokia/sensor/interfaces/LimitCondition","version":196653,"access":49,"superName":"java/lang/Object","interfaces":["com/nokia/sensor/interfaces/Condition"],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(DLjava/lang/String;)V","access":1},
+      {"name":"getLimit","descriptor":"()D","access":17},
+      {"name":"getOperator","descriptor":"()Ljava/lang/String;","access":17},
+      {"name":"isMet","descriptor":"(D)Z","access":1},
+      {"name":"isMet","descriptor":"(Ljava/lang/Object;)Z","access":1}
+    ]
+  },
+  {"name":"com/nokia/sensor/interfaces/MeasurementRange","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(DDD)V","access":1},
+      {"name":"getLargestValue","descriptor":"()D","access":1},
+      {"name":"getResolution","descriptor":"()D","access":1},
+      {"name":"getSmallestValue","descriptor":"()D","access":1}
+    ]
+  },
+  {"name":"com/nokia/sensor/interfaces/ObjectCondition","version":196653,"access":49,"superName":"java/lang/Object","interfaces":["com/nokia/sensor/interfaces/Condition"],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/Object;)V","access":1},
+      {"name":"getLimit","descriptor":"()Ljava/lang/Object;","access":17},
+      {"name":"isMet","descriptor":"(D)Z","access":1},
+      {"name":"isMet","descriptor":"(Ljava/lang/Object;)Z","access":1}
+    ]
+  },
+  {"name":"com/nokia/sensor/interfaces/RangeCondition","version":196653,"access":49,"superName":"java/lang/Object","interfaces":["com/nokia/sensor/interfaces/Condition"],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(DLjava/lang/String;DLjava/lang/String;)V","access":1},
+      {"name":"getLowerLimit","descriptor":"()D","access":17},
+      {"name":"getLowerOp","descriptor":"()Ljava/lang/String;","access":17},
+      {"name":"getUpperLimit","descriptor":"()D","access":17},
+      {"name":"getUpperOp","descriptor":"()Ljava/lang/String;","access":17},
+      {"name":"isMet","descriptor":"(D)Z","access":1},
+      {"name":"isMet","descriptor":"(Ljava/lang/Object;)Z","access":1}
+    ]
+  },
+  {"name":"com/nokia/sensor/interfaces/SensorConnection","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":["javax/microedition/io/Connection"],"innerClasses":[],
+    "fields": [
+      {"name":"STATE_CLOSED","descriptor":"I","access":25,"constant":"4"},
+      {"name":"STATE_LISTENING","descriptor":"I","access":25,"constant":"2"},
+      {"name":"STATE_OPENED","descriptor":"I","access":25,"constant":"1"}
+    ],
+    "methods": [
+      {"name":"getChannel","descriptor":"(Lcom/nokia/sensor/interfaces/ChannelInfo;)Lcom/nokia/sensor/interfaces/Channel;","access":1025},
+      {"name":"getData","descriptor":"(I)[Lcom/nokia/sensor/interfaces/Data;","access":1025,"exceptions":["java/io/IOException"]},
+      {"name":"getData","descriptor":"(IJZZZ)[Lcom/nokia/sensor/interfaces/Data;","access":1025,"exceptions":["java/io/IOException"]},
+      {"name":"getErrorCodes","descriptor":"()[I","access":1025},
+      {"name":"getErrorText","descriptor":"(I)Ljava/lang/String;","access":1025},
+      {"name":"getSensorInfo","descriptor":"()Lcom/nokia/sensor/interfaces/SensorInfo;","access":1025},
+      {"name":"getState","descriptor":"()I","access":1025},
+      {"name":"removeDataListener","descriptor":"()V","access":1025},
+      {"name":"setDataListener","descriptor":"(Lcom/nokia/sensor/interfaces/DataListener;I)V","access":1025},
+      {"name":"setDataListener","descriptor":"(Lcom/nokia/sensor/interfaces/DataListener;IJZZZ)V","access":1025}
+    ]
+  },
+  {"name":"com/nokia/sensor/interfaces/SensorInfo","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"CONN_EMBEDDED","descriptor":"I","access":25,"constant":"1"},
+      {"name":"CONN_REMOTE","descriptor":"I","access":25,"constant":"2"},
+      {"name":"CONN_SHORT_RANGE_WIRELESS","descriptor":"I","access":25,"constant":"4"},
+      {"name":"CONN_WIRED","descriptor":"I","access":25,"constant":"8"},
+      {"name":"CONTEXT_TYPE_AMBIENT","descriptor":"Ljava/lang/String;","access":25,"constant":"ambient"},
+      {"name":"CONTEXT_TYPE_DEVICE","descriptor":"Ljava/lang/String;","access":25,"constant":"device"},
+      {"name":"CONTEXT_TYPE_USER","descriptor":"Ljava/lang/String;","access":25,"constant":"user"},
+      {"name":"CONTEXT_TYPE_VEHICLE","descriptor":"Ljava/lang/String;","access":25,"constant":"vehicle"},
+      {"name":"PROP_IS_CONTROLLABLE","descriptor":"Ljava/lang/String;","access":25,"constant":"controllable"},
+      {"name":"PROP_IS_REPORTING_ERRORS","descriptor":"Ljava/lang/String;","access":25,"constant":"errorsReported"},
+      {"name":"PROP_LATITUDE","descriptor":"Ljava/lang/String;","access":25,"constant":"latitude"},
+      {"name":"PROP_LOCATION","descriptor":"Ljava/lang/String;","access":25,"constant":"location"},
+      {"name":"PROP_LONGITUDE","descriptor":"Ljava/lang/String;","access":25,"constant":"longitude"},
+      {"name":"PROP_MAX_RATE","descriptor":"Ljava/lang/String;","access":25,"constant":"maxSamplingRate"},
+      {"name":"PROP_PERMISSION","descriptor":"Ljava/lang/String;","access":25,"constant":"permission"},
+      {"name":"PROP_VENDOR","descriptor":"Ljava/lang/String;","access":25,"constant":"vendor"},
+      {"name":"PROP_VERSION","descriptor":"Ljava/lang/String;","access":25,"constant":"version"}
+    ],
+    "methods": [
+      {"name":"getChannelInfos","descriptor":"()[Lcom/nokia/sensor/interfaces/ChannelInfo;","access":1025},
+      {"name":"getConnectionType","descriptor":"()I","access":1025},
+      {"name":"getContextType","descriptor":"()Ljava/lang/String;","access":1025},
+      {"name":"getDescription","descriptor":"()Ljava/lang/String;","access":1025},
+      {"name":"getMaxBufferSize","descriptor":"()I","access":1025},
+      {"name":"getModel","descriptor":"()Ljava/lang/String;","access":1025},
+      {"name":"getProperty","descriptor":"(Ljava/lang/String;)Ljava/lang/Object;","access":1025},
+      {"name":"getPropertyNames","descriptor":"()[Ljava/lang/String;","access":1025},
+      {"name":"getQuantity","descriptor":"()Ljava/lang/String;","access":1025},
+      {"name":"getSampleRate","descriptor":"()I","access":1025},
+      {"name":"getUrl","descriptor":"()Ljava/lang/String;","access":1025},
+      {"name":"isAvailabilityPushSupported","descriptor":"()Z","access":1025},
+      {"name":"isAvailable","descriptor":"()Z","access":1025},
+      {"name":"isConditionPushSupported","descriptor":"()Z","access":1025},
+      {"name":"setSampleRate","descriptor":"(I)V","access":1025}
+    ]
+  },
+  {"name":"com/nokia/sensor/interfaces/SensorListener","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"sensorAvailable","descriptor":"(Lcom/nokia/sensor/interfaces/SensorInfo;)V","access":1025},
+      {"name":"sensorUnavailable","descriptor":"(Lcom/nokia/sensor/interfaces/SensorInfo;)V","access":1025}
+    ]
+  },
+  {"name":"com/nokia/sensor/interfaces/SensorManager","version":196653,"access":49,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":2},
+      {"name":"addSensorListener","descriptor":"(Lcom/nokia/sensor/interfaces/SensorListener;Lcom/nokia/sensor/interfaces/SensorInfo;)V","access":9,"exceptions":["java/lang/SecurityException","com/nokia/mid/appl/sa/io/common/SAPIException"]},
+      {"name":"addSensorListener","descriptor":"(Lcom/nokia/sensor/interfaces/SensorListener;Ljava/lang/String;)V","access":9,"exceptions":["java/lang/SecurityException","com/nokia/mid/appl/sa/io/common/SAPIException"]},
+      {"name":"findSensors","descriptor":"(Ljava/lang/String;)[Lcom/nokia/sensor/interfaces/SensorInfo;","access":9,"exceptions":["java/lang/SecurityException","com/nokia/mid/appl/sa/io/common/SAPIException"]},
+      {"name":"findSensors","descriptor":"(Ljava/lang/String;Ljava/lang/String;)[Lcom/nokia/sensor/interfaces/SensorInfo;","access":9,"exceptions":["java/lang/SecurityException","com/nokia/mid/appl/sa/io/common/SAPIException"]},
+      {"name":"getSensor","descriptor":"(Lcom/nokia/sensor/interfaces/SensorInfo;)Lcom/nokia/sensor/interfaces/SensorConnection;","access":9},
+      {"name":"removeSensorListener","descriptor":"(Lcom/nokia/sensor/interfaces/SensorListener;)V","access":9}
+    ]
+  },
+  {"name":"com/nokia/sensor/interfaces/Unit","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":2},
+      {"name":"getUnit","descriptor":"(Ljava/lang/String;)Lcom/nokia/sensor/interfaces/Unit;","access":9},
+      {"name":"toString","descriptor":"()Ljava/lang/String;","access":1}
+    ]
+  }
+]}

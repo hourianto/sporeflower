@@ -1,0 +1,131 @@
+{"fallback": false, "classes": [
+  {"name":"com/sonyericsson/ams/Application$EntryPoint","version":47,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[["com/sonyericsson/ams/Application$EntryPoint","com/sonyericsson/ams/Application","EntryPoint",1]],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Lcom/sonyericsson/ams/Application;)V","access":1},
+      {"name":"getIconAsImage","descriptor":"()Ljavax/microedition/lcdui/Image;","access":1,"exceptions":["java/io/IOException"]}
+    ]
+  },
+  {"name":"com/sonyericsson/ams/Application","version":47,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[["com/sonyericsson/ams/Application$EntryPoint","com/sonyericsson/ams/Application","EntryPoint",1]],
+    "fields": [
+      {"name":"ANY_FOLDER","descriptor":"I","access":24,"constant":"-1"},
+      {"name":"APPLICATIONS","descriptor":"I","access":25,"constant":"0"},
+      {"name":"GAMES","descriptor":"I","access":25,"constant":"1"},
+      {"name":"INSTALLED","descriptor":"I","access":25,"constant":"2"},
+      {"name":"LAST_FOLDER","descriptor":"I","access":8},
+      {"name":"PRE_INSTALLED","descriptor":"I","access":25,"constant":"1"},
+      {"name":"STARTED","descriptor":"I","access":25,"constant":"3"},
+      {"name":"UNDETERMINED","descriptor":"I","access":25,"constant":"0"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;Ljava/lang/String;)V","access":0,"exceptions":["com/sonyericsson/ams/NoSuchApplicationException"]},
+      {"name":"equals","descriptor":"(Ljava/lang/Object;)Z","access":1},
+      {"name":"getEntryPoints","descriptor":"()[Lcom/sonyericsson/ams/Application$EntryPoint;","access":1},
+      {"name":"getFolder","descriptor":"()I","access":1},
+      {"name":"getProperty","descriptor":"(Ljava/lang/String;)Ljava/lang/String;","access":1},
+      {"name":"getResourceAsStream","descriptor":"(Ljava/lang/String;)Ljava/io/InputStream;","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"getSize","descriptor":"()I","access":1},
+      {"name":"getStatus","descriptor":"()I","access":1},
+      {"name":"getSuiteName","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getVendor","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"isDeletable","descriptor":"()Z","access":1},
+      {"name":"isStarted","descriptor":"()Z","access":1},
+      {"name":"isUpdatable","descriptor":"()Z","access":1},
+      {"name":"setSilent","descriptor":"(Z)V","access":1},
+      {"name":"start","descriptor":"()V","access":1},
+      {"name":"start","descriptor":"(Lcom/sonyericsson/ams/Application$EntryPoint;)V","access":1},
+      {"name":"start","descriptor":"(Ljava/lang/String;)V","access":1},
+      {"name":"stop","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/sonyericsson/ams/ApplicationFilter","version":47,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"matches","descriptor":"(Lcom/sonyericsson/ams/Application;)Z","access":1025}
+    ]
+  },
+  {"name":"com/sonyericsson/ams/ApplicationManager","version":47,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":2,"exceptions":["java/lang/SecurityException"]},
+      {"name":"deleteApplication","descriptor":"(Ljava/lang/String;Ljava/lang/String;)V","access":1},
+      {"name":"getApplication","descriptor":"(Ljava/lang/String;Ljava/lang/String;)Lcom/sonyericsson/ams/Application;","access":1,"exceptions":["com/sonyericsson/ams/NoSuchApplicationException"]},
+      {"name":"getApplicationManager","descriptor":"()Lcom/sonyericsson/ams/ApplicationManager;","access":9},
+      {"name":"getApplications","descriptor":"()[Lcom/sonyericsson/ams/Application;","access":1},
+      {"name":"getApplications","descriptor":"(I)[Lcom/sonyericsson/ams/Application;","access":1},
+      {"name":"getApplications","descriptor":"(Lcom/sonyericsson/ams/ApplicationFilter;)[Lcom/sonyericsson/ams/Application;","access":1},
+      {"name":"getInstaller","descriptor":"(Z)Lcom/sonyericsson/ams/Installer;","access":1},
+      {"name":"installApplication","descriptor":"(Ljava/lang/String;Ljava/lang/String;Z)V","access":1,"exceptions":["com/sonyericsson/ams/InvalidDescriptorException","com/sonyericsson/ams/InvalidResourceException","java/io/IOException"]},
+      {"name":"startApplication","descriptor":"(Ljava/lang/String;Ljava/lang/String;)Lcom/sonyericsson/ams/Application;","access":1},
+      {"name":"startApplication","descriptor":"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/sonyericsson/ams/Application;","access":1},
+      {"name":"startApplication","descriptor":"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)Lcom/sonyericsson/ams/Application;","access":1}
+    ]
+  },
+  {"name":"com/sonyericsson/ams/Installer","version":47,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Z)V","access":0},
+      {"name":"addJad","descriptor":"(Ljava/lang/String;)Ljava/io/OutputStream;","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"addJar","descriptor":"(Ljava/lang/String;)Ljava/io/OutputStream;","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"cancel","descriptor":"()V","access":1},
+      {"name":"isSilent","descriptor":"()Z","access":1},
+      {"name":"start","descriptor":"()V","access":1,"exceptions":["com/sonyericsson/ams/InvalidDescriptorException","com/sonyericsson/ams/InvalidResourceException"]}
+    ]
+  },
+  {"name":"com/sonyericsson/ams/InvalidDescriptorException","version":47,"access":33,"superName":"java/io/IOException","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1}
+    ]
+  },
+  {"name":"com/sonyericsson/ams/InvalidResourceException","version":47,"access":33,"superName":"java/io/IOException","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1}
+    ]
+  },
+  {"name":"com/sonyericsson/ams/NoSuchApplicationException","version":47,"access":33,"superName":"java/lang/RuntimeException","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1}
+    ]
+  },
+  {"name":"com/sonyericsson/ams/UserCancelledException","version":47,"access":33,"superName":"java/lang/RuntimeException","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1}
+    ]
+  },
+  {"name":"com/sonyericsson/ui/UIActivityMenu","version":47,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"instance","descriptor":"Lcom/sonyericsson/ui/UIActivityMenu;","access":8}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":2},
+      {"name":"addEvent","descriptor":"(Ljava/lang/String;Ljava/lang/String;ILjavax/microedition/lcdui/Image;Ljavax/microedition/lcdui/Image;)I","access":1},
+      {"name":"addEvent","descriptor":"(Ljava/lang/String;Ljava/lang/String;Ljavax/microedition/lcdui/Image;Ljavax/microedition/lcdui/Image;)I","access":1},
+      {"name":"addEvent","descriptor":"(Ljava/lang/String;Ljavax/microedition/lcdui/Image;)I","access":1},
+      {"name":"getInstance","descriptor":"(Ljavax/microedition/midlet/MIDlet;)Lcom/sonyericsson/ui/UIActivityMenu;","access":41},
+      {"name":"setEventListener","descriptor":"(Lcom/sonyericsson/ui/UIEventListener;)V","access":1}
+    ]
+  },
+  {"name":"com/sonyericsson/ui/UIEventListener","version":47,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"eventAction","descriptor":"(I)V","access":1025}
+    ]
+  }
+]}

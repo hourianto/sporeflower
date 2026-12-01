@@ -14,6 +14,8 @@ explicit `--classpath` libraries; later classpath entries override earlier ones.
 Exported JARs have
 `J2ME-Stub-Kind: compile-only`: concrete methods throw immediately, while abstract
 and native methods retain their flags. These are compilation libraries, not emulators.
+For modern SDK builds, the writer uses the Java 1.3 classfile format when the
+exported declarations fit it. The catalog retains the SDK's original version.
 
 ## Missing classes
 
@@ -44,5 +46,12 @@ field constants. Constructors retain their visibility. Other private members,
 static initializers, method bodies, debug information and SDK resources are
 omitted. Floating-point constants use hexadecimal IEEE bits; integer constants
 use decimal strings. Record the source in [PROVENANCE.md](PROVENANCE.md) when
-adding or updating declarations. Application call sites belong to per-input
-stub inference, not the bundled catalog.
+adding or updating declarations.
+
+Use `compileOnly: true` when client calls or trimmed library classes leave the SDK contract uncertain.
+The exporter can use a reconstructed variant whose members and class kind match
+the input. If none matches, ordinary per-input stub inference still applies.
+Semantic analysis uses the verified declarations. A missing `Exceptions` attribute
+in a shipped library may reflect a stripped classfile.
+An entry in `extensions` names a verified `provider` and adds fields or methods
+to its exported class while analysis keeps the original SDK declaration.

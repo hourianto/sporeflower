@@ -1,0 +1,20 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/immersion/VibeTonz","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"CloseDevice","descriptor":"(I)V","access":1},
+      {"name":"CloseIVTFile","descriptor":"(I)V","access":1},
+      {"name":"ModifyPlayingMagSweepEffect","descriptor":"(IIIIIIIII)V","access":1},
+      {"name":"ModifyPlayingPeriodicEffect","descriptor":"(IIIIIIIIII)V","access":1},
+      {"name":"OpenDevice","descriptor":"(I)I","access":1},
+      {"name":"OpenIVTMemoryFile","descriptor":"([B)I","access":1},
+      {"name":"PlayIVTEffect","descriptor":"(III)I","access":1},
+      {"name":"PlayMagSweepEffect","descriptor":"(IIIIIIII)I","access":1},
+      {"name":"PlayPeriodicEffect","descriptor":"(IIIIIIIII)I","access":1},
+      {"name":"SetDevicePropertyString","descriptor":"(IILjava/lang/String;)V","access":1},
+      {"name":"StopAllPlayingEffects","descriptor":"(I)V","access":1}
+    ]
+  }
+]}

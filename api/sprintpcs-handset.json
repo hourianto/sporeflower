@@ -1,0 +1,75 @@
+{"fallback": true, "compileOnly": true, "extensions": [
+  {"name":"com/sprintpcs/util/System","provider":"sprintpcs-kemulator","methods":[
+    {"name":"getTextInput","descriptor":"(ILjava/lang/String;II)Ljava/lang/String;","access":9}
+  ]}
+], "classes": [
+  {"name":"com/sprintpcs/lcdui/widget/BasicFrame","version":46,"access":33,"superName":"com/sprintpcs/lcdui/widget/Frame","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"addItemWidget","descriptor":"(Lcom/sprintpcs/lcdui/widget/ItemWidget;)V","access":1}
+    ]
+  },
+  {"name":"com/sprintpcs/lcdui/widget/Frame","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+    ]
+  },
+  {"name":"com/sprintpcs/lcdui/widget/FrameManager","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljavax/microedition/lcdui/Display;)V","access":1},
+      {"name":"setCurrent","descriptor":"(Lcom/sprintpcs/lcdui/widget/Frame;)V","access":1}
+    ]
+  },
+  {"name":"com/sprintpcs/lcdui/widget/ItemWidget","version":46,"access":33,"superName":"com/sprintpcs/lcdui/widget/Widget","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"setPosition","descriptor":"(II)V","access":1}
+    ]
+  },
+  {"name":"com/sprintpcs/lcdui/widget/PushButton","version":46,"access":33,"superName":"com/sprintpcs/lcdui/widget/ItemWidget","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"<init>","descriptor":"(ILcom/sprintpcs/lcdui/widget/TextItem;II)V","access":1}
+    ]
+  },
+  {"name":"com/sprintpcs/lcdui/widget/TextItem","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"<init>","descriptor":"(I)V","access":1},
+      {"name":"addLine","descriptor":"(Ljava/lang/String;Ljavax/microedition/lcdui/Font;III)V","access":1}
+    ]
+  },
+  {"name":"com/sprintpcs/lcdui/widget/Widget","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"addWidgetEventListener","descriptor":"(Lcom/sprintpcs/lcdui/widget/WidgetEventListener;)V","access":1},
+      {"name":"getHeight","descriptor":"()I","access":1},
+      {"name":"getWidth","descriptor":"()I","access":1},
+      {"name":"getXPos","descriptor":"()I","access":1},
+      {"name":"getYPos","descriptor":"()I","access":1}
+    ]
+  },
+  {"name":"com/sprintpcs/lcdui/widget/WidgetEventListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"widgetEvent","descriptor":"(ILcom/sprintpcs/lcdui/widget/Widget;Ljava/lang/Object;)V","access":1025}
+    ]
+  },
+  {"name":"com/sprintpcs/media/Equalizer","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"getSupportedList","descriptor":"()[Ljava/lang/String;","access":1},
+      {"name":"setEqualizer","descriptor":"(Ljava/lang/String;)Z","access":1}
+    ]
+  },
+  {"name":"com/sprintpcs/media/Sound3D","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"set3DSound","descriptor":"(I)Z","access":9}
+    ]
+  }
+]}

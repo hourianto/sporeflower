@@ -1,0 +1,62 @@
+{"fallback": false, "classes": [
+  {"name":"com/siemens/mp/color_game/Layer","version":196653,"access":1057,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"NativeMemoryTable","descriptor":"Lcom/siemens/mp/misc/NativeMem;","access":4}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(II)V","access":4,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"<init>","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":4,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"copyAllLayerVariables","descriptor":"(Lcom/siemens/mp/color_game/Layer;)V","access":4},
+      {"name":"getHeight","descriptor":"()I","access":17},
+      {"name":"getLayerImage","descriptor":"()Ljavax/microedition/lcdui/Image;","access":4},
+      {"name":"getWidth","descriptor":"()I","access":17},
+      {"name":"getX","descriptor":"()I","access":17},
+      {"name":"getY","descriptor":"()I","access":17},
+      {"name":"isVisible","descriptor":"()Z","access":17},
+      {"name":"move","descriptor":"(II)V","access":1},
+      {"name":"paint","descriptor":"(Ljavax/microedition/lcdui/Graphics;)V","access":1025,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"setHeight","descriptor":"(I)V","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"setLayerImage","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":4,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"setPosition","descriptor":"(II)V","access":1},
+      {"name":"setVisible","descriptor":"(Z)V","access":1},
+      {"name":"setWidth","descriptor":"(I)V","access":1,"exceptions":["java/lang/IllegalArgumentException"]}
+    ]
+  },
+  {"name":"com/siemens/mp/color_game/LayerManager","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"NativeMemoryTable","descriptor":"Lcom/siemens/mp/misc/NativeMem;","access":4}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"append","descriptor":"(Lcom/siemens/mp/color_game/Layer;)V","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"getLayerAt","descriptor":"(I)Lcom/siemens/mp/color_game/Layer;","access":1,"exceptions":["java/lang/IndexOutOfBoundsException"]},
+      {"name":"getSize","descriptor":"()I","access":1},
+      {"name":"insert","descriptor":"(Lcom/siemens/mp/color_game/Layer;I)V","access":1,"exceptions":["java/lang/NullPointerException","java/lang/IndexOutOfBoundsException"]},
+      {"name":"paint","descriptor":"(Ljavax/microedition/lcdui/Graphics;II)V","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"remove","descriptor":"(Lcom/siemens/mp/color_game/Layer;)V","access":1},
+      {"name":"removeLayer","descriptor":"(Lcom/siemens/mp/misc/NativeMem;Lcom/siemens/mp/color_game/Layer;)V","access":1},
+      {"name":"setViewWindow","descriptor":"(IIII)V","access":1,"exceptions":["java/lang/IllegalArgumentException"]}
+    ]
+  },
+  {"name":"com/siemens/mp/color_game/Sprite","version":196653,"access":33,"superName":"com/siemens/mp/color_game/Layer","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Lcom/siemens/mp/color_game/Sprite;)V","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"<init>","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"<init>","descriptor":"(Ljavax/microedition/lcdui/Image;II)V","access":1,"exceptions":["java/lang/NullPointerException","java/lang/IllegalArgumentException"]},
+      {"name":"collidesWith","descriptor":"(Lcom/siemens/mp/color_game/Sprite;Z)Z","access":1},
+      {"name":"collidesWith","descriptor":"(Ljavax/microedition/lcdui/Image;IIZ)Z","access":1},
+      {"name":"getFrame","descriptor":"()I","access":17},
+      {"name":"getFrameSequenceLength","descriptor":"()I","access":1},
+      {"name":"getRawFrameCount","descriptor":"()I","access":1},
+      {"name":"nextFrame","descriptor":"()V","access":1},
+      {"name":"paint","descriptor":"(Ljavax/microedition/lcdui/Graphics;)V","access":17,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"prevFrame","descriptor":"()V","access":1},
+      {"name":"setCollisionRectangle","descriptor":"(IIII)V","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"setFrame","descriptor":"(I)V","access":1,"exceptions":["java/lang/IndexOutOfBoundsException"]},
+      {"name":"setFrameSequence","descriptor":"([I)V","access":1,"exceptions":["java/lang/ArrayIndexOutOfBoundsException","java/lang/IllegalArgumentException"]},
+      {"name":"setImage","descriptor":"(Ljavax/microedition/lcdui/Image;II)V","access":1,"exceptions":["java/lang/NullPointerException","java/lang/IllegalArgumentException"]}
+    ]
+  }
+]}

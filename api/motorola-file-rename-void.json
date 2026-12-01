@@ -1,0 +1,24 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/motorola/io/FileConnection","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"availableSize","descriptor":"()J","access":1025},
+      {"name":"canRead","descriptor":"()Z","access":1025},
+      {"name":"canWrite","descriptor":"()Z","access":1025},
+      {"name":"close","descriptor":"()V","access":1025},
+      {"name":"create","descriptor":"()Z","access":1025},
+      {"name":"delete","descriptor":"()Z","access":1025},
+      {"name":"exists","descriptor":"()Z","access":1025},
+      {"name":"fileSize","descriptor":"()J","access":1025},
+      {"name":"isDirectory","descriptor":"()Z","access":1025},
+      {"name":"isHidden","descriptor":"()Z","access":1025},
+      {"name":"lastModified","descriptor":"()J","access":1025},
+      {"name":"list","descriptor":"()[Ljava/lang/String;","access":1025},
+      {"name":"mkdir","descriptor":"()Z","access":1025},
+      {"name":"openInputStream","descriptor":"()Ljava/io/InputStream;","access":1025},
+      {"name":"openOutputStream","descriptor":"()Ljava/io/OutputStream;","access":1025},
+      {"name":"rename","descriptor":"(Ljava/lang/String;)V","access":1025}
+    ]
+  }
+]}

@@ -1,0 +1,762 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/motorola/synerj/apps/browser/Browser","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getBrowser","descriptor":"()Lcom/motorola/synerj/apps/browser/Browser;","access":9},
+      {"name":"launch","descriptor":"(Ljava/lang/String;)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/apps/call/Calling","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getCallingApplication","descriptor":"()Lcom/motorola/synerj/apps/call/Calling;","access":9},
+      {"name":"launch","descriptor":"(Ljava/lang/String;)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/apps/dbk/DateBook","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getDateBook","descriptor":"()Lcom/motorola/synerj/apps/dbk/DateBook;","access":9},
+      {"name":"launch","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/apps/dial/DialEditor","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getDialEditor","descriptor":"()Lcom/motorola/synerj/apps/dial/DialEditor;","access":9},
+      {"name":"launch","descriptor":"(I)Z","access":1},
+      {"name":"launchSpeedNo","descriptor":"(I)Z","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/apps/messages/Messages","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getMessages","descriptor":"()Lcom/motorola/synerj/apps/messages/Messages;","access":9},
+      {"name":"launch","descriptor":"()V","access":1},
+      {"name":"launchEditor","descriptor":"()V","access":1},
+      {"name":"launchInbox","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/apps/mmedia/Camera","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getCameraApplication","descriptor":"()Lcom/motorola/synerj/apps/mmedia/Camera;","access":9},
+      {"name":"launch","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/apps/mmedia/MediaPlayer","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getMediaPlayerApplication","descriptor":"()Lcom/motorola/synerj/apps/mmedia/MediaPlayer;","access":9},
+      {"name":"launch","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/apps/mmedia/Pictures","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getPicturesApplication","descriptor":"()Lcom/motorola/synerj/apps/mmedia/Pictures;","access":9},
+      {"name":"launch","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/apps/mmenu/MainMenu","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getMainMenu","descriptor":"()Lcom/motorola/synerj/apps/mmenu/MainMenu;","access":9},
+      {"name":"launch","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/apps/pbk/PhoneBook","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getPhonebook","descriptor":"()Lcom/motorola/synerj/apps/pbk/PhoneBook;","access":9},
+      {"name":"launch","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/apps/rc/RecentCalls","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getRecentCalls","descriptor":"()Lcom/motorola/synerj/apps/rc/RecentCalls;","access":9},
+      {"name":"launch","descriptor":"(I)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/apps/voicenote/VoiceNote","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getVoiceNote","descriptor":"()Lcom/motorola/synerj/apps/voicenote/VoiceNote;","access":9},
+      {"name":"launch","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/apps/voicerec/VoiceRecognition","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getVoiceRecognition","descriptor":"()Lcom/motorola/synerj/apps/voicerec/VoiceRecognition;","access":9},
+      {"name":"launch","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/apps/volume/Volume","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getVolume","descriptor":"()Lcom/motorola/synerj/apps/volume/Volume;","access":9},
+      {"name":"launch","descriptor":"(I)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/fw/EventHandler","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/motorola/synerj/fw/EventManager","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"postEvent","descriptor":"(Ljava/lang/Object;I)V","access":9},
+      {"name":"postEvent","descriptor":"(Ljava/lang/Object;ILjava/lang/Object;)V","access":9},
+      {"name":"registerEventHandler","descriptor":"(Ljava/lang/Object;Lcom/motorola/synerj/fw/EventHandler;)V","access":9},
+      {"name":"sendEvent","descriptor":"(Ljava/lang/Object;I)V","access":9},
+      {"name":"unregisterEventHandler","descriptor":"(Lcom/motorola/synerj/fw/EventHandler;)V","access":9},
+      {"name":"unregisterEventHandler","descriptor":"(Ljava/lang/Object;Lcom/motorola/synerj/fw/EventHandler;)V","access":9}
+    ]
+  },
+  {"name":"com/motorola/synerj/fw/Framework","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"context","descriptor":"Lcom/motorola/synerj/fw/FrameworkContext;","access":9}
+    ],
+    "methods": [
+      {"name":"addResumeListener","descriptor":"(Lcom/motorola/synerj/fw/FrameworkResumeListener;)V","access":9},
+      {"name":"addStopListener","descriptor":"(Lcom/motorola/synerj/fw/FrameworkStopListener;)V","access":9},
+      {"name":"addSuspendListener","descriptor":"(Lcom/motorola/synerj/fw/FrameworkSuspendListener;)V","access":9},
+      {"name":"removeResumeListener","descriptor":"(Lcom/motorola/synerj/fw/FrameworkResumeListener;)V","access":9},
+      {"name":"removeStopListener","descriptor":"(Lcom/motorola/synerj/fw/FrameworkStopListener;)V","access":9},
+      {"name":"removeSuspendListener","descriptor":"(Lcom/motorola/synerj/fw/FrameworkSuspendListener;)V","access":9}
+    ]
+  },
+  {"name":"com/motorola/synerj/fw/FrameworkContext","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"requestShutdown","descriptor":"()V","access":1025}
+    ]
+  },
+  {"name":"com/motorola/synerj/fw/FrameworkResumeListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/motorola/synerj/fw/FrameworkStopListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/motorola/synerj/fw/FrameworkSuspendListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/motorola/synerj/svc/auf/FileSystem","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"isSystem","descriptor":"(Ljava/lang/String;)Z","access":9},
+      {"name":"setSystem","descriptor":"(Ljava/lang/String;Z)V","access":9}
+    ]
+  },
+  {"name":"com/motorola/synerj/svc/auf/Messages","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"addListener","descriptor":"(Lcom/motorola/synerj/svc/auf/MessagesListener;)V","access":1},
+      {"name":"getInstance","descriptor":"()Lcom/motorola/synerj/svc/auf/Messages;","access":9},
+      {"name":"removeListener","descriptor":"(Lcom/motorola/synerj/svc/auf/MessagesListener;)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/svc/auf/MessagesListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/motorola/synerj/svc/auf/ResourceManager","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getImage","descriptor":"(I)Ljavax/microedition/lcdui/Image;","access":1},
+      {"name":"getResourceManager","descriptor":"(Ljava/lang/String;)Lcom/motorola/synerj/svc/auf/ResourceManager;","access":9},
+      {"name":"getString","descriptor":"(I)Ljava/lang/String;","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/svc/device/Bluetooth","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"BLUETOOTH_ACC_STATUS_EVENT","descriptor":"Ljava/lang/String;","access":9},
+      {"name":"BLUETOOTH_STATUS_EVENT","descriptor":"Ljava/lang/String;","access":9},
+      {"name":"BT_ACC_ATTACHED","descriptor":"I","access":9},
+      {"name":"BT_ACC_DETACHED","descriptor":"I","access":9},
+      {"name":"BT_DISABLED","descriptor":"I","access":9},
+      {"name":"BT_ENABLED","descriptor":"I","access":9}
+    ],
+    "methods": [
+      {"name":"getBtStatus","descriptor":"()I","access":9}
+    ]
+  },
+  {"name":"com/motorola/synerj/svc/device/Case","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getFlipState","descriptor":"()I","access":9}
+    ]
+  },
+  {"name":"com/motorola/synerj/svc/device/DeviceManager","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"addListener","descriptor":"(Lcom/motorola/synerj/svc/device/DeviceManagerListener;)V","access":1},
+      {"name":"getInstance","descriptor":"()Lcom/motorola/synerj/svc/device/DeviceManager;","access":9},
+      {"name":"isSpeakerPhoneOn","descriptor":"()Z","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/svc/device/DeviceManagerListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/motorola/synerj/svc/device/Display","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"sendMsgChangeModeEventToSynergy","descriptor":"()Z","access":9}
+    ]
+  },
+  {"name":"com/motorola/synerj/svc/device/FMRadio","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getInstance","descriptor":"()Lcom/motorola/synerj/svc/device/FMRadio;","access":9},
+      {"name":"getRange","descriptor":"(I)I","access":1},
+      {"name":"readPreset","descriptor":"(I)I","access":1},
+      {"name":"setActiveStation","descriptor":"(I)V","access":1},
+      {"name":"startSeek","descriptor":"(I)V","access":1},
+      {"name":"storePreset","descriptor":"(II)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/svc/device/Funlights","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"switchRythmLights","descriptor":"(Z)Z","access":9}
+    ]
+  },
+  {"name":"com/motorola/synerj/svc/device/Keyboard","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getLockState","descriptor":"()I","access":9}
+    ]
+  },
+  {"name":"com/motorola/synerj/svc/device/Network","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getFieldStrength","descriptor":"()I","access":1},
+      {"name":"getInstance","descriptor":"()Lcom/motorola/synerj/svc/device/Network;","access":9},
+      {"name":"getNetworkName","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getNetworkPlmn","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getProviderName","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getServiceStatus","descriptor":"()I","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/svc/device/Power","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getPowerMode","descriptor":"()I","access":9}
+    ]
+  },
+  {"name":"com/motorola/synerj/svc/device/Transflash","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getTransflashStatus","descriptor":"()I","access":9}
+    ]
+  },
+  {"name":"com/motorola/synerj/svc/net/SessionManager","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"activateDefaultSession","descriptor":"()V","access":1},
+      {"name":"closeSession","descriptor":"()V","access":1},
+      {"name":"getInstance","descriptor":"()Lcom/motorola/synerj/svc/net/SessionManager;","access":9}
+    ]
+  },
+  {"name":"com/motorola/synerj/svc/user/AppManager","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getInstance","descriptor":"()Lcom/motorola/synerj/svc/user/AppManager;","access":9},
+      {"name":"getSuitesList","descriptor":"()[Lcom/motorola/synerj/svc/user/SuiteEntry;","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/svc/user/HomeScreen","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"addListener","descriptor":"(Lcom/motorola/synerj/svc/user/HomeScreenListener;)V","access":1},
+      {"name":"getClockAppearance","descriptor":"()I","access":9},
+      {"name":"getInstance","descriptor":"()Lcom/motorola/synerj/svc/user/HomeScreen;","access":9},
+      {"name":"getLayout","descriptor":"()I","access":9},
+      {"name":"getName","descriptor":"(I)Ljava/lang/String;","access":1},
+      {"name":"launch","descriptor":"(I)V","access":9}
+    ]
+  },
+  {"name":"com/motorola/synerj/svc/user/HomeScreenListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/motorola/synerj/svc/user/Ring","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getMode","descriptor":"()I","access":9}
+    ]
+  },
+  {"name":"com/motorola/synerj/svc/user/Settings","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"addListener","descriptor":"(Lcom/motorola/synerj/svc/user/SettingsListener;)V","access":1},
+      {"name":"getDateFormat","descriptor":"()I","access":1},
+      {"name":"getInstance","descriptor":"()Lcom/motorola/synerj/svc/user/Settings;","access":9},
+      {"name":"getLanguage","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getSilentModeHashKeyAvaliable","descriptor":"()Z","access":1},
+      {"name":"getTimeFormat","descriptor":"()I","access":1},
+      {"name":"removeListener","descriptor":"(Lcom/motorola/synerj/svc/user/SettingsListener;)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/svc/user/SettingsListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/motorola/synerj/svc/user/SuiteEntry","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getName","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"launch","descriptor":"()Z","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/Adjuster","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getDecorator","descriptor":"(I)Lcom/motorola/synerj/ui/PrimaryViewDecorator;","access":9},
+      {"name":"getFormItemAdjustments","descriptor":"()Lcom/motorola/synerj/ui/widget/FormItemAdjustments;","access":9},
+      {"name":"getIconicListItemAdjustments","descriptor":"()Lcom/motorola/synerj/ui/widget/IconicListItemAdjustments;","access":9},
+      {"name":"getStringListItemAdjustments","descriptor":"()Lcom/motorola/synerj/ui/widget/StringListItemAdjustments;","access":9}
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/Colors","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"get","descriptor":"(I)I","access":9}
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/Fonts","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"get","descriptor":"(I)Ljavax/microedition/lcdui/Font;","access":9}
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/GifAnimation","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"createAnimation","descriptor":"([BII)Lcom/motorola/synerj/ui/GifAnimation;","access":9},
+      {"name":"getDuration","descriptor":"()I","access":1},
+      {"name":"getHeight","descriptor":"()I","access":1},
+      {"name":"getWidth","descriptor":"()I","access":1},
+      {"name":"paint","descriptor":"(Lcom/motorola/synerj/ui/UIGraphics;III)V","access":1},
+      {"name":"prepareNextFrame","descriptor":"()V","access":1},
+      {"name":"setInfinite","descriptor":"(Z)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/PrimaryDisplay","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getHeight","descriptor":"()I","access":9},
+      {"name":"getIdleDisplay","descriptor":"()Lcom/motorola/synerj/ui/PrimaryDisplay;","access":9},
+      {"name":"getPrimaryDisplay","descriptor":"()Lcom/motorola/synerj/ui/PrimaryDisplay;","access":9},
+      {"name":"getPrimaryDisplay","descriptor":"(Z)Lcom/motorola/synerj/ui/PrimaryDisplay;","access":9},
+      {"name":"getStatusAreaHeight","descriptor":"()I","access":9},
+      {"name":"getWidth","descriptor":"()I","access":9},
+      {"name":"hasFocus","descriptor":"()Z","access":1},
+      {"name":"hasProxy","descriptor":"()Z","access":1},
+      {"name":"popView","descriptor":"()V","access":1},
+      {"name":"popView","descriptor":"(Lcom/motorola/synerj/ui/PrimaryView;)V","access":1},
+      {"name":"pushView","descriptor":"(Lcom/motorola/synerj/ui/PrimaryViewBase;)V","access":1},
+      {"name":"replaceView","descriptor":"(Lcom/motorola/synerj/ui/PrimaryView;)V","access":1},
+      {"name":"setListener","descriptor":"(Lcom/motorola/synerj/ui/PrimaryDisplayListener;)V","access":1},
+      {"name":"setStatusWallpaper","descriptor":"(Ljavax/microedition/lcdui/Image;II)V","access":9},
+      {"name":"start","descriptor":"()V","access":1},
+      {"name":"stop","descriptor":"()V","access":1},
+      {"name":"topView","descriptor":"()Lcom/motorola/synerj/ui/PrimaryViewBase;","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/PrimaryDisplayListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/PrimaryView","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Lcom/motorola/synerj/ui/PrimaryViewDecorator;)V","access":1},
+      {"name":"addMenuCommand","descriptor":"(Ljava/lang/String;II)V","access":1},
+      {"name":"getHeight","descriptor":"()I","access":1},
+      {"name":"getWidth","descriptor":"()I","access":1},
+      {"name":"removeCommand","descriptor":"(I)V","access":1},
+      {"name":"repaint","descriptor":"()V","access":1},
+      {"name":"repaint","descriptor":"(IIII)V","access":1},
+      {"name":"serviceRepaints","descriptor":"()V","access":1},
+      {"name":"setBox","descriptor":"(IIIIIII)V","access":1},
+      {"name":"setKeepMenuSofkeyIcon","descriptor":"(Z)V","access":1},
+      {"name":"setKeyboardListener","descriptor":"(Lcom/motorola/synerj/ui/UIKeyboardListener;)V","access":1},
+      {"name":"setSoftkeyCommand","descriptor":"(Ljava/lang/String;II)V","access":1},
+      {"name":"setTitle","descriptor":"(Ljava/lang/String;I)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/PrimaryViewBase","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/PrimaryViewDecorator","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"createScrollbar","descriptor":"(Lcom/motorola/synerj/ui/PrimaryView;)Lcom/motorola/synerj/ui/widget/Scrollbar;","access":1025},
+      {"name":"createSoftkeys","descriptor":"(Lcom/motorola/synerj/ui/PrimaryView;)Lcom/motorola/synerj/ui/widget/Softkeys;","access":1025},
+      {"name":"getMaxViewHeight","descriptor":"()I","access":1025},
+      {"name":"getMaxViewWidth","descriptor":"()I","access":1025},
+      {"name":"getMinViewHeight","descriptor":"()I","access":1025},
+      {"name":"getMinViewWidth","descriptor":"()I","access":1025},
+      {"name":"getSkinImages","descriptor":"()Lcom/motorola/synerj/ui/SkinImages;","access":1025},
+      {"name":"setBox","descriptor":"(Lcom/motorola/synerj/ui/PrimaryView;II)V","access":1025}
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/Skin","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getAreaProperty","descriptor":"(I)Lcom/motorola/synerj/ui/widget/Area;","access":9},
+      {"name":"getBooleanProperty","descriptor":"(I)Z","access":9},
+      {"name":"getColorProperty","descriptor":"(I)I","access":9},
+      {"name":"getImageProperty","descriptor":"(I)Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"getIntProperty","descriptor":"(I)I","access":9}
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/SkinImages","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/UICommandListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"onCommand","descriptor":"(I)V","access":1025}
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/UIGraphics","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"clipRect","descriptor":"(IIII)V","access":1},
+      {"name":"copyArea","descriptor":"(IIIIIII)V","access":1},
+      {"name":"drawArc","descriptor":"(IIIIII)V","access":1},
+      {"name":"drawChar","descriptor":"(CIII)V","access":1},
+      {"name":"drawChars","descriptor":"([CIIIII)V","access":1},
+      {"name":"drawImage","descriptor":"(Ljavax/microedition/lcdui/Image;III)V","access":1},
+      {"name":"drawLine","descriptor":"(IIII)V","access":1},
+      {"name":"drawRGB","descriptor":"([IIIIIIIZ)V","access":1},
+      {"name":"drawRect","descriptor":"(IIII)V","access":1},
+      {"name":"drawRegion","descriptor":"(Ljavax/microedition/lcdui/Image;IIIIIIII)V","access":1},
+      {"name":"drawRoundRect","descriptor":"(IIIIII)V","access":1},
+      {"name":"drawString","descriptor":"(Ljava/lang/String;III)V","access":1},
+      {"name":"drawStringOutline","descriptor":"(Ljava/lang/String;II[I)V","access":1},
+      {"name":"drawSubstring","descriptor":"(Ljava/lang/String;IIIII)V","access":1},
+      {"name":"fillArc","descriptor":"(IIIIII)V","access":1},
+      {"name":"fillBackground","descriptor":"(II)V","access":1},
+      {"name":"fillRect","descriptor":"(IIII)V","access":1},
+      {"name":"fillRoundRect","descriptor":"(IIIIII)V","access":1},
+      {"name":"fillTriangle","descriptor":"(IIIIII)V","access":1},
+      {"name":"getBlueComponent","descriptor":"()I","access":1},
+      {"name":"getClipHeight","descriptor":"()I","access":1},
+      {"name":"getClipWidth","descriptor":"()I","access":1},
+      {"name":"getClipX","descriptor":"()I","access":1},
+      {"name":"getClipY","descriptor":"()I","access":1},
+      {"name":"getColor","descriptor":"()I","access":1},
+      {"name":"getDisplayColor","descriptor":"(I)I","access":1},
+      {"name":"getFont","descriptor":"()Ljavax/microedition/lcdui/Font;","access":1},
+      {"name":"getGraphics","descriptor":"()Ljavax/microedition/lcdui/Graphics;","access":1},
+      {"name":"getGrayScale","descriptor":"()I","access":1},
+      {"name":"getGreenComponent","descriptor":"()I","access":1},
+      {"name":"getImageGraphics","descriptor":"(Ljavax/microedition/lcdui/Image;Lcom/motorola/synerj/ui/UIGraphics;)Lcom/motorola/synerj/ui/UIGraphics;","access":9},
+      {"name":"getRedComponent","descriptor":"()I","access":1},
+      {"name":"getStrokeStyle","descriptor":"()I","access":1},
+      {"name":"getTranslateX","descriptor":"()I","access":1},
+      {"name":"getTranslateY","descriptor":"()I","access":1},
+      {"name":"setClip","descriptor":"(IIII)V","access":1},
+      {"name":"setColor","descriptor":"(I)V","access":1},
+      {"name":"setColor","descriptor":"(III)V","access":1},
+      {"name":"setDrawMode","descriptor":"(Z)V","access":1},
+      {"name":"setFont","descriptor":"(Ljavax/microedition/lcdui/Font;)V","access":1},
+      {"name":"setGrayScale","descriptor":"(I)V","access":1},
+      {"name":"setStrokeStyle","descriptor":"(I)V","access":1},
+      {"name":"translate","descriptor":"(II)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/UIKeyboardListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"KEY_END","descriptor":"I","access":25},
+      {"name":"KEY_HEADSET_DOUBLE_POS","descriptor":"I","access":25}
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/dialog/CharEditorDialog","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"getIsPassword","descriptor":"()Z","access":1},
+      {"name":"getMaxSize","descriptor":"()I","access":1},
+      {"name":"getText","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getTitle","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"run","descriptor":"()V","access":1},
+      {"name":"setCommandListener","descriptor":"(Lcom/motorola/synerj/ui/UICommandListener;)V","access":1},
+      {"name":"setConstraints","descriptor":"(I)V","access":1},
+      {"name":"setIsPassword","descriptor":"(Z)V","access":1},
+      {"name":"setMaxSize","descriptor":"(I)V","access":1},
+      {"name":"setText","descriptor":"(Ljava/lang/String;)V","access":1},
+      {"name":"setTitle","descriptor":"(Ljava/lang/String;)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/dialog/ListDialogBase","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(Lcom/motorola/synerj/ui/PrimaryViewDecorator;)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/dialog/NoticeDialog","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(IIZ)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/dialog/VolumeDialog","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(J)V","access":1},
+      {"name":"addListener","descriptor":"(Lcom/motorola/synerj/ui/dialog/VolumeDialogListener;)V","access":1},
+      {"name":"hide","descriptor":"()V","access":1},
+      {"name":"show","descriptor":"(I)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/dialog/VolumeDialogListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/settings/Settings","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"addListener","descriptor":"(Lcom/motorola/synerj/ui/settings/SettingsListener;)V","access":1},
+      {"name":"getInstance","descriptor":"()Lcom/motorola/synerj/ui/settings/Settings;","access":9},
+      {"name":"setWallpaper","descriptor":"(Ljava/lang/String;)Z","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/settings/SettingsListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/util/Collection","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"size","descriptor":"()I","access":1025}
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/util/Content","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"([Ljava/lang/Object;[ILjavax/microedition/lcdui/Font;)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/util/ContentFormatter","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"fitString","descriptor":"(ILjavax/microedition/lcdui/Font;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;","access":9}
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/util/DualVectorCollection","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"addElement","descriptor":"(Ljava/lang/Object;)V","access":1},
+      {"name":"elementAt","descriptor":"(I)Ljava/lang/Object;","access":1},
+      {"name":"insertElementAt","descriptor":"(Ljava/lang/Object;I)V","access":1},
+      {"name":"removeAllElements","descriptor":"()V","access":1},
+      {"name":"removeElementAt","descriptor":"(I)V","access":1},
+      {"name":"size","descriptor":"()I","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/widget/Area","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"height","descriptor":"I","access":1},
+      {"name":"width","descriptor":"I","access":1},
+      {"name":"x","descriptor":"I","access":1},
+      {"name":"y","descriptor":"I","access":1}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(IIII)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/widget/FormItem","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Lcom/motorola/synerj/ui/widget/StringListItemAdjustments;Ljava/lang/String;Lcom/motorola/synerj/ui/widget/FormItemAdjustments;Z)V","access":1},
+      {"name":"getEditable","descriptor":"()Z","access":1},
+      {"name":"getText","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"setEditable","descriptor":"(Z)V","access":1},
+      {"name":"setValue","descriptor":"(Ljava/lang/String;)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/widget/FormItemAdjustments","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/widget/IconicListItem","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Lcom/motorola/synerj/ui/widget/IconicListItemAdjustments;Ljavax/microedition/lcdui/Image;Lcom/motorola/synerj/ui/util/Content;)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/widget/IconicListItemAdjustments","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"contentLeft","descriptor":"I","access":1},
+      {"name":"contentWidth","descriptor":"I","access":1},
+      {"name":"iconHeight","descriptor":"I","access":1},
+      {"name":"iconTop","descriptor":"I","access":1},
+      {"name":"iconWidth","descriptor":"I","access":1}
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/widget/List","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Lcom/motorola/synerj/ui/widget/ListAdjustments;Lcom/motorola/synerj/ui/util/Collection;I)V","access":1},
+      {"name":"getCurrentItem","descriptor":"()Lcom/motorola/synerj/ui/widget/ListItem;","access":1},
+      {"name":"getItemsData","descriptor":"()Lcom/motorola/synerj/ui/util/Collection;","access":1},
+      {"name":"setItemsData","descriptor":"(Lcom/motorola/synerj/ui/util/Collection;)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/widget/ListAdjustments","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"itemHeight","descriptor":"I","access":1}
+    ],
+    "methods": [
+      {"name":"getAdjustments","descriptor":"(I)Lcom/motorola/synerj/ui/widget/ListAdjustments;","access":9}
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/widget/ListItem","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/widget/Scrollbar","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"setScrollbarDims","descriptor":"(II)V","access":1},
+      {"name":"setSliderPos","descriptor":"(I)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/widget/Softkeys","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/widget/StringListItem","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Lcom/motorola/synerj/ui/widget/StringListItemAdjustments;Ljava/lang/String;)V","access":1},
+      {"name":"getText","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"paint","descriptor":"(Lcom/motorola/synerj/ui/UIGraphics;ZII)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/widget/StringListItemAdjustments","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"textLeft","descriptor":"I","access":1},
+      {"name":"textTop","descriptor":"I","access":1},
+      {"name":"width","descriptor":"I","access":1}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/motorola/synerj/ui/widget/Title","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getHeight","descriptor":"()I","access":1}
+    ]
+  }
+]}

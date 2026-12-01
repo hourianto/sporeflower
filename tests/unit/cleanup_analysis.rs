@@ -549,6 +549,15 @@ fn exact_cleanup_loops_keep_guards_whose_locals_the_cleanup_updates() {
         left: ValueId::from_index(1),
         right: literals[1],
     };
+    // A normal exit can fold the guard after storing 1 even if no block
+    // stores the comparison literal 0. Before the assignment it is unknown.
+    let analysis = Analysis::new(&ir, None);
+    assert!(specialization::condition(&analysis, (ir.entry, 0), &condition).is_none());
+    assert!(
+        !specialization::condition(&analysis, (ir.entry, 1), &condition)
+            .unwrap()
+            .taken
+    );
     ir.blocks[normal].statements.clear();
     ir.blocks[normal].terminator = Terminator::Branch {
         condition: condition.clone(),

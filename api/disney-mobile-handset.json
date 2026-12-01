@@ -1,0 +1,23 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/disney/location/CriteriaExtension","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"setPDEServerLocation","descriptor":"(Ljava/lang/String;)V","access":1}
+    ]
+  }
+], "extensions": [
+  {"name":"com/disney/ams/MIDletSuite","provider":"disney-mobile","methods":[
+    {"name":"updateLicense","descriptor":"([B)Z","access":1}
+  ]},
+  {"name":"com/disney/download/DownloadHandler","provider":"disney-mobile","methods":[
+    {"name":"close","descriptor":"()V","access":1025}
+  ]},
+  {"name":"com/disney/lcdui/ThemedSubForm","provider":"disney-mobile","methods":[
+    {"name":"<init>","descriptor":"(I)V","access":1}
+  ]},
+  {"name":"com/disney/util/System","provider":"disney-mobile","methods":[
+    {"name":"dataConfigCompleted","descriptor":"()V","access":9}
+  ]}
+]}

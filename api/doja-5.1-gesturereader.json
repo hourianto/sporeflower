@@ -1,0 +1,52 @@
+{"fallback": true, "classes": [
+  {"name":"com/nttdocomo/device/gesturereader/GestureException","version":46,"access":33,"superName":"java/lang/RuntimeException","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"CAMERA_CONFLICT","descriptor":"I","access":25,"constant":"1"},
+      {"name":"UNDEFINED","descriptor":"I","access":25,"constant":"0"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(I)V","access":1},
+      {"name":"<init>","descriptor":"(ILjava/lang/String;)V","access":1},
+      {"name":"getStatus","descriptor":"()I","access":1}
+    ]
+  },
+  {"name":"com/nttdocomo/device/gesturereader/GestureReader","version":46,"access":1057,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"start","descriptor":"()V","access":1},
+      {"name":"stop","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/nttdocomo/device/gesturereader/RollData","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"QUALITY_LOW_DETAIL","descriptor":"I","access":25,"constant":"1"},
+      {"name":"QUALITY_RELIABLE","descriptor":"I","access":25,"constant":"0"},
+      {"name":"QUALITY_SAME_VALUE","descriptor":"I","access":25,"constant":"3"},
+      {"name":"QUALITY_TOO_FAST","descriptor":"I","access":25,"constant":"2"}
+    ],
+    "methods": [
+      {"name":"getAccumulatedMotion","descriptor":"()[F","access":1},
+      {"name":"getImmediateMotion","descriptor":"()[F","access":1},
+      {"name":"getQuality","descriptor":"()I","access":1}
+    ]
+  },
+  {"name":"com/nttdocomo/device/gesturereader/RollReader","version":46,"access":49,"superName":"com/nttdocomo/device/gesturereader/GestureReader","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getRollData","descriptor":"()Lcom/nttdocomo/device/gesturereader/RollData;","access":1},
+      {"name":"getRollReader","descriptor":"(I)Lcom/nttdocomo/device/gesturereader/RollReader;","access":9},
+      {"name":"recenter","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/nttdocomo/device/gesturereader/ShakeReader","version":46,"access":49,"superName":"com/nttdocomo/device/gesturereader/GestureReader","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getShakeData","descriptor":"()I","access":1},
+      {"name":"getShakeReader","descriptor":"(I)Lcom/nttdocomo/device/gesturereader/ShakeReader;","access":9}
+    ]
+  }
+]}

@@ -1,0 +1,68 @@
+{"fallback": false, "classes": [
+  {"name":"com/nokia/mid/ui/IdleEventListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"IDLEITEM_ACTIVATED","descriptor":"I","access":25,"constant":"0"},
+      {"name":"IDLEITEM_DEACTIVATED","descriptor":"I","access":25,"constant":"1"},
+      {"name":"IDLEITEM_LANGUAGE_CHANGED","descriptor":"I","access":25,"constant":"4"},
+      {"name":"IDLEITEM_PROPERTY_CHANGED","descriptor":"I","access":25,"constant":"2"},
+      {"name":"IDLEITEM_THEME_CHANGED","descriptor":"I","access":25,"constant":"3"}
+    ],
+    "methods": [
+      {"name":"eventAction","descriptor":"(I)V","access":1025}
+    ]
+  },
+  {"name":"com/nokia/mid/ui/IdleItem","version":46,"access":1057,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"NONE","descriptor":"I","access":25,"constant":"0"},
+      {"name":"TRAVERSE_HORIZONTAL","descriptor":"I","access":25,"constant":"1"},
+      {"name":"TRAVERSE_VERTICAL","descriptor":"I","access":25,"constant":"2"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"addCommand","descriptor":"(Ljavax/microedition/lcdui/Command;)V","access":17},
+      {"name":"addedToDisplay","descriptor":"()V","access":4},
+      {"name":"getCurrentIdleItem","descriptor":"()Lcom/nokia/mid/ui/IdleItem;","access":25},
+      {"name":"getIdleItemCommandListener","descriptor":"()Lcom/nokia/mid/ui/IdleItemCommandListener;","access":17},
+      {"name":"getIdleItemEventListener","descriptor":"()Lcom/nokia/mid/ui/IdleEventListener;","access":25},
+      {"name":"getInteractionModes","descriptor":"()I","access":20},
+      {"name":"getMinimumHeight","descriptor":"()I","access":17},
+      {"name":"getMinimumWidth","descriptor":"()I","access":17},
+      {"name":"getPreferredHeight","descriptor":"()I","access":17},
+      {"name":"getPreferredWidth","descriptor":"()I","access":17},
+      {"name":"hideNotify","descriptor":"()V","access":4},
+      {"name":"paint","descriptor":"(Ljavax/microedition/lcdui/Graphics;II)V","access":1028},
+      {"name":"removeCommand","descriptor":"(Ljavax/microedition/lcdui/Command;)V","access":17},
+      {"name":"removedFromDisplay","descriptor":"()V","access":4},
+      {"name":"repaint","descriptor":"()V","access":20},
+      {"name":"setCurrentIdleItem","descriptor":"(Lcom/nokia/mid/ui/IdleItem;)Z","access":25},
+      {"name":"setIdleItemCommandListener","descriptor":"(Lcom/nokia/mid/ui/IdleItemCommandListener;)V","access":17},
+      {"name":"setIdleItemEventListener","descriptor":"(Lcom/nokia/mid/ui/IdleEventListener;)V","access":25},
+      {"name":"showNotify","descriptor":"()V","access":4},
+      {"name":"sizeChanged","descriptor":"(II)V","access":4},
+      {"name":"traverse","descriptor":"(III)Z","access":4},
+      {"name":"traverseOut","descriptor":"()V","access":4}
+    ]
+  },
+  {"name":"com/nokia/mid/ui/IdleItemCommandListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"commandAction","descriptor":"(Ljavax/microedition/lcdui/Command;Lcom/nokia/mid/ui/IdleItem;)V","access":1025}
+    ]
+  },
+  {"name":"com/nokia/mid/ui/IdleStyle","version":46,"access":49,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"IDLE_SCREEN_BACKGROUND","descriptor":"I","access":25,"constant":"0"},
+      {"name":"IDLE_SCREEN_FOCUSED_FONT","descriptor":"I","access":25,"constant":"7"},
+      {"name":"IDLE_SCREEN_FONT","descriptor":"I","access":25,"constant":"6"},
+      {"name":"IDLE_SCREEN_FOREGROUND","descriptor":"I","access":25,"constant":"1"},
+      {"name":"IDLE_SCREEN_HIGHLIGHT_BACKGROUND","descriptor":"I","access":25,"constant":"2"},
+      {"name":"IDLE_SCREEN_HIGHLIGHT_FOREGROUND","descriptor":"I","access":25,"constant":"3"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":2},
+      {"name":"getIdleScreenColour","descriptor":"(I)I","access":9},
+      {"name":"getIdleScreenFont","descriptor":"(I)Ljavax/microedition/lcdui/Font;","access":9}
+    ]
+  }
+]}

@@ -6,6 +6,56 @@ use std::{
 };
 
 #[test]
+fn vserv_json_lookup_preserves_the_missing_key_handler() {
+    let work = tempfile::tempdir().unwrap();
+    let original = work.path().join("original");
+    let source = work.path().join("source");
+    let api = work.path().join("api.jar");
+    let exported = work.path().join("exported.jar");
+    let client = work.path().join("Client.java");
+    sporeflower::api::ApiCatalog::bundled()
+        .unwrap()
+        .select(
+            &[],
+            &sporeflower::api::ApiOptions {
+                additional_roots: vec!["vParser/JSONObject".into()],
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .write_jar(&api)
+        .unwrap();
+    fs::write(
+        &client,
+        r#"
+        import vParser.*;
+        public class Client {
+            public Object lookup(JSONObject object) {
+                try { return object.get("key"); }
+                catch (JSONException missing) { return null; }
+            }
+        }
+    "#,
+    )
+    .unwrap();
+    compile(&[client], &original, Some(&api));
+    checked(
+        std::process::Command::new(env!("CARGO_BIN_EXE_sporeflower"))
+            .arg(&original)
+            .arg(&source)
+            .arg("--stubs")
+            .arg(&exported),
+    );
+    let java = fs::read_to_string(source.join("Client.java")).unwrap();
+    assert!(java.contains("catch (JSONException"), "{java}");
+    compile(
+        &sources(&source),
+        &work.path().join("rebuilt"),
+        Some(&exported),
+    );
+}
+
+#[test]
 fn parallel_phi_expressions_read_the_old_values() {
     fixture_roundtrip("PhiProbe");
 }
@@ -279,6 +329,55 @@ fn different_field_descriptors_do_not_capture_inherited_source_binding() {
     decompile(&original, &source);
     compile(&sources(&source), &rebuilt, None);
     assert_eq!(expected, execute(&rebuilt, "client.FieldBinding"));
+}
+
+#[test]
+fn missing_interface_keeps_inherited_instance_field_spelling() {
+    let work = tempfile::tempdir().unwrap();
+    let original = work.path().join("original");
+    let input = work.path().join("input");
+    let source = work.path().join("source");
+    let rebuilt = work.path().join("rebuilt");
+    let client = work.path().join("Client.java");
+    fs::write(
+        &client,
+        r#"
+        interface VendorListener {}
+        class Base { protected int value; }
+        public class Client extends Base implements VendorListener {
+            public static void main(String[] args) {
+                Client app = new Client();
+                app.value = 42;
+                System.out.println(app.value);
+            }
+        }
+    "#,
+    )
+    .unwrap();
+    compile(&[client], &original, None);
+    fs::create_dir(&input).unwrap();
+    let mut classes = Vec::new();
+    for name in ["Base.class", "Client.class"] {
+        let path = original.join(name);
+        let bytes = replace_class_utf8(&fs::read(&path).unwrap(), |s| {
+            if s == "value" { "if" } else { s }.into()
+        });
+        fs::write(&path, &bytes).unwrap();
+        fs::write(input.join(name), &bytes).unwrap();
+        classes.push(sporeflower::classfile::ClassFile::parse(&bytes).unwrap());
+    }
+    let program = sporeflower::program::Program::new(&classes, &[]).unwrap();
+    assert!(program.resolve_field("Client", "if", "I").is_none());
+    assert_eq!(execute(&original, "Client"), b"42\n");
+    decompile(&input, &source);
+    fs::create_dir(&rebuilt).unwrap();
+    fs::copy(
+        original.join("VendorListener.class"),
+        rebuilt.join("VendorListener.class"),
+    )
+    .unwrap();
+    compile(&sources(&source), &rebuilt, None);
+    assert_eq!(execute(&rebuilt, "Client"), b"42\n");
 }
 
 #[test]

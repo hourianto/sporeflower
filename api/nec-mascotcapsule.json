@@ -1,0 +1,95 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/nec/mascotcapsule/v3/AffineTrans","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"m00","descriptor":"I","access":1},
+      {"name":"m03","descriptor":"I","access":1},
+      {"name":"m11","descriptor":"I","access":1},
+      {"name":"m13","descriptor":"I","access":1},
+      {"name":"m22","descriptor":"I","access":1},
+      {"name":"m23","descriptor":"I","access":1}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"get","descriptor":"([I)V","access":1},
+      {"name":"lookAt","descriptor":"(Lcom/nec/mascotcapsule/v3/Vector3D;Lcom/nec/mascotcapsule/v3/Vector3D;Lcom/nec/mascotcapsule/v3/Vector3D;)V","access":1},
+      {"name":"mul","descriptor":"(Lcom/nec/mascotcapsule/v3/AffineTrans;)V","access":1},
+      {"name":"set","descriptor":"(Lcom/nec/mascotcapsule/v3/AffineTrans;)V","access":1},
+      {"name":"setIdentity","descriptor":"()V","access":1},
+      {"name":"setRotationX","descriptor":"(I)V","access":1},
+      {"name":"setRotationZ","descriptor":"(I)V","access":1},
+      {"name":"transform","descriptor":"(Lcom/nec/mascotcapsule/v3/Vector3D;)Lcom/nec/mascotcapsule/v3/Vector3D;","access":1}
+    ]
+  },
+  {"name":"com/nec/mascotcapsule/v3/Effect3D","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Lcom/nec/mascotcapsule/v3/Light;IZLcom/nec/mascotcapsule/v3/Texture;)V","access":1}
+    ]
+  },
+  {"name":"com/nec/mascotcapsule/v3/Figure","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1},
+      {"name":"dispose","descriptor":"()V","access":1},
+      {"name":"setTexture","descriptor":"(Lcom/nec/mascotcapsule/v3/Texture;)V","access":1}
+    ]
+  },
+  {"name":"com/nec/mascotcapsule/v3/FigureLayout","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"setAffineTrans","descriptor":"(Lcom/nec/mascotcapsule/v3/AffineTrans;)V","access":1},
+      {"name":"setCenter","descriptor":"(II)V","access":1},
+      {"name":"setPerspective","descriptor":"(III)V","access":1}
+    ]
+  },
+  {"name":"com/nec/mascotcapsule/v3/Graphics3D","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"flush","descriptor":"()V","access":1025},
+      {"name":"renderFigure","descriptor":"(Lcom/nec/mascotcapsule/v3/Figure;IILcom/nec/mascotcapsule/v3/FigureLayout;Lcom/nec/mascotcapsule/v3/Effect3D;)V","access":1025}
+    ]
+  },
+  {"name":"com/nec/mascotcapsule/v3/Light","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Lcom/nec/mascotcapsule/v3/Vector3D;II)V","access":1}
+    ]
+  },
+  {"name":"com/nec/mascotcapsule/v3/Texture","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;Z)V","access":1},
+      {"name":"dispose","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/nec/mascotcapsule/v3/Util3D","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"cos","descriptor":"(I)I","access":9},
+      {"name":"sin","descriptor":"(I)I","access":9},
+      {"name":"sqrt","descriptor":"(I)I","access":9}
+    ]
+  },
+  {"name":"com/nec/mascotcapsule/v3/Vector3D","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(III)V","access":1},
+      {"name":"getX","descriptor":"()I","access":1},
+      {"name":"getY","descriptor":"()I","access":1},
+      {"name":"getZ","descriptor":"()I","access":1},
+      {"name":"innerProduct","descriptor":"(Lcom/nec/mascotcapsule/v3/Vector3D;Lcom/nec/mascotcapsule/v3/Vector3D;)I","access":9},
+      {"name":"setX","descriptor":"(I)V","access":1},
+      {"name":"setY","descriptor":"(I)V","access":1},
+      {"name":"setZ","descriptor":"(I)V","access":1}
+    ]
+  }
+]}

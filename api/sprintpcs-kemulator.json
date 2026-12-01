@@ -1,0 +1,60 @@
+{"fallback": true, "classes": [
+  {"name":"com/sprintpcs/lcdui/ExternalCanvas","version":52,"access":33,"superName":"javax/microedition/lcdui/Canvas","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"AUTO_LCD","descriptor":"I","access":25,"constant":"27"},
+      {"name":"EXTERNAL_A","descriptor":"I","access":25,"constant":"82"},
+      {"name":"EXTERNAL_B","descriptor":"I","access":25,"constant":"83"},
+      {"name":"EXTERNAL_C","descriptor":"I","access":25,"constant":"84"},
+      {"name":"EXTERNAL_D","descriptor":"I","access":25,"constant":"85"},
+      {"name":"KEY_FAST_FORWARD","descriptor":"I","access":25,"constant":"86"},
+      {"name":"KEY_MUTE","descriptor":"I","access":25,"constant":"87"},
+      {"name":"KEY_PAUSE","descriptor":"I","access":25,"constant":"88"},
+      {"name":"KEY_PLAY","descriptor":"I","access":25,"constant":"89"},
+      {"name":"KEY_PLAY_PAUSE","descriptor":"I","access":25,"constant":"90"},
+      {"name":"KEY_REWIND","descriptor":"I","access":25,"constant":"91"},
+      {"name":"KEY_STOP","descriptor":"I","access":25,"constant":"92"},
+      {"name":"KEY_TRACK_BACK","descriptor":"I","access":25,"constant":"94"},
+      {"name":"KEY_TRACK_FORWARD","descriptor":"I","access":25,"constant":"93"},
+      {"name":"PRIMARY_LCD","descriptor":"I","access":25,"constant":"28"},
+      {"name":"SECONDARY_LCD","descriptor":"I","access":25,"constant":"29"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"paint","descriptor":"(Ljavax/microedition/lcdui/Graphics;)V","access":4},
+      {"name":"setLCD","descriptor":"(I)V","access":1}
+    ]
+  },
+  {"name":"com/sprintpcs/media/Clip","version":52,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"priority","descriptor":"I","access":4},
+      {"name":"vibration","descriptor":"I","access":4}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;Ljava/lang/String;II)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"<init>","descriptor":"([BLjava/lang/String;II)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"getContentType","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getStateString","descriptor":"()Ljava/lang/String;","access":1}
+    ]
+  },
+  {"name":"com/sprintpcs/util/System","version":52,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"addSystemListener","descriptor":"(Lcom/sprintpcs/util/SystemEventListener;)V","access":9},
+      {"name":"getPropertiesList","descriptor":"()[Ljava/lang/String;","access":9},
+      {"name":"getProtectedProperty","descriptor":"(Ljava/lang/String;)Ljava/lang/String;","access":9},
+      {"name":"getSystemState","descriptor":"(Ljava/lang/String;)Ljava/lang/String;","access":9},
+      {"name":"promptMasterVolume","descriptor":"()V","access":9},
+      {"name":"setExitURI","descriptor":"(Ljava/lang/String;)V","access":9},
+      {"name":"setSystemSetting","descriptor":"(Ljava/lang/String;Ljava/lang/String;)V","access":9}
+    ]
+  },
+  {"name":"com/sprintpcs/util/SystemEventListener","version":52,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"systemEvent","descriptor":"(Ljava/lang/String;Ljava/lang/String;)V","access":1025}
+    ]
+  }
+]}

@@ -1,0 +1,75 @@
+{"fallback": false, "classes": [
+  {"name":"com/sprintpcs/media/Clip","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"priority","descriptor":"I","access":4},
+      {"name":"vibration","descriptor":"I","access":4}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;Ljava/lang/String;II)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"<init>","descriptor":"([BLjava/lang/String;II)V","access":1,"exceptions":["java/io/IOException"]}
+    ]
+  },
+  {"name":"com/sprintpcs/media/DualTone","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(IIIII)V","access":1},
+      {"name":"<init>","descriptor":"([I[I[III)V","access":1}
+    ]
+  },
+  {"name":"com/sprintpcs/media/Player","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"addPlayerListener","descriptor":"(Lcom/sprintpcs/media/PlayerListener;)V","access":265},
+      {"name":"pause","descriptor":"()V","access":265},
+      {"name":"play","descriptor":"(Lcom/sprintpcs/media/Clip;I)V","access":265,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"play","descriptor":"(Lcom/sprintpcs/media/DualTone;I)V","access":265,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"playBackground","descriptor":"(Lcom/sprintpcs/media/Clip;I)V","access":265,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"resume","descriptor":"()V","access":265},
+      {"name":"stop","descriptor":"()V","access":265}
+    ]
+  },
+  {"name":"com/sprintpcs/media/PlayerListener","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"AUDIO_DEVICE_UNAVAILABLE","descriptor":"I","access":25,"constant":"0"},
+      {"name":"END_OF_DATA","descriptor":"I","access":25,"constant":"1"},
+      {"name":"ERROR","descriptor":"I","access":25,"constant":"2"},
+      {"name":"PAUSED","descriptor":"I","access":25,"constant":"5"},
+      {"name":"PREEMPTED","descriptor":"I","access":25,"constant":"7"},
+      {"name":"RESUME","descriptor":"I","access":25,"constant":"6"},
+      {"name":"STARTED","descriptor":"I","access":25,"constant":"3"},
+      {"name":"STOPPED","descriptor":"I","access":25,"constant":"4"}
+    ],
+    "methods": [
+      {"name":"playerUpdate","descriptor":"(ILjava/lang/Object;)V","access":1025}
+    ]
+  },
+  {"name":"com/sprintpcs/media/Vibrator","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"vibrate","descriptor":"(I)V","access":265}
+    ]
+  },
+  {"name":"com/sprintpcs/util/Muglet","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getMediaType","descriptor":"()Ljava/lang/String;","access":257},
+      {"name":"getMuglet","descriptor":"()Lcom/sprintpcs/util/Muglet;","access":265},
+      {"name":"getReferringURI","descriptor":"()Ljava/lang/String;","access":257},
+      {"name":"getURI","descriptor":"()Ljava/lang/String;","access":257}
+    ]
+  },
+  {"name":"com/sprintpcs/util/System","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"promptMasterVolume","descriptor":"()V","access":265},
+      {"name":"setExitURI","descriptor":"(Ljava/lang/String;)V","access":265}
+    ]
+  }
+]}

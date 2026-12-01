@@ -1,0 +1,41 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/pantech/PantechIdleIcons","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"setIMLogOnIcon","descriptor":"(I)Z","access":9},
+      {"name":"setIMNewMessageIcon","descriptor":"(I)Z","access":9}
+    ]
+  },
+  {"name":"com/pantech/PantechIdleScreenNotifications","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"displayIdleScreenNotification","descriptor":"(ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z","access":9}
+    ]
+  },
+  {"name":"com/pantech/PantechPushPopup","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"pushPopupYesNo","descriptor":"()Z","access":9}
+    ]
+  },
+  {"name":"com/pantech/oem/virtualkeypad/VirtualKeypad","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;Ljava/lang/String;II)V","access":1},
+      {"name":"destroyKeypad","descriptor":"()V","access":1},
+      {"name":"invokeKeypad","descriptor":"()V","access":1},
+      {"name":"setVirtualKeypadListener","descriptor":"(Lcom/pantech/oem/virtualkeypad/VirtualKeypadListener;)V","access":1}
+    ]
+  },
+  {"name":"com/pantech/oem/virtualkeypad/VirtualKeypadListener","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"virtualKeypadCompleted","descriptor":"(Ljava/lang/String;)V","access":1025}
+    ]
+  }
+]}

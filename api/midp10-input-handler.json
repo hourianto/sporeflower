@@ -1,0 +1,17 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/sun/midp/lcdui/DefaultInputMethodHandler","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"allowedModes","descriptor":"[I","access":1},
+      {"name":"imc","descriptor":"Lcom/sun/midp/lcdui/InputMethodClient;","access":1},
+      {"name":"inputMode","descriptor":"I","access":1},
+      {"name":"inputModeConvTable","descriptor":"[[Ljava/lang/Object;","access":1},
+      {"name":"keyMap","descriptor":"[[C","access":1},
+      {"name":"supportedInputModes","descriptor":"[Ljava/lang/String;","access":1}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"setInputMethodClient","descriptor":"(Lcom/sun/midp/lcdui/InputMethodClient;)V","access":1},
+      {"name":"setInputMode","descriptor":"(I)Z","access":4}
+    ]
+  }
+]}

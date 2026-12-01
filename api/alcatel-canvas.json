@@ -1,0 +1,9 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/alcatelonetouchx/CanvasPlus","version":196653,"access":1057,"superName":"javax/microedition/lcdui/Canvas","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":4}
+    ]
+  }
+]}

@@ -1,0 +1,210 @@
+{"fallback": false, "classes": [
+  {"name":"javax/microedition/contactless/ContactlessException","version":46,"access":33,"superName":"java/lang/Exception","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1}
+    ]
+  },
+  {"name":"javax/microedition/contactless/DiscoveryManager","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[["javax/microedition/contactless/DiscoveryManager$1","javax/microedition/contactless/DiscoveryManager",null,8],["javax/microedition/contactless/DiscoveryManager$Discoverer","javax/microedition/contactless/DiscoveryManager","Discoverer",2],["javax/microedition/contactless/DiscoveryManager$PushDataRequester","javax/microedition/contactless/DiscoveryManager","PushDataRequester",2]],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"addNDEFRecordListener","descriptor":"(Ljavax/microedition/contactless/ndef/NDEFRecordListener;Ljavax/microedition/contactless/ndef/NDEFRecordType;)V","access":257,"exceptions":["javax/microedition/contactless/ContactlessException"]},
+      {"name":"addTargetListener","descriptor":"(Ljavax/microedition/contactless/TargetListener;Ljavax/microedition/contactless/TargetType;)V","access":257,"exceptions":["javax/microedition/contactless/ContactlessException","java/lang/IllegalStateException"]},
+      {"name":"addTransactionListener","descriptor":"(Ljavax/microedition/contactless/TransactionListener;)V","access":257,"exceptions":["javax/microedition/contactless/ContactlessException"]},
+      {"name":"getInstance","descriptor":"()Ljavax/microedition/contactless/DiscoveryManager;","access":297},
+      {"name":"getProperty","descriptor":"(Ljava/lang/String;)Ljava/lang/String;","access":257},
+      {"name":"getSupportedTargetTypes","descriptor":"()[Ljavax/microedition/contactless/TargetType;","access":265},
+      {"name":"removeNDEFRecordListener","descriptor":"(Ljavax/microedition/contactless/ndef/NDEFRecordListener;Ljavax/microedition/contactless/ndef/NDEFRecordType;)V","access":257},
+      {"name":"removeTargetListener","descriptor":"(Ljavax/microedition/contactless/TargetListener;Ljavax/microedition/contactless/TargetType;)V","access":257},
+      {"name":"removeTransactionListener","descriptor":"(Ljavax/microedition/contactless/TransactionListener;)V","access":257},
+      {"name":"setProperty","descriptor":"(Ljava/lang/String;Ljava/lang/String;)V","access":257}
+    ]
+  },
+  {"name":"javax/microedition/contactless/TagConnection","version":46,"access":1537,"superName":"java/lang/Object","interfaces":["javax/microedition/io/Connection"],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"javax/microedition/contactless/TargetListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"targetDetected","descriptor":"([Ljavax/microedition/contactless/TargetProperties;)V","access":1025}
+    ]
+  },
+  {"name":"javax/microedition/contactless/TargetProperties","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getConnectionNames","descriptor":"()[Ljava/lang/Class;","access":1025},
+      {"name":"getMapping","descriptor":"()Ljava/lang/String;","access":1025},
+      {"name":"getProperty","descriptor":"(Ljava/lang/String;)Ljava/lang/String;","access":1025},
+      {"name":"getTargetTypes","descriptor":"()[Ljavax/microedition/contactless/TargetType;","access":1025},
+      {"name":"getUid","descriptor":"()Ljava/lang/String;","access":1025},
+      {"name":"getUrl","descriptor":"()Ljava/lang/String;","access":1025},
+      {"name":"getUrl","descriptor":"(Ljava/lang/Class;)Ljava/lang/String;","access":1025},
+      {"name":"hasTargetType","descriptor":"(Ljavax/microedition/contactless/TargetType;)Z","access":1025}
+    ]
+  },
+  {"name":"javax/microedition/contactless/TargetType","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"ISO14443_CARD","descriptor":"Ljavax/microedition/contactless/TargetType;","access":25},
+      {"name":"NDEF_TAG","descriptor":"Ljavax/microedition/contactless/TargetType;","access":25},
+      {"name":"RFID_TAG","descriptor":"Ljavax/microedition/contactless/TargetType;","access":25},
+      {"name":"VISUAL_TAG","descriptor":"Ljavax/microedition/contactless/TargetType;","access":25}
+    ],
+    "methods": [
+      {"name":"equals","descriptor":"(Ljava/lang/Object;)Z","access":257},
+      {"name":"hashCode","descriptor":"()I","access":257},
+      {"name":"toString","descriptor":"()Ljava/lang/String;","access":257}
+    ]
+  },
+  {"name":"javax/microedition/contactless/TransactionListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"UNKNOWN_SLOT","descriptor":"B","access":25,"constant":"-1"}
+    ],
+    "methods": [
+      {"name":"externalReaderDetected","descriptor":"(B)V","access":1025}
+    ]
+  },
+  {"name":"javax/microedition/contactless/ndef/NDEFMessage","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"([BI)V","access":1},
+      {"name":"<init>","descriptor":"([Ljavax/microedition/contactless/ndef/NDEFRecord;)V","access":1},
+      {"name":"appendRecord","descriptor":"(Ljavax/microedition/contactless/ndef/NDEFRecord;)V","access":257},
+      {"name":"equals","descriptor":"(Ljava/lang/Object;)Z","access":257},
+      {"name":"getNumberOfRecords","descriptor":"()I","access":257},
+      {"name":"getRecord","descriptor":"(I)Ljavax/microedition/contactless/ndef/NDEFRecord;","access":257},
+      {"name":"getRecord","descriptor":"(Ljavax/microedition/contactless/ndef/NDEFRecordType;)[Ljavax/microedition/contactless/ndef/NDEFRecord;","access":257},
+      {"name":"getRecord","descriptor":"([B)Ljavax/microedition/contactless/ndef/NDEFRecord;","access":257},
+      {"name":"getRecordTypes","descriptor":"()[Ljavax/microedition/contactless/ndef/NDEFRecordType;","access":257},
+      {"name":"getRecords","descriptor":"()[Ljavax/microedition/contactless/ndef/NDEFRecord;","access":257},
+      {"name":"insertRecord","descriptor":"(ILjavax/microedition/contactless/ndef/NDEFRecord;)V","access":257},
+      {"name":"removeRecord","descriptor":"(I)V","access":257},
+      {"name":"setRecord","descriptor":"(ILjavax/microedition/contactless/ndef/NDEFRecord;)V","access":257},
+      {"name":"toByteArray","descriptor":"()[B","access":257}
+    ]
+  },
+  {"name":"javax/microedition/contactless/ndef/NDEFRecord","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljavax/microedition/contactless/ndef/NDEFRecordType;[B[B)V","access":1},
+      {"name":"<init>","descriptor":"([BI)V","access":1},
+      {"name":"appendPayload","descriptor":"([B)V","access":257},
+      {"name":"equals","descriptor":"(Ljava/lang/Object;)Z","access":257},
+      {"name":"getId","descriptor":"()[B","access":257},
+      {"name":"getNestedNDEFMessage","descriptor":"(I)Ljavax/microedition/contactless/ndef/NDEFMessage;","access":257},
+      {"name":"getPayload","descriptor":"()[B","access":257},
+      {"name":"getPayloadLength","descriptor":"()J","access":257},
+      {"name":"getRecordType","descriptor":"()Ljavax/microedition/contactless/ndef/NDEFRecordType;","access":257},
+      {"name":"setId","descriptor":"([B)V","access":257},
+      {"name":"toByteArray","descriptor":"()[B","access":257}
+    ]
+  },
+  {"name":"javax/microedition/contactless/ndef/NDEFRecordListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"recordDetected","descriptor":"(Ljavax/microedition/contactless/ndef/NDEFMessage;)V","access":1025}
+    ]
+  },
+  {"name":"javax/microedition/contactless/ndef/NDEFRecordType","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"EMPTY","descriptor":"I","access":25,"constant":"0"},
+      {"name":"EXTERNAL_RTD","descriptor":"I","access":25,"constant":"4"},
+      {"name":"MIME","descriptor":"I","access":25,"constant":"2"},
+      {"name":"NFC_FORUM_RTD","descriptor":"I","access":25,"constant":"1"},
+      {"name":"UNKNOWN","descriptor":"I","access":25,"constant":"5"},
+      {"name":"URI","descriptor":"I","access":25,"constant":"3"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(ILjava/lang/String;)V","access":1},
+      {"name":"equals","descriptor":"(Ljava/lang/Object;)Z","access":257},
+      {"name":"getFormat","descriptor":"()I","access":257},
+      {"name":"getName","descriptor":"()Ljava/lang/String;","access":257},
+      {"name":"getNameAsBytes","descriptor":"()[B","access":257},
+      {"name":"hashCode","descriptor":"()I","access":257},
+      {"name":"toString","descriptor":"()Ljava/lang/String;","access":257}
+    ]
+  },
+  {"name":"javax/microedition/contactless/ndef/NDEFTagConnection","version":46,"access":1537,"superName":"java/lang/Object","interfaces":["javax/microedition/contactless/TagConnection"],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"readNDEF","descriptor":"()Ljavax/microedition/contactless/ndef/NDEFMessage;","access":1025,"exceptions":["javax/microedition/contactless/ContactlessException","java/io/IOException"]},
+      {"name":"writeNDEF","descriptor":"(Ljavax/microedition/contactless/ndef/NDEFMessage;)V","access":1025,"exceptions":["javax/microedition/contactless/ContactlessException","java/io/IOException"]}
+    ]
+  },
+  {"name":"javax/microedition/contactless/rf/PlainTagConnection","version":46,"access":1537,"superName":"java/lang/Object","interfaces":["javax/microedition/contactless/TagConnection"],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"transceive","descriptor":"(Ljava/util/Vector;)Ljava/util/Vector;","access":1025,"exceptions":["javax/microedition/contactless/ContactlessException","java/io/IOException"]}
+    ]
+  },
+  {"name":"javax/microedition/contactless/sc/ISO14443Connection","version":46,"access":1537,"superName":"java/lang/Object","interfaces":["javax/microedition/contactless/TagConnection"],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"exchangeData","descriptor":"([B)[B","access":1025,"exceptions":["java/io/IOException","javax/microedition/contactless/ContactlessException"]}
+    ]
+  },
+  {"name":"javax/microedition/contactless/visual/ImageProperties","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"PHYSICAL_SIZE_UNIT_INCH","descriptor":"I","access":25,"constant":"2"},
+      {"name":"PHYSICAL_SIZE_UNIT_MILLIMETER","descriptor":"I","access":25,"constant":"3"},
+      {"name":"PHYSICAL_SIZE_UNIT_PIXEL","descriptor":"I","access":25,"constant":"1"}
+    ],
+    "methods": [
+      {"name":"getLogicalUnitSize","descriptor":"()I","access":1025},
+      {"name":"getPhysicalHeight","descriptor":"()D","access":1025},
+      {"name":"getPhysicalSizeUnit","descriptor":"()I","access":1025},
+      {"name":"getPhysicalWidth","descriptor":"()D","access":1025},
+      {"name":"getProperty","descriptor":"(I)Ljava/lang/Object;","access":1025},
+      {"name":"getPropertyKeys","descriptor":"()[I","access":1025},
+      {"name":"getResolution","descriptor":"()D","access":1025},
+      {"name":"getSymbology","descriptor":"()Ljava/lang/String;","access":1025},
+      {"name":"setLogicalUnitSize","descriptor":"(I)V","access":1025},
+      {"name":"setPhysicalHeight","descriptor":"(D)V","access":1025},
+      {"name":"setPhysicalSizeUnit","descriptor":"(I)V","access":1025},
+      {"name":"setPhysicalWidth","descriptor":"(D)V","access":1025},
+      {"name":"setProperty","descriptor":"(ILjava/lang/Object;)V","access":1025},
+      {"name":"setResolution","descriptor":"(D)V","access":1025},
+      {"name":"setSymbology","descriptor":"(Ljava/lang/String;)V","access":1025}
+    ]
+  },
+  {"name":"javax/microedition/contactless/visual/SymbologyManager","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getGenerateSymbologies","descriptor":"()[Ljava/lang/String;","access":265},
+      {"name":"getImageClasses","descriptor":"()[Ljava/lang/Class;","access":265},
+      {"name":"getImageProperties","descriptor":"(Ljava/lang/String;)Ljavax/microedition/contactless/visual/ImageProperties;","access":265,"exceptions":["javax/microedition/contactless/ContactlessException"]},
+      {"name":"getReadSymbologies","descriptor":"()[Ljava/lang/String;","access":265}
+    ]
+  },
+  {"name":"javax/microedition/contactless/visual/VisualTagCodingException","version":46,"access":33,"superName":"javax/microedition/contactless/ContactlessException","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1}
+    ]
+  },
+  {"name":"javax/microedition/contactless/visual/VisualTagConnection","version":46,"access":1537,"superName":"java/lang/Object","interfaces":["javax/microedition/io/Connection"],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"generateVisualTag","descriptor":"([BLjava/lang/Class;Ljavax/microedition/contactless/visual/ImageProperties;)Ljava/lang/Object;","access":1025,"exceptions":["javax/microedition/contactless/visual/VisualTagCodingException","java/io/IOException"]},
+      {"name":"readVisualTag","descriptor":"(Ljava/lang/Object;Ljava/lang/Class;Ljava/lang/String;)[B","access":1025,"exceptions":["javax/microedition/contactless/visual/VisualTagCodingException","java/io/IOException"]}
+    ]
+  }
+]}

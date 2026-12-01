@@ -1,0 +1,31 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/lge/lcdui/OemFont","version":46,"access":49,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"OEM_FONT_SET_LARGE","descriptor":"I","access":9},
+      {"name":"OEM_FONT_SET_MEDIUM","descriptor":"I","access":9},
+      {"name":"OEM_FONT_SET_SMALL","descriptor":"I","access":9}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"getOemFont","descriptor":"(IIII)Ljavax/microedition/lcdui/Font;","access":9}
+    ]
+  },
+  {"name":"com/lge/oem/virtualkeypad/VirtualKeypad","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;Ljava/lang/String;II)V","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"destroyKeypad","descriptor":"()V","access":1},
+      {"name":"getString","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"invokeKeypad","descriptor":"()V","access":1},
+      {"name":"setVirtualKeypadListener","descriptor":"(Lcom/lge/oem/virtualkeypad/VirtualKeypadListener;)V","access":1}
+    ]
+  },
+  {"name":"com/lge/oem/virtualkeypad/VirtualKeypadListener","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"virtualKeypadCompleted","descriptor":"(Ljava/lang/String;)V","access":1025}
+    ]
+  }
+]}

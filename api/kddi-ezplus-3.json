@@ -1,0 +1,360 @@
+{"fallback": true, "classes": [
+  {"name":"com/jblend/graphics/m3d/ActionTable","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"<init>","descriptor":"([B)V","access":1},
+      {"name":"getNumActions","descriptor":"()I","access":1},
+      {"name":"getNumFrames","descriptor":"(I)I","access":1}
+    ]
+  },
+  {"name":"com/jblend/graphics/m3d/AffineTrans3D","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(IIIIIIIIIIII)V","access":1},
+      {"name":"<init>","descriptor":"([I)V","access":1},
+      {"name":"get","descriptor":"()[I","access":1},
+      {"name":"lookAt","descriptor":"(Lcom/jblend/graphics/m3d/Point3D;Lcom/jblend/graphics/m3d/Vector3D;Lcom/jblend/graphics/m3d/Vector3D;)V","access":1},
+      {"name":"multiply","descriptor":"(Lcom/jblend/graphics/m3d/AffineTrans3D;)V","access":1},
+      {"name":"multiply","descriptor":"(Lcom/jblend/graphics/m3d/AffineTrans3D;Lcom/jblend/graphics/m3d/AffineTrans3D;)V","access":1},
+      {"name":"rotate","descriptor":"(Lcom/jblend/graphics/m3d/Vector3D;I)V","access":1},
+      {"name":"rotate","descriptor":"(Lcom/jblend/graphics/m3d/Vector3D;Lcom/jblend/graphics/m3d/Point3D;I)V","access":1},
+      {"name":"scale","descriptor":"(I)V","access":1},
+      {"name":"scale","descriptor":"(III)V","access":1},
+      {"name":"set","descriptor":"(IIIIIIIIIIII)V","access":1},
+      {"name":"set","descriptor":"([I)V","access":1},
+      {"name":"setIdentity","descriptor":"()V","access":1},
+      {"name":"setRotation","descriptor":"(Lcom/jblend/graphics/m3d/Vector3D;I)V","access":1},
+      {"name":"setScale","descriptor":"(I)V","access":1},
+      {"name":"setScale","descriptor":"(III)V","access":1},
+      {"name":"setTranslation","descriptor":"(III)V","access":1},
+      {"name":"transform","descriptor":"(Lcom/jblend/graphics/m3d/Point3D;)Lcom/jblend/graphics/m3d/Point3D;","access":1},
+      {"name":"translate","descriptor":"(III)V","access":1}
+    ]
+  },
+  {"name":"com/jblend/graphics/m3d/Camera","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"PARALLEL_PROJECTION","descriptor":"I","access":25},
+      {"name":"PERSPECTIVE_PROJECTION","descriptor":"I","access":25}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(I)V","access":1},
+      {"name":"getProjectionPolicy","descriptor":"()I","access":1},
+      {"name":"getViewTransform","descriptor":"()Lcom/jblend/graphics/m3d/AffineTrans3D;","access":1},
+      {"name":"setParallelScale","descriptor":"(II)V","access":1},
+      {"name":"setParallelWH","descriptor":"(II)V","access":1},
+      {"name":"setPerspectiveFOV","descriptor":"(III)V","access":1},
+      {"name":"setPerspectiveWH","descriptor":"(IIII)V","access":1},
+      {"name":"setViewTransform","descriptor":"(Lcom/jblend/graphics/m3d/AffineTrans3D;)V","access":1}
+    ]
+  },
+  {"name":"com/jblend/graphics/m3d/CommandList","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"AMBIENT_LIGHT","descriptor":"I","access":25},
+      {"name":"ATTRIBUTE","descriptor":"I","access":25},
+      {"name":"BLEND_ADD","descriptor":"I","access":25},
+      {"name":"BLEND_HALF","descriptor":"I","access":25},
+      {"name":"BLEND_NORMAL","descriptor":"I","access":25},
+      {"name":"BLEND_SUB","descriptor":"I","access":25},
+      {"name":"CLIP_RECT","descriptor":"I","access":25},
+      {"name":"COLOR_KEY","descriptor":"I","access":25},
+      {"name":"COLOR_NONE","descriptor":"I","access":25},
+      {"name":"COLOR_PER_COMMAND","descriptor":"I","access":25},
+      {"name":"COLOR_PER_FACE","descriptor":"I","access":25},
+      {"name":"COLOR_PER_VERTEX","descriptor":"I","access":25},
+      {"name":"DIRECTION_LIGHT","descriptor":"I","access":25},
+      {"name":"END","descriptor":"I","access":25},
+      {"name":"LIGHTING","descriptor":"I","access":25},
+      {"name":"NOP","descriptor":"I","access":25},
+      {"name":"NORMAL_NONE","descriptor":"I","access":25},
+      {"name":"NORMAL_PER_FACE","descriptor":"I","access":25},
+      {"name":"NORMAL_PER_VERTEX","descriptor":"I","access":25},
+      {"name":"PARALLEL_SCALE","descriptor":"I","access":25},
+      {"name":"PARALLEL_WH","descriptor":"I","access":25},
+      {"name":"PERSPECTIVE_FOV","descriptor":"I","access":25},
+      {"name":"PERSPECTIVE_WH","descriptor":"I","access":25},
+      {"name":"POINT_SPRITES","descriptor":"I","access":25},
+      {"name":"POINT_SPRITE_FLAG_LOCAL_SIZE","descriptor":"I","access":25},
+      {"name":"POINT_SPRITE_FLAG_NO_PERSPECTIVE","descriptor":"I","access":25},
+      {"name":"POINT_SPRITE_FLAG_PERSPECTIVE","descriptor":"I","access":25},
+      {"name":"POINT_SPRITE_FLAG_PIXEL_SIZE","descriptor":"I","access":25},
+      {"name":"POINT_SPRITE_PER_COMMAND","descriptor":"I","access":25},
+      {"name":"POINT_SPRITE_PER_VERTEX","descriptor":"I","access":25},
+      {"name":"PRIMITIVE_LINES","descriptor":"I","access":25},
+      {"name":"PRIMITIVE_POINTS","descriptor":"I","access":25},
+      {"name":"PRIMITIVE_QUADS","descriptor":"I","access":25},
+      {"name":"PRIMITIVE_TRIANGLES","descriptor":"I","access":25},
+      {"name":"SCREEN_CENTER","descriptor":"I","access":25},
+      {"name":"SPHERE_MAP","descriptor":"I","access":25},
+      {"name":"TEXTURE_COORD_NONE","descriptor":"I","access":25},
+      {"name":"TEXTURE_COORD_PER_VERTEX","descriptor":"I","access":25},
+      {"name":"TEXTURE_INDEX","descriptor":"I","access":25},
+      {"name":"TOON_PARAM","descriptor":"I","access":25},
+      {"name":"TOON_SHADER","descriptor":"I","access":25},
+      {"name":"TRANSPARENT","descriptor":"I","access":25},
+      {"name":"VERSION_1","descriptor":"I","access":25},
+      {"name":"VIEW_TRANS_INDEX","descriptor":"I","access":25}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"([I)V","access":1},
+      {"name":"getTexture","descriptor":"()Lcom/jblend/graphics/m3d/Texture;","access":1},
+      {"name":"getViewTrans","descriptor":"()Lcom/jblend/graphics/m3d/AffineTrans3D;","access":1},
+      {"name":"setTexture","descriptor":"([Lcom/jblend/graphics/m3d/Texture;)V","access":1},
+      {"name":"setViewTrans","descriptor":"([Lcom/jblend/graphics/m3d/AffineTrans3D;)V","access":1}
+    ]
+  },
+  {"name":"com/jblend/graphics/m3d/Figure","version":46,"access":33,"superName":"com/jblend/graphics/m3d/ObjectBase","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"<init>","descriptor":"([B)V","access":1},
+      {"name":"duplicate","descriptor":"()Lcom/jblend/graphics/m3d/ObjectBase;","access":1},
+      {"name":"getActionTable","descriptor":"()Lcom/jblend/graphics/m3d/ActionTable;","access":1},
+      {"name":"getNumPattern","descriptor":"()I","access":1},
+      {"name":"setActionFrame","descriptor":"(I)V","access":1},
+      {"name":"setActionIndex","descriptor":"(I)V","access":1},
+      {"name":"setActionTable","descriptor":"(Lcom/jblend/graphics/m3d/ActionTable;)V","access":1},
+      {"name":"setPattern","descriptor":"(I)V","access":1}
+    ]
+  },
+  {"name":"com/jblend/graphics/m3d/Graphics3D","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"drawCommandList","descriptor":"(Lcom/jblend/graphics/m3d/CommandList;Z)V","access":1025},
+      {"name":"drawFigure","descriptor":"(Lcom/jblend/graphics/m3d/Figure;Z)V","access":1025},
+      {"name":"drawPointSprite","descriptor":"(Lcom/jblend/graphics/m3d/PointSpriteArray;Z)V","access":1025},
+      {"name":"drawPointSprite","descriptor":"([Lcom/jblend/graphics/m3d/PointSprite;Z)V","access":1025},
+      {"name":"drawPrimitive","descriptor":"(Lcom/jblend/graphics/m3d/PrimitiveArray;Z)V","access":1025},
+      {"name":"drawPrimitive","descriptor":"([Lcom/jblend/graphics/m3d/Primitive;Z)V","access":1025},
+      {"name":"flush","descriptor":"()V","access":1025},
+      {"name":"setRenderContext","descriptor":"(Lcom/jblend/graphics/m3d/RenderContext3D;)V","access":1025}
+    ]
+  },
+  {"name":"com/jblend/graphics/m3d/Lights","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"setAmbientLight","descriptor":"(I)V","access":1},
+      {"name":"setDirectionLight","descriptor":"(Lcom/jblend/graphics/m3d/Vector3D;I)V","access":1}
+    ]
+  },
+  {"name":"com/jblend/graphics/m3d/ObjectBase","version":46,"access":1057,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"BLEND_ADD","descriptor":"I","access":25},
+      {"name":"BLEND_HALF","descriptor":"I","access":25},
+      {"name":"BLEND_NORMAL","descriptor":"I","access":25},
+      {"name":"BLEND_SUB","descriptor":"I","access":25}
+    ],
+    "methods": [
+      {"name":"duplicate","descriptor":"()Lcom/jblend/graphics/m3d/ObjectBase;","access":1},
+      {"name":"getTexture","descriptor":"()Lcom/jblend/graphics/m3d/Texture;","access":1},
+      {"name":"getTransform","descriptor":"()Lcom/jblend/graphics/m3d/AffineTrans3D;","access":1},
+      {"name":"setBlendMode","descriptor":"(I)V","access":1},
+      {"name":"setColorKey","descriptor":"(Z)V","access":1},
+      {"name":"setLighting","descriptor":"(Z)V","access":1},
+      {"name":"setSphereMap","descriptor":"(Z)V","access":1},
+      {"name":"setTexture","descriptor":"(Lcom/jblend/graphics/m3d/Texture;)V","access":1},
+      {"name":"setTexture","descriptor":"([Lcom/jblend/graphics/m3d/Texture;)V","access":1},
+      {"name":"setTransform","descriptor":"(Lcom/jblend/graphics/m3d/AffineTrans3D;)V","access":1}
+    ]
+  },
+  {"name":"com/jblend/graphics/m3d/Point3D","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(III)V","access":1},
+      {"name":"get","descriptor":"()[I","access":1},
+      {"name":"getX","descriptor":"()I","access":1},
+      {"name":"getY","descriptor":"()I","access":1},
+      {"name":"getZ","descriptor":"()I","access":1},
+      {"name":"set","descriptor":"(III)V","access":1},
+      {"name":"setX","descriptor":"(I)V","access":1},
+      {"name":"setY","descriptor":"(I)V","access":1},
+      {"name":"setZ","descriptor":"(I)V","access":1}
+    ]
+  },
+  {"name":"com/jblend/graphics/m3d/PointSprite","version":46,"access":33,"superName":"com/jblend/graphics/m3d/ObjectBase","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"DISABLE_PERSPECTIVE","descriptor":"I","access":25},
+      {"name":"ENABLE_SCREEN_SIZE","descriptor":"I","access":25}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"duplicate","descriptor":"()Lcom/jblend/graphics/m3d/ObjectBase;","access":1},
+      {"name":"getAngle","descriptor":"()I","access":1},
+      {"name":"getHeight","descriptor":"()I","access":1},
+      {"name":"getParam","descriptor":"()I","access":1},
+      {"name":"getTexCoord","descriptor":"()Lcom/jblend/graphics/m3d/TexCoord;","access":1},
+      {"name":"getVertex","descriptor":"()Lcom/jblend/graphics/m3d/Point3D;","access":1},
+      {"name":"getWidth","descriptor":"()I","access":1},
+      {"name":"setAngle","descriptor":"(I)V","access":1},
+      {"name":"setParam","descriptor":"(I)V","access":1},
+      {"name":"setSize","descriptor":"(II)V","access":1}
+    ]
+  },
+  {"name":"com/jblend/graphics/m3d/PointSpriteArray","version":46,"access":33,"superName":"com/jblend/graphics/m3d/ObjectBase","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(I)V","access":1},
+      {"name":"<init>","descriptor":"([Lcom/jblend/graphics/m3d/PointSprite;)V","access":1},
+      {"name":"duplicate","descriptor":"()Lcom/jblend/graphics/m3d/ObjectBase;","access":1},
+      {"name":"getParamArray","descriptor":"()[I","access":1},
+      {"name":"getVertexArray","descriptor":"()[I","access":1},
+      {"name":"numPointSprite","descriptor":"()I","access":1}
+    ]
+  },
+  {"name":"com/jblend/graphics/m3d/Primitive","version":46,"access":33,"superName":"com/jblend/graphics/m3d/ObjectBase","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"COLOR_PER_FACE","descriptor":"I","access":25},
+      {"name":"COLOR_PER_VERTEX","descriptor":"I","access":25},
+      {"name":"NORMAL_PER_FACE","descriptor":"I","access":25},
+      {"name":"NORMAL_PER_VERTEX","descriptor":"I","access":25},
+      {"name":"TEXCOORD_PER_VERTEX","descriptor":"I","access":25},
+      {"name":"TYPE_LINE","descriptor":"I","access":25},
+      {"name":"TYPE_POINT","descriptor":"I","access":25},
+      {"name":"TYPE_QUAD","descriptor":"I","access":25},
+      {"name":"TYPE_TRIANGLE","descriptor":"I","access":25}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(II)V","access":1},
+      {"name":"duplicate","descriptor":"()Lcom/jblend/graphics/m3d/ObjectBase;","access":1},
+      {"name":"getColor","descriptor":"()[I","access":1},
+      {"name":"getNormal","descriptor":"()Lcom/jblend/graphics/m3d/Vector3D;","access":1},
+      {"name":"getParam","descriptor":"()I","access":1},
+      {"name":"getTexCoord","descriptor":"()Lcom/jblend/graphics/m3d/TexCoord;","access":1},
+      {"name":"getType","descriptor":"()I","access":1},
+      {"name":"getVertex","descriptor":"()Lcom/jblend/graphics/m3d/Point3D;","access":1}
+    ]
+  },
+  {"name":"com/jblend/graphics/m3d/PrimitiveArray","version":46,"access":33,"superName":"com/jblend/graphics/m3d/ObjectBase","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(III)V","access":1},
+      {"name":"<init>","descriptor":"([Lcom/jblend/graphics/m3d/Primitive;)V","access":1},
+      {"name":"duplicate","descriptor":"()Lcom/jblend/graphics/m3d/ObjectBase;","access":1},
+      {"name":"getColorArray","descriptor":"()[I","access":1},
+      {"name":"getNormalArray","descriptor":"()[I","access":1},
+      {"name":"getParam","descriptor":"()I","access":1},
+      {"name":"getTexCoordArray","descriptor":"()[I","access":1},
+      {"name":"getType","descriptor":"()I","access":1},
+      {"name":"getVertexArray","descriptor":"()[I","access":1},
+      {"name":"numPrimitive","descriptor":"()I","access":1}
+    ]
+  },
+  {"name":"com/jblend/graphics/m3d/RenderContext3D","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"isLighting","descriptor":"()Z","access":1},
+      {"name":"isSphereMap","descriptor":"()Z","access":1},
+      {"name":"isToonShading","descriptor":"()Z","access":1},
+      {"name":"isTransparent","descriptor":"()Z","access":1},
+      {"name":"setCamera","descriptor":"(Lcom/jblend/graphics/m3d/Camera;)V","access":1},
+      {"name":"setClipRect","descriptor":"(IIII)V","access":1},
+      {"name":"setLight","descriptor":"(Lcom/jblend/graphics/m3d/Lights;)V","access":1},
+      {"name":"setLighting","descriptor":"(Z)V","access":1},
+      {"name":"setScreenCenter","descriptor":"(II)V","access":1},
+      {"name":"setSphereMap","descriptor":"(Z)V","access":1},
+      {"name":"setSphereTexture","descriptor":"(Lcom/jblend/graphics/m3d/Texture;)V","access":1},
+      {"name":"setToonParam","descriptor":"(III)V","access":1},
+      {"name":"setToonShading","descriptor":"(Z)V","access":1},
+      {"name":"setTransparent","descriptor":"(Z)V","access":1}
+    ]
+  },
+  {"name":"com/jblend/graphics/m3d/TexCoord","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(II)V","access":1},
+      {"name":"get","descriptor":"()[I","access":1},
+      {"name":"getU","descriptor":"()I","access":1},
+      {"name":"getV","descriptor":"()I","access":1},
+      {"name":"set","descriptor":"(II)V","access":1},
+      {"name":"setU","descriptor":"(I)V","access":1},
+      {"name":"setV","descriptor":"(I)V","access":1}
+    ]
+  },
+  {"name":"com/jblend/graphics/m3d/Texture","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;Z)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"<init>","descriptor":"([BZ)V","access":1},
+      {"name":"isSphereTexture","descriptor":"()Z","access":1}
+    ]
+  },
+  {"name":"com/jblend/graphics/m3d/Vector3D","version":46,"access":33,"superName":"com/jblend/graphics/m3d/Point3D","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(III)V","access":1},
+      {"name":"<init>","descriptor":"(Lcom/jblend/graphics/m3d/Point3D;Lcom/jblend/graphics/m3d/Point3D;)V","access":1},
+      {"name":"cross","descriptor":"(Lcom/jblend/graphics/m3d/Vector3D;)V","access":1},
+      {"name":"cross","descriptor":"(Lcom/jblend/graphics/m3d/Vector3D;Lcom/jblend/graphics/m3d/Vector3D;)V","access":1},
+      {"name":"dot","descriptor":"(Lcom/jblend/graphics/m3d/Vector3D;)I","access":1},
+      {"name":"dot","descriptor":"(Lcom/jblend/graphics/m3d/Vector3D;Lcom/jblend/graphics/m3d/Vector3D;)I","access":9},
+      {"name":"normalize","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/kddi/system/PhoneSystem","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"ATTR_COLOR","descriptor":"I","access":25},
+      {"name":"ATTR_ONOFF","descriptor":"I","access":25},
+      {"name":"ATTR_PATTERN","descriptor":"I","access":25},
+      {"name":"CHARGING","descriptor":"I","access":25},
+      {"name":"COLOR_BLUE","descriptor":"I","access":25},
+      {"name":"COLOR_DEFAULT","descriptor":"I","access":25},
+      {"name":"COLOR_GREEN","descriptor":"I","access":25},
+      {"name":"COLOR_RED","descriptor":"I","access":25},
+      {"name":"DEVICE_OFF","descriptor":"I","access":25},
+      {"name":"DEVICE_ON","descriptor":"I","access":25},
+      {"name":"HIGH","descriptor":"I","access":25},
+      {"name":"LOW","descriptor":"I","access":25},
+      {"name":"MAX","descriptor":"I","access":25},
+      {"name":"MAX_TIMEOUT","descriptor":"I","access":25},
+      {"name":"MIDDLE","descriptor":"I","access":25},
+      {"name":"NONE","descriptor":"I","access":25},
+      {"name":"NO_SUPPORT","descriptor":"I","access":25},
+      {"name":"PATTERN1","descriptor":"I","access":25},
+      {"name":"PATTERN2","descriptor":"I","access":25},
+      {"name":"PATTERN3","descriptor":"I","access":25},
+      {"name":"PATTERN4","descriptor":"I","access":25},
+      {"name":"PATTERN5","descriptor":"I","access":25},
+      {"name":"PATTERN6","descriptor":"I","access":25},
+      {"name":"PATTERN7","descriptor":"I","access":25},
+      {"name":"PATTERN8","descriptor":"I","access":25}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"getColorDepth","descriptor":"(I)I","access":9},
+      {"name":"getDisplayBacklightStatus","descriptor":"()I","access":9},
+      {"name":"getID","descriptor":"()Ljava/lang/String;","access":9},
+      {"name":"getIncallLedStatus","descriptor":"(I)I","access":9},
+      {"name":"getIntensity","descriptor":"()I","access":9},
+      {"name":"getKeyState","descriptor":"(Z)I","access":9},
+      {"name":"getPowerSupply","descriptor":"()I","access":9},
+      {"name":"getVibrationStatus","descriptor":"(I)I","access":9},
+      {"name":"isSupportedEightDirections","descriptor":"()Z","access":9},
+      {"name":"offDisplayBacklight","descriptor":"()V","access":9},
+      {"name":"offIncallLed","descriptor":"()V","access":9},
+      {"name":"offVibration","descriptor":"()V","access":9},
+      {"name":"onDisplayBacklight","descriptor":"()V","access":9},
+      {"name":"onIncallLed","descriptor":"(II)V","access":9},
+      {"name":"onIncallLed","descriptor":"(III)V","access":9},
+      {"name":"onVibration","descriptor":"(I)V","access":9},
+      {"name":"onVibration","descriptor":"(II)V","access":9}
+    ]
+  }
+]}

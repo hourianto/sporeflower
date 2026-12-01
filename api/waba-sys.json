@@ -1,0 +1,16 @@
+{"fallback": false, "classes": [
+  {"name":"waba/sys/Convert","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":2},
+      {"name":"toFloatBitwise","descriptor":"(I)F","access":265},
+      {"name":"toInt","descriptor":"(Ljava/lang/String;)I","access":265},
+      {"name":"toIntBitwise","descriptor":"(F)I","access":265},
+      {"name":"toString","descriptor":"(C)Ljava/lang/String;","access":265},
+      {"name":"toString","descriptor":"(F)Ljava/lang/String;","access":265},
+      {"name":"toString","descriptor":"(I)Ljava/lang/String;","access":265},
+      {"name":"toString","descriptor":"(Z)Ljava/lang/String;","access":265}
+    ]
+  }
+]}

@@ -1,0 +1,5 @@
+{"fallback":true,"compileOnly":true,"extensions":[
+  {"name":"com/sonyericsson/ams/Application$EntryPoint","provider":"sony-ericsson-jp8","fields":[
+    {"name":"className","descriptor":"Ljava/lang/String;","access":1}
+  ]}
+],"classes":[]}

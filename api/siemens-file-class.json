@@ -1,0 +1,40 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/siemens/mp/io/file/FileConnection","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"availableSize","descriptor":"()J","access":1},
+      {"name":"canRead","descriptor":"()Z","access":1},
+      {"name":"canWrite","descriptor":"()Z","access":1},
+      {"name":"create","descriptor":"()V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"delete","descriptor":"()V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"directorySize","descriptor":"(Z)J","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"exists","descriptor":"()Z","access":1},
+      {"name":"fileSize","descriptor":"()J","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"getName","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getPath","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getURL","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"isDirectory","descriptor":"()Z","access":1},
+      {"name":"isHidden","descriptor":"()Z","access":1},
+      {"name":"isOpen","descriptor":"()Z","access":1},
+      {"name":"lastModified","descriptor":"()J","access":1},
+      {"name":"list","descriptor":"()Ljava/util/Enumeration;","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"list","descriptor":"(Ljava/lang/String;Z)Ljava/util/Enumeration;","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"mkdir","descriptor":"()V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"openDataInputStream","descriptor":"()Ljava/io/DataInputStream;","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"openDataOutputStream","descriptor":"()Ljava/io/DataOutputStream;","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"openInputStream","descriptor":"()Ljava/io/InputStream;","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"openOutputStream","descriptor":"()Ljava/io/OutputStream;","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"openOutputStream","descriptor":"(J)Ljava/io/OutputStream;","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"rename","descriptor":"(Ljava/lang/String;)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"setFileConnection","descriptor":"(Ljava/lang/String;)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"setHidden","descriptor":"(Z)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"setReadable","descriptor":"(Z)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"setWritable","descriptor":"(Z)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"totalSize","descriptor":"()J","access":1},
+      {"name":"truncate","descriptor":"(J)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"usedSize","descriptor":"()J","access":1}
+    ]
+  }
+]}

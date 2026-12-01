@@ -1,0 +1,46 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/nokia/phone/sdk/concept/exec/modules/push/PushEntryValidator","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"validatePushEntry","descriptor":"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z","access":1025}
+    ]
+  },
+  {"name":"com/nokia/phone/sdk/concept/exec/modules/push/PushRegistryExtension","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"getInstance","descriptor":"()Lcom/nokia/phone/sdk/concept/exec/modules/push/PushRegistryExtension;","access":9},
+      {"name":"getWakeUpConnection","descriptor":"(Ljava/lang/String;)Ljavax/microedition/io/Connection;","access":1}
+    ]
+  },
+  {"name":"com/nokia/phone/sdk/concept/exec/modules/push/PushSecurityTicket","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": []
+  },
+  {"name":"com/nokia/phone/sdk/concept/exec/modules/push/PushStreamValidator","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"interruptPushValidator","descriptor":"()V","access":1025},
+      {"name":"validatePushConnection","descriptor":"(Lcom/nokia/phone/sdk/concept/exec/modules/push/PushableConnection;Ljava/lang/String;Ljava/lang/String;Lcom/nokia/phone/sdk/concept/exec/modules/push/PushSecurityTicket;)Ljavax/microedition/io/Connection;","access":1025,"exceptions":["java/lang/InterruptedException","java/lang/IllegalArgumentException"]}
+    ]
+  },
+  {"name":"com/nokia/phone/sdk/concept/exec/modules/push/PushableConnection","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"getPushEntryValidator","descriptor":"()Lcom/nokia/phone/sdk/concept/exec/modules/push/PushEntryValidator;","access":1025},
+      {"name":"getPushStreamValidator","descriptor":"()Lcom/nokia/phone/sdk/concept/exec/modules/push/PushStreamValidator;","access":1025}
+    ]
+  },
+  {"name":"com/nokia/phone/sdk/concept/midlet/MIDletSuite","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"checkPermission","descriptor":"(Ljava/lang/String;)I","access":1025}
+    ]
+  },
+  {"name":"com/nokia/phone/sdk/concept/midlet/Scheduler","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"getMIDletSuite","descriptor":"()Lcom/nokia/phone/sdk/concept/midlet/MIDletSuite;","access":1},
+      {"name":"getScheduler","descriptor":"()Lcom/nokia/phone/sdk/concept/midlet/Scheduler;","access":9}
+    ]
+  }
+]}

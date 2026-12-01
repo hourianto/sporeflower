@@ -1,0 +1,702 @@
+{"fallback": true, "classes": [
+  {"name":"com/skt/m/AudioClip","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"close","descriptor":"()V","access":1025,"exceptions":["java/io/IOException"]},
+      {"name":"loop","descriptor":"()V","access":1025,"exceptions":["com/skt/m/UserStopException","java/io/IOException"]},
+      {"name":"open","descriptor":"([BII)V","access":1025,"exceptions":["com/skt/m/UnsupportedFormatException","com/skt/m/ResourceAllocException"]},
+      {"name":"pause","descriptor":"()V","access":1025,"exceptions":["java/io/IOException"]},
+      {"name":"play","descriptor":"()V","access":1025,"exceptions":["com/skt/m/UserStopException","java/io/IOException"]},
+      {"name":"resume","descriptor":"()V","access":1025,"exceptions":["java/io/IOException"]},
+      {"name":"stop","descriptor":"()V","access":1025,"exceptions":["java/io/IOException"]}
+    ]
+  },
+  {"name":"com/skt/m/AudioSystem","version":196653,"access":49,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":2},
+      {"name":"getAudioClip","descriptor":"(Ljava/lang/String;)Lcom/skt/m/AudioClip;","access":9,"exceptions":["com/skt/m/UnsupportedFormatException"]},
+      {"name":"getClipFormats","descriptor":"()[Ljava/lang/String;","access":9},
+      {"name":"getMaxVolume","descriptor":"(Ljava/lang/String;)I","access":9,"exceptions":["com/skt/m/UnsupportedFormatException"]},
+      {"name":"getVolume","descriptor":"(Ljava/lang/String;)I","access":9,"exceptions":["com/skt/m/UnsupportedFormatException"]},
+      {"name":"setVolume","descriptor":"(Ljava/lang/String;I)V","access":9,"exceptions":["com/skt/m/UnsupportedFormatException"]}
+    ]
+  },
+  {"name":"com/skt/m/BackLight","version":196653,"access":49,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":2},
+      {"name":"getColor","descriptor":"()I","access":9},
+      {"name":"getColorNum","descriptor":"()I","access":265},
+      {"name":"getColors","descriptor":"()[I","access":9},
+      {"name":"off","descriptor":"()V","access":265},
+      {"name":"on","descriptor":"(I)V","access":9},
+      {"name":"setColor","descriptor":"(I)V","access":9}
+    ]
+  },
+  {"name":"com/skt/m/Call","version":196653,"access":49,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":2},
+      {"name":"connect","descriptor":"(Ljava/lang/String;)Z","access":41},
+      {"name":"disconnect","descriptor":"()Z","access":265},
+      {"name":"isSupported","descriptor":"()Z","access":265}
+    ]
+  },
+  {"name":"com/skt/m/Device","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"COLOR_MODE_256C","descriptor":"I","access":25,"constant":"1"},
+      {"name":"COLOR_MODE_4G","descriptor":"I","access":25,"constant":"0"},
+      {"name":"COLOR_MODE_64KC","descriptor":"I","access":25,"constant":"2"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"beep","descriptor":"(II)V","access":265},
+      {"name":"enableRestoreLCD","descriptor":"(Z)V","access":265},
+      {"name":"invokeWapBrowser","descriptor":"(Ljava/lang/String;)V","access":9},
+      {"name":"isBacklightEnabled","descriptor":"()Z","access":265},
+      {"name":"isKeyToneEnabled","descriptor":"()Z","access":265},
+      {"name":"setBacklightEnabled","descriptor":"(Z)V","access":265},
+      {"name":"setColorMode","descriptor":"(I)V","access":265},
+      {"name":"setKeyRepeatTime","descriptor":"(II)V","access":265},
+      {"name":"setKeyToneEnabled","descriptor":"(Z)V","access":265}
+    ]
+  },
+  {"name":"com/skt/m/Graphics2D","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"DRAW_AND","descriptor":"I","access":25,"constant":"1"},
+      {"name":"DRAW_COPY","descriptor":"I","access":25,"constant":"0"},
+      {"name":"DRAW_OR","descriptor":"I","access":25,"constant":"2"},
+      {"name":"DRAW_XOR","descriptor":"I","access":25,"constant":"3"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":2},
+      {"name":"captureLCD","descriptor":"(IIII)Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"createMaskableImage","descriptor":"(II)Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"drawImage","descriptor":"(IILjavax/microedition/lcdui/Image;IIIII)V","access":1},
+      {"name":"getGraphics2D","descriptor":"(Ljavax/microedition/lcdui/Graphics;)Lcom/skt/m/Graphics2D;","access":9},
+      {"name":"getPixel","descriptor":"(II)I","access":1},
+      {"name":"getPixelMask","descriptor":"(II)Z","access":1},
+      {"name":"invertRect","descriptor":"(IIII)V","access":1},
+      {"name":"setPixel","descriptor":"(III)V","access":1},
+      {"name":"setPixelMask","descriptor":"(IIZ)V","access":1}
+    ]
+  },
+  {"name":"com/skt/m/HFK","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"CONNECTED","descriptor":"I","access":25,"constant":"1"},
+      {"name":"DISCONNECTED","descriptor":"I","access":25,"constant":"2"},
+      {"name":"MODE_95A","descriptor":"I","access":25,"constant":"1"},
+      {"name":"MODE_95C","descriptor":"I","access":25,"constant":"2"},
+      {"name":"UNKNOWN","descriptor":"I","access":25,"constant":"0"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"getHFKListener","descriptor":"()Lcom/skt/m/HFKListener;","access":9},
+      {"name":"getState","descriptor":"()I","access":265},
+      {"name":"read","descriptor":"([B)I","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"read","descriptor":"([BII)I","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"setHFKListener","descriptor":"(Lcom/skt/m/HFKListener;)V","access":9},
+      {"name":"setNetworkMode","descriptor":"(I)V","access":265},
+      {"name":"write","descriptor":"([B)I","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"write","descriptor":"([BII)I","access":9,"exceptions":["java/io/IOException"]}
+    ]
+  },
+  {"name":"com/skt/m/HFKListener","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"onMessage","descriptor":"(I)V","access":1025}
+    ]
+  },
+  {"name":"com/skt/m/MathFP","version":196653,"access":49,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"E","descriptor":"J","access":25,"constant":"4613303445314885481"},
+      {"name":"MAX_VALUE","descriptor":"J","access":25,"constant":"9218868437227405311"},
+      {"name":"MIN_VALUE","descriptor":"J","access":25,"constant":"4503599627370496"},
+      {"name":"PI","descriptor":"J","access":25,"constant":"4614256656552045848"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":2},
+      {"name":"abs","descriptor":"(J)J","access":265},
+      {"name":"acos","descriptor":"(J)J","access":265},
+      {"name":"add","descriptor":"(JJ)J","access":265},
+      {"name":"asin","descriptor":"(J)J","access":265},
+      {"name":"atan","descriptor":"(J)J","access":265},
+      {"name":"cos","descriptor":"(J)J","access":265},
+      {"name":"divide","descriptor":"(JJ)J","access":265},
+      {"name":"exp","descriptor":"(J)J","access":265},
+      {"name":"log","descriptor":"(J)J","access":265},
+      {"name":"max","descriptor":"(JJ)J","access":265},
+      {"name":"min","descriptor":"(JJ)J","access":265},
+      {"name":"multiply","descriptor":"(JJ)J","access":265},
+      {"name":"parseFP","descriptor":"(J)J","access":265},
+      {"name":"parseFPString","descriptor":"(Ljava/lang/String;)J","access":265},
+      {"name":"pow","descriptor":"(JJ)J","access":265},
+      {"name":"round","descriptor":"(J)J","access":265},
+      {"name":"sin","descriptor":"(J)J","access":265},
+      {"name":"sqrt","descriptor":"(J)J","access":265},
+      {"name":"sub","descriptor":"(JJ)J","access":265},
+      {"name":"tan","descriptor":"(J)J","access":265},
+      {"name":"toLong","descriptor":"(J)J","access":265},
+      {"name":"toStringE","descriptor":"(J)Ljava/lang/String;","access":9},
+      {"name":"toStringLF","descriptor":"(JI)Ljava/lang/String;","access":9}
+    ]
+  },
+  {"name":"com/skt/m/PhoneBook","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"ALL","descriptor":"I","access":25,"constant":"0"},
+      {"name":"EMAIL","descriptor":"I","access":25,"constant":"6"},
+      {"name":"GROUP","descriptor":"I","access":25,"constant":"2"},
+      {"name":"HANDPHONE","descriptor":"I","access":25,"constant":"3"},
+      {"name":"HOME","descriptor":"I","access":25,"constant":"4"},
+      {"name":"MEMO","descriptor":"I","access":25,"constant":"7"},
+      {"name":"NAME","descriptor":"I","access":25,"constant":"1"},
+      {"name":"OFFICE","descriptor":"I","access":25,"constant":"5"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":2},
+      {"name":"findRecord","descriptor":"(ILjava/lang/String;)V","access":265},
+      {"name":"first","descriptor":"()V","access":265},
+      {"name":"getField","descriptor":"(II)Ljava/lang/String;","access":265},
+      {"name":"getGroupNames","descriptor":"()[Ljava/lang/String;","access":9},
+      {"name":"getMaxRecordID","descriptor":"()I","access":265},
+      {"name":"getRecord","descriptor":"(I)[Ljava/lang/String;","access":9},
+      {"name":"isUsed","descriptor":"(I)Z","access":265},
+      {"name":"next","descriptor":"()I","access":265}
+    ]
+  },
+  {"name":"com/skt/m/ProgressBar","version":196653,"access":49,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1},
+      {"name":"getMaxValue","descriptor":"()I","access":1},
+      {"name":"getValue","descriptor":"()I","access":1},
+      {"name":"setMaxValue","descriptor":"(I)V","access":1},
+      {"name":"setValue","descriptor":"(I)V","access":1}
+    ]
+  },
+  {"name":"com/skt/m/ResourceAllocException","version":196653,"access":33,"superName":"java/lang/Exception","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/skt/m/SMS","version":196653,"access":49,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":2},
+      {"name":"get","descriptor":"(I)Lcom/skt/m/SMSMessage;","access":41,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"get","descriptor":"(ILcom/skt/m/SMSMessage;)Z","access":265},
+      {"name":"getSMSListener","descriptor":"()Lcom/skt/m/SMSListener;","access":41},
+      {"name":"send","descriptor":"(Ljava/lang/String;Lcom/skt/m/SMSMessage;)Z","access":41},
+      {"name":"setSMSListener","descriptor":"(Lcom/skt/m/SMSListener;)V","access":41}
+    ]
+  },
+  {"name":"com/skt/m/SMSListener","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"onMessage","descriptor":"(Lcom/skt/m/SMSMessage;)V","access":1025}
+    ]
+  },
+  {"name":"com/skt/m/SMSMessage","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"APPLICATION_DATA","descriptor":"I","access":25,"constant":"3"},
+      {"name":"DOWNLOAD_NOTIFICATION","descriptor":"I","access":25,"constant":"2"},
+      {"name":"SHORT_MESSAGE","descriptor":"I","access":25,"constant":"1"},
+      {"name":"UNKNOWN","descriptor":"I","access":25,"constant":"0"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V","access":1},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;[B)V","access":1},
+      {"name":"<init>","descriptor":"([BLjava/lang/String;)V","access":1},
+      {"name":"getAppData","descriptor":"()[B","access":1},
+      {"name":"getCName","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getComment","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getName","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getSender","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getServiceOption","descriptor":"()B","access":1},
+      {"name":"getShortMessage","descriptor":"()[B","access":1},
+      {"name":"getType","descriptor":"()I","access":1},
+      {"name":"getURL","descriptor":"()Ljava/lang/String;","access":1}
+    ]
+  },
+  {"name":"com/skt/m/UnsupportedFormatException","version":196653,"access":33,"superName":"java/lang/Exception","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/skt/m/UserStopException","version":196653,"access":33,"superName":"java/lang/Exception","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/skt/m/Vibration","version":196653,"access":49,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":2},
+      {"name":"getLevelNum","descriptor":"()I","access":265},
+      {"name":"isSupported","descriptor":"()Z","access":265},
+      {"name":"start","descriptor":"(II)V","access":265},
+      {"name":"stop","descriptor":"()V","access":265}
+    ]
+  },
+  {"name":"com/skt/m3d/Graphics3D","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"clearZBuffer","descriptor":"()V","access":9},
+      {"name":"destroyZBuffer","descriptor":"()V","access":9},
+      {"name":"drawWireframe","descriptor":"(Ljavax/microedition/lcdui/Graphics;Lcom/skt/m3d/Object3D;)V","access":9,"exceptions":["java/lang/IllegalStateException"]},
+      {"name":"isBackfaceCulled","descriptor":"()Z","access":9},
+      {"name":"isZBufferEnabled","descriptor":"()Z","access":9},
+      {"name":"render","descriptor":"(Ljavax/microedition/lcdui/Graphics;Lcom/skt/m3d/Object3D;)V","access":9,"exceptions":["java/lang/IllegalStateException"]},
+      {"name":"setBackfaceCulled","descriptor":"(Z)V","access":9},
+      {"name":"setZBufferEnabled","descriptor":"(Z)V","access":9}
+    ]
+  },
+  {"name":"com/skt/m3d/Object3D","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;[I[I[I[I[I[I[I)V","access":1},
+      {"name":"addTriangle","descriptor":"(IIII)V","access":1},
+      {"name":"addVertex","descriptor":"(III)V","access":1},
+      {"name":"getMatrixRow0","descriptor":"()[I","access":1},
+      {"name":"getMatrixRow1","descriptor":"()[I","access":1},
+      {"name":"getMatrixRow2","descriptor":"()[I","access":1},
+      {"name":"getName","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"rotate","descriptor":"(III)V","access":257},
+      {"name":"scale","descriptor":"(III)V","access":1},
+      {"name":"setName","descriptor":"(Ljava/lang/String;)V","access":1},
+      {"name":"setTriangles","descriptor":"([I[I[I[I)V","access":1},
+      {"name":"setVertices","descriptor":"([I[I[I)V","access":1},
+      {"name":"translate","descriptor":"(III)V","access":1}
+    ]
+  },
+  {"name":"com/xce/io/CharToByteConverter","version":196653,"access":1057,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"blen","descriptor":"I","access":4},
+      {"name":"buf","descriptor":"[C","access":4}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"carry","descriptor":"([CII)V","access":1},
+      {"name":"convert","descriptor":"([CII[BII)I","access":1025},
+      {"name":"flush","descriptor":"([BII)I","access":1},
+      {"name":"getConverter","descriptor":"(Ljava/lang/String;)Lcom/xce/io/CharToByteConverter;","access":9,"exceptions":["java/io/UnsupportedEncodingException"]},
+      {"name":"getDefault","descriptor":"()Lcom/xce/io/CharToByteConverter;","access":9},
+      {"name":"getNumberOfBytes","descriptor":"([CII)I","access":1025}
+    ]
+  },
+  {"name":"com/xce/io/CharToByteDefault","version":196653,"access":33,"superName":"com/xce/io/CharToByteConverter","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"convert","descriptor":"([CII[BII)I","access":1},
+      {"name":"getNumberOfBytes","descriptor":"([CII)I","access":1}
+    ]
+  },
+  {"name":"com/xce/io/CharToByteEUC_KR","version":196653,"access":33,"superName":"com/xce/io/CharToByteConverter","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"convert","descriptor":"([CII[BII)I","access":1},
+      {"name":"getNumberOfBytes","descriptor":"([CII)I","access":1},
+      {"name":"unicodeToEUCKR","descriptor":"(I)I","access":265}
+    ]
+  },
+  {"name":"com/xce/io/FileInputStream","version":196653,"access":33,"superName":"java/io/InputStream","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(I)V","access":1},
+      {"name":"<init>","descriptor":"(Lcom/xce/io/XFile;)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"available","descriptor":"()I","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"close","descriptor":"()V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"mark","descriptor":"(I)V","access":33},
+      {"name":"markSupported","descriptor":"()Z","access":1},
+      {"name":"read","descriptor":"()I","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"read","descriptor":"([B)I","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"read","descriptor":"([BII)I","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"reset","descriptor":"()V","access":33,"exceptions":["java/io/IOException"]},
+      {"name":"skip","descriptor":"(J)J","access":1,"exceptions":["java/io/IOException"]}
+    ]
+  },
+  {"name":"com/xce/io/FileOutputStream","version":196653,"access":33,"superName":"java/io/OutputStream","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"file","descriptor":"Lcom/xce/io/XFile;","access":4}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(I)V","access":1},
+      {"name":"<init>","descriptor":"(Lcom/xce/io/XFile;)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;Z)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"close","descriptor":"()V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"flush","descriptor":"()V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"write","descriptor":"(I)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"write","descriptor":"([BII)V","access":1,"exceptions":["java/io/IOException"]}
+    ]
+  },
+  {"name":"com/xce/io/XFile","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"DIRECTORY","descriptor":"I","access":25,"constant":"2"},
+      {"name":"FILE_JAR","descriptor":"I","access":25,"constant":"3"},
+      {"name":"NORMAL","descriptor":"I","access":25,"constant":"1"},
+      {"name":"READ","descriptor":"I","access":25,"constant":"1"},
+      {"name":"READ_DIRECTORY","descriptor":"I","access":25,"constant":"4"},
+      {"name":"READ_RESOURCE","descriptor":"I","access":25,"constant":"8"},
+      {"name":"READ_WRITE","descriptor":"I","access":25,"constant":"3"},
+      {"name":"SEEK_CUR","descriptor":"I","access":25,"constant":"1"},
+      {"name":"SEEK_END","descriptor":"I","access":25,"constant":"2"},
+      {"name":"SEEK_SET","descriptor":"I","access":25,"constant":"0"},
+      {"name":"STDERR","descriptor":"I","access":25,"constant":"2"},
+      {"name":"STDIN","descriptor":"I","access":25,"constant":"0"},
+      {"name":"STDOUT","descriptor":"I","access":25,"constant":"1"},
+      {"name":"STDSTREAM","descriptor":"I","access":25,"constant":"0"},
+      {"name":"WRITE","descriptor":"I","access":25,"constant":"2"},
+      {"name":"buf","descriptor":"[B","access":4},
+      {"name":"fd","descriptor":"I","access":4},
+      {"name":"mode","descriptor":"I","access":4},
+      {"name":"offset","descriptor":"I","access":4},
+      {"name":"type","descriptor":"I","access":4}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(I)V","access":1},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;I)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;Ljava/lang/String;)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"available","descriptor":"()I","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"close","descriptor":"()V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"exists","descriptor":"(Ljava/lang/String;)Z","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"filesize","descriptor":"(Ljava/lang/String;)I","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"flush","descriptor":"()V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"fsavail","descriptor":"()I","access":265},
+      {"name":"fsused","descriptor":"()I","access":265},
+      {"name":"mkdir","descriptor":"(Ljava/lang/String;)V","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"read","descriptor":"([BII)I","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"readdir","descriptor":"()Ljava/lang/String;","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"rmdir","descriptor":"(Ljava/lang/String;)V","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"rmrdir","descriptor":"(Ljava/lang/String;)V","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"seek","descriptor":"(II)I","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"unlink","descriptor":"(Ljava/lang/String;)I","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"write","descriptor":"([BII)I","access":1,"exceptions":["java/io/IOException"]}
+    ]
+  },
+  {"name":"com/xce/lcdui/TextComponent","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"clear","descriptor":"()V","access":1025},
+      {"name":"delete","descriptor":"()V","access":1025},
+      {"name":"getCaretPosition","descriptor":"()I","access":1025},
+      {"name":"getConstraints","descriptor":"()I","access":1025},
+      {"name":"getMaxSize","descriptor":"()I","access":1025},
+      {"name":"insert","descriptor":"(C)V","access":1025},
+      {"name":"moveCursor","descriptor":"(I)V","access":1025},
+      {"name":"repaint","descriptor":"()V","access":1025},
+      {"name":"repaintIM","descriptor":"()V","access":1025},
+      {"name":"replace","descriptor":"(C)V","access":1025},
+      {"name":"setCaretPosition","descriptor":"(I)V","access":1025},
+      {"name":"setCaretVisible","descriptor":"(Z)V","access":1025},
+      {"name":"size","descriptor":"()I","access":1025}
+    ]
+  },
+  {"name":"com/xce/lcdui/TextComponentHandler","version":196653,"access":1057,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"ENG_CAPITAL","descriptor":"I","access":25,"constant":"1"},
+      {"name":"ENG_SMALL","descriptor":"I","access":25,"constant":"2"},
+      {"name":"HANGUL","descriptor":"I","access":25,"constant":"16"},
+      {"name":"NUMBER","descriptor":"I","access":25,"constant":"4"},
+      {"name":"SYMBOL","descriptor":"I","access":25,"constant":"8"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"clear","descriptor":"()V","access":1025},
+      {"name":"getInputMode","descriptor":"()I","access":1025},
+      {"name":"getTextComponent","descriptor":"()Lcom/xce/lcdui/TextComponent;","access":1025},
+      {"name":"getTextComponentHandler","descriptor":"()Lcom/xce/lcdui/TextComponentHandler;","access":41},
+      {"name":"keyPressed","descriptor":"(I)Z","access":1025},
+      {"name":"keyReleased","descriptor":"(I)Z","access":1025},
+      {"name":"keyRepeated","descriptor":"(I)Z","access":1025},
+      {"name":"setTextComponent","descriptor":"(Lcom/xce/lcdui/TextComponent;)V","access":1025}
+    ]
+  },
+  {"name":"com/xce/lcdui/Toolkit","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"BLACK","descriptor":"I","access":25,"constant":"0"},
+      {"name":"DEFAULT_FONT","descriptor":"Ljavax/microedition/lcdui/Font;","access":25},
+      {"name":"DK_GRAY","descriptor":"I","access":25,"constant":"84"},
+      {"name":"FONT_HEIGHT","descriptor":"I","access":25},
+      {"name":"IMG_HEIGHT","descriptor":"I","access":9},
+      {"name":"IS_KOREAN","descriptor":"Z","access":9},
+      {"name":"LT_GRAY","descriptor":"I","access":25,"constant":"171"},
+      {"name":"MAX_CHARWIDTH","descriptor":"I","access":25},
+      {"name":"MIDP_RES","descriptor":"Lcom/xce/lcdui/MIDPRes;","access":9},
+      {"name":"WHITE","descriptor":"I","access":25,"constant":"255"},
+      {"name":"black","descriptor":"I","access":25,"constant":"0"},
+      {"name":"dk_gray","descriptor":"I","access":25,"constant":"5526612"},
+      {"name":"ext","descriptor":"Ljava/lang/String;","access":9},
+      {"name":"graphics","descriptor":"Ljavax/microedition/lcdui/Graphics;","access":25},
+      {"name":"lt_gray","descriptor":"I","access":25,"constant":"11250603"},
+      {"name":"white","descriptor":"I","access":25,"constant":"16777215"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"appImg","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"backIconImg","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"buttonBackLeftImg","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"buttonBackRightImg","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"cancelIconImg","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"castleImg","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"createImage","descriptor":"(Ljava/lang/String;)Ljavax/microedition/lcdui/Image;","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"exitIconImg","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"gBackImg","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"gForeImg","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"helpIconImg","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"imHintImg","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"itemIconImg","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"kimImg","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"leimImg","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"menuIconImg","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"nimImg","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"okIconImg","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"paintPopup","descriptor":"(Ljava/lang/String;Ljava/lang/String;)V","access":9},
+      {"name":"sBackImg","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"sExclusive","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"sMultiple","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"screenIconImg","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"scrollImg","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"setBackIconImg","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":9},
+      {"name":"setButtonBackLeftImg","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":9},
+      {"name":"setButtonBackRightImg","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":9},
+      {"name":"setCancelIconImg","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":9},
+      {"name":"setExitIconImg","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":9},
+      {"name":"setGBackImg","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":9},
+      {"name":"setGForeImg","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":9},
+      {"name":"setHelpIconImg","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":9},
+      {"name":"setIMHintImg","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":9},
+      {"name":"setItemIconImg","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":9},
+      {"name":"setKimImg","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":9},
+      {"name":"setLEimImg","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":9},
+      {"name":"setMenuIconImg","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":9},
+      {"name":"setNimImg","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":9},
+      {"name":"setOkIconImg","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":9},
+      {"name":"setSBackImg","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":9},
+      {"name":"setSExclusive","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":9},
+      {"name":"setSMultiple","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":9},
+      {"name":"setScreenIconImg","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":9},
+      {"name":"setScrollImg","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":9},
+      {"name":"setSimImg","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":9},
+      {"name":"setStopIconImg","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":9},
+      {"name":"setTitleImg","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":9},
+      {"name":"setUEimImg","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":9},
+      {"name":"setUExclusive","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":9},
+      {"name":"setUMultiple","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":9},
+      {"name":"simImg","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"splitString","descriptor":"(Ljava/lang/String;I)I","access":9},
+      {"name":"stopIconImg","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"titleImg","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"uExclusive","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"uMultiple","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"ueimImg","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9}
+    ]
+  },
+  {"name":"com/xce/lcdui/XDisplay","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"IMG_AND","descriptor":"I","access":25,"constant":"1"},
+      {"name":"IMG_COPY","descriptor":"I","access":25,"constant":"0"},
+      {"name":"IMG_OR","descriptor":"I","access":25,"constant":"2"},
+      {"name":"IMG_XOR","descriptor":"I","access":25,"constant":"3"},
+      {"name":"commandHeight","descriptor":"I","access":9},
+      {"name":"depth","descriptor":"I","access":9},
+      {"name":"height","descriptor":"I","access":9},
+      {"name":"height2","descriptor":"I","access":9},
+      {"name":"is_color","descriptor":"Z","access":9},
+      {"name":"is_motioned","descriptor":"Z","access":9},
+      {"name":"is_pointed","descriptor":"Z","access":9},
+      {"name":"is_repeated","descriptor":"Z","access":9},
+      {"name":"width","descriptor":"I","access":9}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"charWidth","descriptor":"(IIIC)I","access":265},
+      {"name":"charsWidth","descriptor":"(III[CII)I","access":265},
+      {"name":"clear","descriptor":"(Ljavax/microedition/lcdui/Graphics;Ljavax/microedition/lcdui/Image;II)V","access":265},
+      {"name":"copyLCD","descriptor":"(Ljavax/microedition/lcdui/Graphics;Ljavax/microedition/lcdui/Image;IIII)V","access":265},
+      {"name":"createImmutableImage","descriptor":"(IILjavax/microedition/lcdui/Image;Ljavax/microedition/lcdui/Image;)V","access":265},
+      {"name":"createMaskableImage","descriptor":"(IILjavax/microedition/lcdui/Image;)V","access":265},
+      {"name":"createMutableImage","descriptor":"(IILjavax/microedition/lcdui/Image;)V","access":265},
+      {"name":"decodeImage","descriptor":"([BIILjavax/microedition/lcdui/Image;)V","access":265,"exceptions":["java/io/IOException"]},
+      {"name":"drawArc","descriptor":"(Ljavax/microedition/lcdui/Graphics;Ljavax/microedition/lcdui/Image;IIIIIIZ)V","access":265},
+      {"name":"drawChar","descriptor":"(Ljavax/microedition/lcdui/Graphics;Ljavax/microedition/lcdui/Image;IICI)V","access":265},
+      {"name":"drawChars","descriptor":"(Ljavax/microedition/lcdui/Graphics;Ljavax/microedition/lcdui/Image;II[CIII)V","access":265},
+      {"name":"drawImage","descriptor":"(Ljavax/microedition/lcdui/Graphics;Ljavax/microedition/lcdui/Image;IILjavax/microedition/lcdui/Image;I)V","access":265},
+      {"name":"drawImageEx","descriptor":"(Ljavax/microedition/lcdui/Graphics;Ljavax/microedition/lcdui/Image;IILjavax/microedition/lcdui/Image;IIIII)V","access":265},
+      {"name":"drawLine","descriptor":"(Ljavax/microedition/lcdui/Graphics;Ljavax/microedition/lcdui/Image;IIII)V","access":265},
+      {"name":"drawRect","descriptor":"(Ljavax/microedition/lcdui/Graphics;Ljavax/microedition/lcdui/Image;IIIIIIZ)V","access":265},
+      {"name":"drawString","descriptor":"(Ljavax/microedition/lcdui/Graphics;Ljavax/microedition/lcdui/Image;IILjava/lang/String;III)V","access":265},
+      {"name":"getFontHeight","descriptor":"(III)I","access":265},
+      {"name":"getGameAction","descriptor":"(I)I","access":265},
+      {"name":"getKeyCode","descriptor":"(I)I","access":265},
+      {"name":"getPixel","descriptor":"(Ljavax/microedition/lcdui/Graphics;Ljavax/microedition/lcdui/Image;II)I","access":265},
+      {"name":"getPixelMask","descriptor":"(Ljavax/microedition/lcdui/Graphics;Ljavax/microedition/lcdui/Image;II)Z","access":265},
+      {"name":"init","descriptor":"([I[Z)V","access":265},
+      {"name":"invertImage","descriptor":"(Ljavax/microedition/lcdui/Graphics;Ljavax/microedition/lcdui/Image;IIII)V","access":265},
+      {"name":"refresh","descriptor":"(IIII)V","access":265},
+      {"name":"refreshEnd","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":265},
+      {"name":"setPixel","descriptor":"(Ljavax/microedition/lcdui/Graphics;Ljavax/microedition/lcdui/Image;IIII)V","access":265},
+      {"name":"setPixelMask","descriptor":"(Ljavax/microedition/lcdui/Graphics;Ljavax/microedition/lcdui/Image;IIZ)V","access":265},
+      {"name":"setRefreshLock","descriptor":"(Z)V","access":265},
+      {"name":"stringWidth","descriptor":"(IIILjava/lang/String;II)I","access":265}
+    ]
+  },
+  {"name":"com/xce/lcdui/XTextField","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[["com/xce/lcdui/XTextField$InputMethodImpl","com/xce/lcdui/XTextField","InputMethodImpl",0]],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;IILjavax/microedition/lcdui/Canvas;)V","access":1},
+      {"name":"getMaxSize","descriptor":"()I","access":1},
+      {"name":"getText","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"hasFocus","descriptor":"()Z","access":1},
+      {"name":"inputChar","descriptor":"(C)V","access":1},
+      {"name":"keyPressed","descriptor":"(I)V","access":1},
+      {"name":"keyReleased","descriptor":"(I)V","access":1},
+      {"name":"keyRepeated","descriptor":"(I)V","access":1},
+      {"name":"paint","descriptor":"(Ljavax/microedition/lcdui/Graphics;)V","access":1},
+      {"name":"repaint","descriptor":"()V","access":1},
+      {"name":"setBounds","descriptor":"(IIII)V","access":1},
+      {"name":"setFocus","descriptor":"(Z)V","access":1},
+      {"name":"setMaxSize","descriptor":"(I)V","access":1},
+      {"name":"setText","descriptor":"(Ljava/lang/String;)V","access":1}
+    ]
+  },
+  {"name":"com/xce/lcdui/XTextFieldT","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[["com/xce/lcdui/XTextFieldT$InputMethodImpl","com/xce/lcdui/XTextFieldT","InputMethodImpl",0]],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;IILjavax/microedition/lcdui/Canvas;)V","access":1},
+      {"name":"delete","descriptor":"(II)V","access":1},
+      {"name":"getCaretPosition","descriptor":"()I","access":1},
+      {"name":"getChars","descriptor":"([C)I","access":1},
+      {"name":"getConstraints","descriptor":"()I","access":1},
+      {"name":"getMaxSize","descriptor":"()I","access":1},
+      {"name":"getString","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getText","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"hasFocus","descriptor":"()Z","access":1},
+      {"name":"inputChar","descriptor":"(C)V","access":1},
+      {"name":"insert","descriptor":"(Ljava/lang/String;I)V","access":1},
+      {"name":"insert","descriptor":"([CIII)V","access":1},
+      {"name":"keyPressed","descriptor":"(I)V","access":1},
+      {"name":"keyReleased","descriptor":"(I)V","access":1},
+      {"name":"keyRepeated","descriptor":"(I)V","access":1},
+      {"name":"paint","descriptor":"(Ljavax/microedition/lcdui/Graphics;)V","access":1},
+      {"name":"repaint","descriptor":"()V","access":1},
+      {"name":"setBounds","descriptor":"(IIII)V","access":1},
+      {"name":"setBoxColor","descriptor":"(IIII)V","access":1},
+      {"name":"setChars","descriptor":"([CII)V","access":1},
+      {"name":"setConstraints","descriptor":"(I)V","access":1},
+      {"name":"setFocus","descriptor":"(Z)V","access":1},
+      {"name":"setMaxSize","descriptor":"(I)V","access":1},
+      {"name":"setScrollBar","descriptor":"(Z)V","access":1},
+      {"name":"setScrollColor","descriptor":"(II)V","access":1},
+      {"name":"setString","descriptor":"(Ljava/lang/String;)V","access":1},
+      {"name":"setText","descriptor":"(Ljava/lang/String;)V","access":1},
+      {"name":"setTextColor","descriptor":"(I)V","access":1},
+      {"name":"setUpDown","descriptor":"(Z)V","access":1},
+      {"name":"size","descriptor":"()I","access":1}
+    ]
+  },
+  {"name":"com/xce/util/Debug","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"COMPILE","descriptor":"Z","access":25,"constant":"1"},
+      {"name":"IS_EMUL","descriptor":"Z","access":25,"constant":"1"},
+      {"name":"IS_NTRAC","descriptor":"Z","access":25,"constant":"0"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"debugOut","descriptor":"(Ljava/lang/String;)V","access":265}
+    ]
+  },
+  {"name":"com/xce/util/IStack","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"empty","descriptor":"()Z","access":1},
+      {"name":"peek","descriptor":"()I","access":33},
+      {"name":"pop","descriptor":"()I","access":33},
+      {"name":"push","descriptor":"(I)V","access":33},
+      {"name":"size","descriptor":"()I","access":1}
+    ]
+  },
+  {"name":"javax/microedition/lcdui/Graphics","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"BASELINE","descriptor":"I","access":25,"constant":"64"},
+      {"name":"BOTTOM","descriptor":"I","access":25,"constant":"32"},
+      {"name":"DOTTED","descriptor":"I","access":25,"constant":"1"},
+      {"name":"HCENTER","descriptor":"I","access":25,"constant":"1"},
+      {"name":"LEFT","descriptor":"I","access":25,"constant":"4"},
+      {"name":"RIGHT","descriptor":"I","access":25,"constant":"8"},
+      {"name":"SOLID","descriptor":"I","access":25,"constant":"0"},
+      {"name":"TOP","descriptor":"I","access":25,"constant":"16"},
+      {"name":"VCENTER","descriptor":"I","access":25,"constant":"2"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":1},
+      {"name":"clipRect","descriptor":"(IIII)V","access":1},
+      {"name":"drawArc","descriptor":"(IIIIII)V","access":1},
+      {"name":"drawChar","descriptor":"(CIII)V","access":1},
+      {"name":"drawChars","descriptor":"([CIIIII)V","access":1},
+      {"name":"drawImage","descriptor":"(Ljavax/microedition/lcdui/Image;III)V","access":1},
+      {"name":"drawLine","descriptor":"(IIII)V","access":1},
+      {"name":"drawRect","descriptor":"(IIII)V","access":1},
+      {"name":"drawRoundRect","descriptor":"(IIIIII)V","access":1},
+      {"name":"drawString","descriptor":"(Ljava/lang/String;III)V","access":1},
+      {"name":"drawSubstring","descriptor":"(Ljava/lang/String;IIIII)V","access":1},
+      {"name":"fillArc","descriptor":"(IIIIII)V","access":1},
+      {"name":"fillRect","descriptor":"(IIII)V","access":1},
+      {"name":"fillRoundRect","descriptor":"(IIIIII)V","access":1},
+      {"name":"getBlueComponent","descriptor":"()I","access":1},
+      {"name":"getClipHeight","descriptor":"()I","access":1},
+      {"name":"getClipWidth","descriptor":"()I","access":1},
+      {"name":"getClipX","descriptor":"()I","access":1},
+      {"name":"getClipY","descriptor":"()I","access":1},
+      {"name":"getColor","descriptor":"()I","access":1},
+      {"name":"getFont","descriptor":"()Ljavax/microedition/lcdui/Font;","access":1},
+      {"name":"getGrayScale","descriptor":"()I","access":1},
+      {"name":"getGreenComponent","descriptor":"()I","access":1},
+      {"name":"getImage","descriptor":"()Ljavax/microedition/lcdui/Image;","access":1},
+      {"name":"getRedComponent","descriptor":"()I","access":1},
+      {"name":"getStrokeStyle","descriptor":"()I","access":1},
+      {"name":"getTranslateX","descriptor":"()I","access":1},
+      {"name":"getTranslateY","descriptor":"()I","access":1},
+      {"name":"reset","descriptor":"()V","access":1},
+      {"name":"setClip","descriptor":"(IIII)V","access":1},
+      {"name":"setColor","descriptor":"(I)V","access":1},
+      {"name":"setColor","descriptor":"(III)V","access":1},
+      {"name":"setFont","descriptor":"(Ljavax/microedition/lcdui/Font;)V","access":1},
+      {"name":"setGrayScale","descriptor":"(I)V","access":1},
+      {"name":"setStrokeStyle","descriptor":"(I)V","access":1},
+      {"name":"translate","descriptor":"(II)V","access":1}
+    ]
+  }
+]}

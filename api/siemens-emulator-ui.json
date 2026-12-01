@@ -1,0 +1,84 @@
+{"fallback": true, "classes": [
+  {"name":"com/siemens/mp/lcdui/Canvas","version":52,"access":1057,"superName":"javax/microedition/lcdui/Canvas","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"setCenterKeyIcon","descriptor":"(Ljavax/microedition/lcdui/Canvas;S)V","access":9},
+      {"name":"setCenterKeyIcon","descriptor":"(S)V","access":1},
+      {"name":"setFullScreenMode","descriptor":"(Z)V","access":1}
+    ]
+  },
+  {"name":"com/siemens/mp/lcdui/CharSearchListener","version":52,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/siemens/mp/lcdui/Command","version":52,"access":33,"superName":"javax/microedition/lcdui/Command","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;II)V","access":1},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;IIC)V","access":1},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;Ljava/lang/String;II)V","access":1},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;Ljava/lang/String;IIC)V","access":1}
+    ]
+  },
+  {"name":"com/siemens/mp/lcdui/Display","version":52,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"getColor","descriptor":"(I)I","access":9}
+    ]
+  },
+  {"name":"com/siemens/mp/lcdui/Displayable","version":52,"access":1057,"superName":"javax/microedition/lcdui/Displayable","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"setHeadlineIcon","descriptor":"(Ljavax/microedition/lcdui/Displayable;Ljavax/microedition/lcdui/Image;)V","access":9}
+    ]
+  },
+  {"name":"com/siemens/mp/lcdui/Form","version":52,"access":33,"superName":"javax/microedition/lcdui/Form","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;[Ljavax/microedition/lcdui/Item;)V","access":1},
+      {"name":"appendStaticItem","descriptor":"(Ljavax/microedition/lcdui/Item;)I","access":1},
+      {"name":"setKeyDispatcher","descriptor":"(Lcom/siemens/mp/lcdui/KeyDispatcher;)V","access":1}
+    ]
+  },
+  {"name":"com/siemens/mp/lcdui/KeyDispatcher","version":52,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"keyEvent","descriptor":"(I)Z","access":1025}
+    ]
+  },
+  {"name":"com/siemens/mp/lcdui/Menu","version":52,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"getMenuBackgroundImage","descriptor":"()Lcom/siemens/mp/lcdui/Image;","access":9}
+    ]
+  },
+  {"name":"com/siemens/mp/lcdui/PleaseWait","version":52,"access":33,"superName":"javax/microedition/lcdui/Alert","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;Ljava/lang/String;)V","access":1}
+    ]
+  },
+  {"name":"com/siemens/mp/resource/Resource","version":52,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"getCenterKeyIcon","descriptor":"(I)C","access":9}
+    ]
+  }
+]}

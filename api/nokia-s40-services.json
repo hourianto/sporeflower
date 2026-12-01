@@ -1,0 +1,21 @@
+{"fallback": true, "classes": [
+  {"name":"com/nokia/mid/s40/io/SharedLocalProtocolMemory","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"SLPM_READ","descriptor":"I","access":25,"constant":"1"},
+      {"name":"SLPM_READWRITE","descriptor":"I","access":25,"constant":"3"},
+      {"name":"SLPM_WRITE","descriptor":"I","access":25,"constant":"2"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(I)V","access":2,"exceptions":["java/io/IOException"]},
+      {"name":"<init>","descriptor":"(Lcom/nokia/mid/s40/io/LocalMessageProtocolConnection;Ljava/lang/String;I)V","access":2,"exceptions":["java/io/IOException"]},
+      {"name":"attach","descriptor":"(Lcom/nokia/mid/s40/io/LocalMessageProtocolConnection;I)V","access":1,"exceptions":["java/io/IOException","java/lang/IllegalArgumentException"]},
+      {"name":"close","descriptor":"()V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"create","descriptor":"(I)Lcom/nokia/mid/s40/io/SharedLocalProtocolMemory;","access":9,"exceptions":["java/io/IOException","java/lang/IllegalArgumentException"]},
+      {"name":"getSize","descriptor":"()I","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"getURI","descriptor":"()Ljava/lang/String;","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"open","descriptor":"(Lcom/nokia/mid/s40/io/LocalMessageProtocolConnection;Ljava/lang/String;I)Lcom/nokia/mid/s40/io/SharedLocalProtocolMemory;","access":9,"exceptions":["java/io/IOException","java/lang/IllegalArgumentException"]},
+      {"name":"read","descriptor":"(II)[B","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"write","descriptor":"([BII)V","access":1,"exceptions":["java/io/IOException","java/lang/IllegalArgumentException"]}
+    ]
+  }
+]}

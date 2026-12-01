@@ -1,0 +1,147 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/mot/cldc/io/File","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1},
+      {"name":"delete","descriptor":"()Z","access":1},
+      {"name":"exists","descriptor":"()Z","access":1},
+      {"name":"findNext","descriptor":"(Ljava/lang/String;)Ljava/lang/String;","access":9},
+      {"name":"length","descriptor":"()J","access":1}
+    ]
+  },
+  {"name":"com/mot/cldc/io/RandomAccessFile","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Lcom/mot/cldc/io/File;Ljava/lang/String;)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"close","descriptor":"()V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"length","descriptor":"()I","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"readFully","descriptor":"([BII)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"seek","descriptor":"(I)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"write","descriptor":"([BII)V","access":1,"exceptions":["java/io/IOException"]}
+    ]
+  },
+  {"name":"com/mot/cldc/io/j2me/Resolver","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getByName","descriptor":"(Ljava/lang/String;)Ljava/lang/String;","access":9}
+    ]
+  },
+  {"name":"com/mot/iden/helpermidlet/HelperApp","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"getPath","descriptor":"(Ljava/lang/String;)Ljava/lang/String;","access":1}
+    ]
+  },
+  {"name":"com/mot/iden/helpermidlet/HelperMidlet","version":46,"access":1057,"superName":"javax/microedition/midlet/MIDlet","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"getParameter","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"sendStatusParameter","descriptor":"(Ljava/lang/String;)Z","access":1}
+    ]
+  },
+  {"name":"com/mot/iden/midi/MidiPlayer","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"registerAsRinger","descriptor":"(Ljava/lang/String;I)V","access":9}
+    ]
+  },
+  {"name":"com/mot/iden/mrm/MediaResource","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;Ljava/lang/String;IZ)V","access":1},
+      {"name":"getData","descriptor":"()[B","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"getValue","descriptor":"(I)Ljava/lang/Object;","access":1}
+    ]
+  },
+  {"name":"com/mot/iden/mrm/ResourceFilter","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"setFilter","descriptor":"(IILjava/lang/Object;)V","access":1}
+    ]
+  },
+  {"name":"com/mot/iden/mrm/ResourceManager","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"addFilter","descriptor":"(Lcom/mot/iden/mrm/ResourceFilter;)V","access":1},
+      {"name":"addResource","descriptor":"(Lcom/mot/iden/mrm/MediaResource;I)V","access":1},
+      {"name":"clearFilters","descriptor":"()V","access":1},
+      {"name":"deleteResource","descriptor":"(Lcom/mot/iden/mrm/MediaResource;)V","access":1},
+      {"name":"friendlynameExists","descriptor":"(Ljava/lang/String;)[Lcom/mot/iden/mrm/MediaResource;","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"getResourceList","descriptor":"()[Lcom/mot/iden/mrm/MediaResource;","access":1,"exceptions":["java/io/IOException"]}
+    ]
+  },
+  {"name":"com/mot/iden/otautilities/FDIFile","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1},
+      {"name":"close","descriptor":"()V","access":1},
+      {"name":"removeFile","descriptor":"(Ljava/lang/String;)I","access":9},
+      {"name":"write","descriptor":"([B)I","access":1},
+      {"name":"writeBytes","descriptor":"([BII)I","access":1}
+    ]
+  },
+  {"name":"com/mot/iden/otautilities/PhoneInterface","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getFreeDataSpace","descriptor":"()I","access":9},
+      {"name":"getFreeProgramSpace","descriptor":"()I","access":9},
+      {"name":"getFullIMEI","descriptor":"()Ljava/lang/String;","access":9},
+      {"name":"getHomePLMN","descriptor":"()Ljava/lang/String;","access":9},
+      {"name":"getIdenPhase","descriptor":"()Ljava/lang/String;","access":9},
+      {"name":"getIdenRelease","descriptor":"()Ljava/lang/String;","access":9},
+      {"name":"getIdenRevision","descriptor":"()Ljava/lang/String;","access":9},
+      {"name":"getIdenVersion","descriptor":"()Ljava/lang/String;","access":9},
+      {"name":"getPhoneNumber","descriptor":"()Ljava/lang/String;","access":9},
+      {"name":"getSubid","descriptor":"()Ljava/lang/String;","access":9},
+      {"name":"isMIPRegistered","descriptor":"()Z","access":9},
+      {"name":"isPDServiceAvailable","descriptor":"()Z","access":9},
+      {"name":"notifyJAM","descriptor":"(Ljava/lang/String;)V","access":9}
+    ]
+  },
+  {"name":"com/motorola/photomessage/CamImage","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"cleanCamImage","descriptor":"()V","access":9},
+      {"name":"closeCamImage","descriptor":"()V","access":1,"exceptions":["javax/microedition/rms/RecordStoreException"]},
+      {"name":"deleteCamImage","descriptor":"(Ljava/lang/String;)V","access":9},
+      {"name":"getCamImageList","descriptor":"()Ljava/util/Vector;","access":9},
+      {"name":"openCamImage","descriptor":"(Ljava/lang/String;Z)Lcom/motorola/photomessage/CamImage;","access":9,"exceptions":["javax/microedition/rms/RecordStoreException"]},
+      {"name":"readCamImage","descriptor":"([BI)I","access":1,"exceptions":["javax/microedition/rms/RecordStoreException"]},
+      {"name":"renameCamImage","descriptor":"(Ljava/lang/String;Ljava/lang/String;Z)Z","access":9,"exceptions":["javax/microedition/rms/RecordStoreException"]},
+      {"name":"setImageAsScreenSaver","descriptor":"(Ljava/lang/String;)V","access":9},
+      {"name":"setImageAsWallpaper","descriptor":"(Ljava/lang/String;)V","access":9},
+      {"name":"writeCamImage","descriptor":"([BII)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/photomessage/PhotoMessageException","version":46,"access":33,"superName":"java/lang/Exception","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/motorola/photomessage/PhotoMessageService","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getBatteryStatus","descriptor":"()I","access":9},
+      {"name":"getSizeAvailable","descriptor":"()I","access":9},
+      {"name":"send","descriptor":"([BI)V","access":9,"exceptions":["com/motorola/photomessage/PhotoMessageException"]}
+    ]
+  }
+]}

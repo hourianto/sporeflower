@@ -1,0 +1,53 @@
+{"fallback": false, "classes": [
+  {"name":"com/nokia/mid/iapinfo/AccessPoint","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":2},
+      {"name":"equals","descriptor":"(Ljava/lang/Object;)Z","access":1},
+      {"name":"getBearerType","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getID","descriptor":"()I","access":1},
+      {"name":"getName","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getServiceType","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getURL","descriptor":"(Ljava/lang/String;)Ljava/lang/String;","access":1},
+      {"name":"hashCode","descriptor":"()I","access":1}
+    ]
+  },
+  {"name":"com/nokia/mid/iapinfo/DestinationNetwork","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":2},
+      {"name":"equals","descriptor":"(Ljava/lang/Object;)Z","access":1},
+      {"name":"getAccessPoints","descriptor":"()[Lcom/nokia/mid/iapinfo/AccessPoint;","access":1,"exceptions":["com/nokia/mid/iapinfo/IAPInfoException"]},
+      {"name":"getID","descriptor":"()I","access":1},
+      {"name":"getName","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getURL","descriptor":"(Ljava/lang/String;)Ljava/lang/String;","access":1},
+      {"name":"hashCode","descriptor":"()I","access":1}
+    ]
+  },
+  {"name":"com/nokia/mid/iapinfo/IAPInfo","version":196653,"access":1057,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"getAccessPoint","descriptor":"(I)Lcom/nokia/mid/iapinfo/AccessPoint;","access":1025,"exceptions":["com/nokia/mid/iapinfo/IAPInfoException"]},
+      {"name":"getAccessPoint","descriptor":"(Ljava/lang/String;)Lcom/nokia/mid/iapinfo/AccessPoint;","access":1025,"exceptions":["com/nokia/mid/iapinfo/IAPInfoException"]},
+      {"name":"getAccessPoints","descriptor":"()[Lcom/nokia/mid/iapinfo/AccessPoint;","access":1025,"exceptions":["com/nokia/mid/iapinfo/IAPInfoException"]},
+      {"name":"getConnectionPreferences","descriptor":"()[Lcom/nokia/mid/iapinfo/AccessPoint;","access":1025,"exceptions":["com/nokia/mid/iapinfo/IAPInfoException"]},
+      {"name":"getDestinationNetwork","descriptor":"(I)Lcom/nokia/mid/iapinfo/DestinationNetwork;","access":1025,"exceptions":["com/nokia/mid/iapinfo/IAPInfoException"]},
+      {"name":"getDestinationNetwork","descriptor":"(Ljava/lang/String;)Lcom/nokia/mid/iapinfo/DestinationNetwork;","access":1025,"exceptions":["com/nokia/mid/iapinfo/IAPInfoException"]},
+      {"name":"getDestinationNetworks","descriptor":"()[Lcom/nokia/mid/iapinfo/DestinationNetwork;","access":1025,"exceptions":["com/nokia/mid/iapinfo/IAPInfoException"]},
+      {"name":"getIAPInfo","descriptor":"()Lcom/nokia/mid/iapinfo/IAPInfo;","access":9,"exceptions":["com/nokia/mid/iapinfo/IAPInfoException"]},
+      {"name":"getLastUsedAccessPoint","descriptor":"()Lcom/nokia/mid/iapinfo/AccessPoint;","access":1025,"exceptions":["com/nokia/mid/iapinfo/IAPInfoException"]}
+    ]
+  },
+  {"name":"com/nokia/mid/iapinfo/IAPInfoException","version":196653,"access":33,"superName":"java/lang/Exception","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(ILjava/lang/String;)V","access":1},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1}
+    ]
+  }
+]}

@@ -1,0 +1,5 @@
+{"fallback": true, "compileOnly": true, "classes": [], "extensions": [
+  {"name":"javax/microedition/io/file/FileConnection","provider":"microemu-jsr-75-2.0.4","methods":[
+    {"name":"setWriteable","descriptor":"(Z)V","access":1025}
+  ]}
+]}

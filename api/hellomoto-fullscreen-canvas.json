@@ -1,0 +1,11 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/hellomoto/fullscreen/FullCn","version":48,"access":1057,"superName":"javax/microedition/lcdui/Canvas","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":4},
+      {"name":"getHeight","descriptor":"()I","access":1},
+      {"name":"getWidth","descriptor":"()I","access":1}
+    ]
+  }
+]}

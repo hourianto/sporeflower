@@ -1,0 +1,76 @@
+{"fallback": true, "compileOnly": true, "extensions": [
+  {"name":"com/nokia/mid/impl/jms/device/Device","provider":"nokia-s40-internal-api","methods":[{"name":"getDeviceId","descriptor":"(B)Ljava/lang/String;","access":9},{"name":"handleContent","descriptor":"(Ljava/lang/String;)V","access":9}]}
+], "classes": [
+  {"name":"com/nokia/mid/impl/isa/jam/debug/Application","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"appID","descriptor":"I","access":1},
+      {"name":"midletID","descriptor":"I","access":1},
+      {"name":"name","descriptor":"Ljava/lang/String;","access":1}
+    ],
+    "methods": []
+  },
+  {"name":"com/nokia/mid/impl/isa/jam/debug/JamDebug","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"attachForStreams","descriptor":"(II)Z","access":9},
+      {"name":"detach","descriptor":"()V","access":9},
+      {"name":"getFromNative","descriptor":"()[B","access":9},
+      {"name":"getRunningMIDlets","descriptor":"()[Lcom/nokia/mid/impl/isa/jam/debug/Application;","access":9}
+    ]
+  },
+  {"name":"com/nokia/mid/impl/jms/drm/DRMManager","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"saveContent","descriptor":"(Ljava/io/InputStream;Ljava/lang/String;)Z","access":9}
+    ]
+  },
+  {"name":"com/nokia/mid/s40/bg/BGUtils","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"getArgs","descriptor":"()Ljava/lang/String;","access":9},
+      {"name":"getRunningMIDlets","descriptor":"(Ljava/lang/String;Ljava/lang/String;)[I","access":9},
+      {"name":"isBGMIDletResident","descriptor":"()Z","access":9},
+      {"name":"isIEServerResident","descriptor":"()Z","access":9},
+      {"name":"launchIEMIDlet","descriptor":"(Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;)Z","access":9},
+      {"name":"loadIEMIDlet","descriptor":"(I)Z","access":9},
+      {"name":"loadIEMIDlet","descriptor":"(ILjava/lang/String;)Z","access":9},
+      {"name":"removeIESuiteLifecycleListener","descriptor":"(Ljava/lang/String;Ljava/lang/String;)V","access":9},
+      {"name":"setBGMIDletResident","descriptor":"(Z)V","access":9},
+      {"name":"setIEServerResident","descriptor":"(Z)V","access":9},
+      {"name":"setIESuiteLifecycleListener","descriptor":"(Ljava/lang/String;Ljava/lang/String;Lcom/nokia/mid/s40/bg/IESuiteLifecycleListener;)V","access":9},
+      {"name":"setMIDletProperty","descriptor":"(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;","access":9}
+    ]
+  },
+  {"name":"com/nokia/mid/s40/bg/IESuiteLifecycleListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"MIDLET_STARTED","descriptor":"I","access":25,"constant":"0"},
+      {"name":"MIDLET_STOPPED","descriptor":"I","access":25,"constant":"1"}
+    ],
+    "methods": [
+      {"name":"notifyMIDletLifecycleEvent","descriptor":"(ILjava/lang/String;Ljava/lang/String;I)V","access":1025}
+    ]
+  },
+  {"name":"com/nokia/mid/s40/lcdui/SharedLocalProtocolImage","version":46,"access":49,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"beginUpdate","descriptor":"()Ljavax/microedition/lcdui/Graphics;","access":17},
+      {"name":"beginUpdateAndClear","descriptor":"()Ljavax/microedition/lcdui/Graphics;","access":17},
+      {"name":"canUpdate","descriptor":"()Z","access":17},
+      {"name":"create","descriptor":"(Ljavax/microedition/io/Connection;II)Lcom/nokia/mid/s40/lcdui/SharedLocalProtocolImage;","access":9},
+      {"name":"create","descriptor":"(Ljavax/microedition/io/Connection;III)Lcom/nokia/mid/s40/lcdui/SharedLocalProtocolImage;","access":9},
+      {"name":"createFromURI","descriptor":"(Ljavax/microedition/io/Connection;Ljava/lang/String;)Lcom/nokia/mid/s40/lcdui/SharedLocalProtocolImage;","access":9},
+      {"name":"dispose","descriptor":"()V","access":17},
+      {"name":"drawImage","descriptor":"(Ljavax/microedition/lcdui/Graphics;III)V","access":17},
+      {"name":"endUpdate","descriptor":"()V","access":17},
+      {"name":"getAsImage","descriptor":"()Ljavax/microedition/lcdui/Image;","access":17},
+      {"name":"getHeight","descriptor":"()I","access":17},
+      {"name":"getURI","descriptor":"()Ljava/lang/String;","access":17},
+      {"name":"getWidth","descriptor":"()I","access":17},
+      {"name":"isMutable","descriptor":"()Z","access":17}
+    ]
+  }
+]}

@@ -1,0 +1,71 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/qualcomm/midp/ams/PublicAMSInterface","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getMediaType","descriptor":"()Ljava/lang/String;","access":9},
+      {"name":"getReferringURI","descriptor":"()Ljava/lang/String;","access":9},
+      {"name":"getSchemeOrObjectURI","descriptor":"()Ljava/lang/String;","access":9}
+    ]
+  },
+  {"name":"com/qualcomm/qjae/gps/Gps","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"cancelRequest","descriptor":"()V","access":9},
+      {"name":"getDecimalString","descriptor":"(II)Ljava/lang/String;","access":9},
+      {"name":"getQoS","descriptor":"()I","access":9},
+      {"name":"requestPosition","descriptor":"(I)V","access":9},
+      {"name":"requestPosition","descriptor":"(II)V","access":9},
+      {"name":"requestPositionTrack","descriptor":"(II)V","access":9},
+      {"name":"requestPositionTrack","descriptor":"(III)V","access":9},
+      {"name":"requestPositionTrack","descriptor":"(IIII)V","access":9},
+      {"name":"setCustomServerConfig","descriptor":"(IS)V","access":9},
+      {"name":"setOptimizationType","descriptor":"(I)V","access":9},
+      {"name":"setQoS","descriptor":"(I)V","access":9},
+      {"name":"setServerType","descriptor":"(I)V","access":9},
+      {"name":"setTransportProtocol","descriptor":"(I)V","access":9},
+      {"name":"startSession","descriptor":"(Lcom/qualcomm/qjae/gps/GpsEventListener;)V","access":9},
+      {"name":"stopSession","descriptor":"()V","access":9}
+    ]
+  },
+  {"name":"com/qualcomm/qjae/gps/GpsErrorEvent","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getMessage","descriptor":"()Ljava/lang/String;","access":1025}
+    ]
+  },
+  {"name":"com/qualcomm/qjae/gps/GpsEvent","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/qualcomm/qjae/gps/GpsEventListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"handleEvent","descriptor":"(Lcom/qualcomm/qjae/gps/GpsEvent;)V","access":1025}
+    ]
+  },
+  {"name":"com/qualcomm/qjae/gps/GpsPositionEvent","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getAltitude","descriptor":"()I","access":1025},
+      {"name":"getHeading","descriptor":"()I","access":1025},
+      {"name":"getLatitude","descriptor":"()I","access":1025},
+      {"name":"getLongitude","descriptor":"()I","access":1025},
+      {"name":"getPositionUncertaintyAlong","descriptor":"()I","access":1025},
+      {"name":"getPositionUncertaintyAltitude","descriptor":"()I","access":1025},
+      {"name":"getPositionUncertaintyAngle","descriptor":"()I","access":1025},
+      {"name":"getPositionUncertaintyPerpendicular","descriptor":"()I","access":1025},
+      {"name":"getTimeStamp","descriptor":"()Ljava/lang/String;","access":1025},
+      {"name":"getVelocityHorizontal","descriptor":"()I","access":1025},
+      {"name":"getVelocityVertical","descriptor":"()I","access":1025},
+      {"name":"isAltitudeAvailable","descriptor":"()Z","access":1025},
+      {"name":"isVelocityAvailable","descriptor":"()Z","access":1025}
+    ]
+  }
+]}

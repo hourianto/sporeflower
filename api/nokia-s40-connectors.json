@@ -1,0 +1,18 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"salib/nokia/mid/s40/io/Connector","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"open","descriptor":"(Ljava/lang/String;)Ljavax/microedition/io/Connection;","access":9},
+      {"name":"open","descriptor":"(Ljava/lang/String;IZ)Ljavax/microedition/io/Connection;","access":9}
+    ]
+  },
+  {"name":"stub/nokia/mid/s40/io/Connector","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"open","descriptor":"(Ljava/lang/String;)Ljavax/microedition/io/Connection;","access":9},
+      {"name":"open","descriptor":"(Ljava/lang/String;IZ)Ljavax/microedition/io/Connection;","access":9}
+    ]
+  }
+]}

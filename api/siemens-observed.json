@@ -1,0 +1,334 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/siemens/mp/MIDlet","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"getAppProperty","descriptor":"(Ljava/lang/String;)Ljava/lang/String;","access":9},
+      {"name":"getCommandLine","descriptor":"()[Ljava/lang/String;","access":9},
+      {"name":"getSupportedProtocols","descriptor":"()[Ljava/lang/String;","access":9},
+      {"name":"notifyDestroyed","descriptor":"()V","access":9},
+      {"name":"notifyPaused","descriptor":"()V","access":9},
+      {"name":"platformRequest","descriptor":"(Ljava/lang/String;)Z","access":25,"exceptions":["javax/microedition/io/ConnectionNotFoundException","com/siemens/mp/NotAllowedException"]}
+    ]
+  },
+  {"name":"com/siemens/mp/effect/EffectManager","version":196653,"access":49,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"createPlayer","descriptor":"(I)Lcom/siemens/mp/effect/EffectPlayer;","access":9}
+    ]
+  },
+  {"name":"com/siemens/mp/effect/EffectPlayer","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":["javax/microedition/media/Player"],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"setMaxPlayTime","descriptor":"(I)V","access":1025}
+    ]
+  },
+  {"name":"com/siemens/mp/lcdui/Canvas","version":52,"access":1057,"superName":"javax/microedition/lcdui/Canvas","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"setCenterKeyIcon","descriptor":"(C)V","access":1},
+      {"name":"setCenterKeyIcon","descriptor":"(Ljavax/microedition/lcdui/Canvas;C)V","access":9},
+      {"name":"setFullScreenMode","descriptor":"(Z)V","access":1}
+    ]
+  },
+  {"name":"com/siemens/mp/lcdui/CharSearchListener","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"searchInputFieldChanged","descriptor":"(Lcom/siemens/mp/lcdui/XList;Ljava/lang/String;)V","access":1025}
+    ]
+  },
+  {"name":"com/siemens/mp/lcdui/Displayable","version":52,"access":1057,"superName":"javax/microedition/lcdui/Displayable","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"setHeadlineIcon","descriptor":"(Ljavax/microedition/lcdui/Displayable;Ljavax/microedition/lcdui/Image;)V","access":9},
+      {"name":"setHeadlineRightText","descriptor":"(Ljavax/microedition/lcdui/Displayable;Ljava/lang/String;)V","access":9},
+      {"name":"setPopupFlag","descriptor":"(Ljavax/microedition/lcdui/Displayable;Z)V","access":9},
+      {"name":"setSoftkeyCommand","descriptor":"(Ljavax/microedition/lcdui/Displayable;ILjavax/microedition/lcdui/Command;)V","access":9}
+    ]
+  },
+  {"name":"com/siemens/mp/lcdui/Form","version":52,"access":33,"superName":"javax/microedition/lcdui/Form","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;[Ljavax/microedition/lcdui/Item;)V","access":1},
+      {"name":"appendStaticItem","descriptor":"(Ljavax/microedition/lcdui/Item;)I","access":1},
+      {"name":"getKeyAction","descriptor":"(I)I","access":1},
+      {"name":"setKeyDispatcher","descriptor":"(Lcom/siemens/mp/lcdui/KeyDispatcher;)V","access":1}
+    ]
+  },
+  {"name":"com/siemens/mp/lcdui/Graphics","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"setAreaColor","descriptor":"(Ljavax/microedition/lcdui/Graphics;IIIII)V","access":9},
+      {"name":"setLightOff","descriptor":"()V","access":9},
+      {"name":"setLightOn","descriptor":"()V","access":9}
+    ]
+  },
+  {"name":"com/siemens/mp/lcdui/Image","version":196653,"access":33,"superName":"com/siemens/mp/ui/Image","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"clipAndScaleImage","descriptor":"(Ljavax/microedition/lcdui/Image;IIIIII)Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"createImageFromFile","descriptor":"(Ljava/lang/String;II)Ljavax/microedition/lcdui/Image;","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"createImageFromFile","descriptor":"(Ljava/lang/String;Z)Ljavax/microedition/lcdui/Image;","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"getPixelColor","descriptor":"(Ljavax/microedition/lcdui/Image;II)I","access":9,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"setPixelColor","descriptor":"(Ljavax/microedition/lcdui/Image;III)V","access":9,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"writeBmpToFile","descriptor":"(Ljavax/microedition/lcdui/Image;Ljava/lang/String;)V","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"writeImageToFile","descriptor":"(Ljavax/microedition/lcdui/Image;Ljava/lang/String;I)V","access":9}
+    ]
+  },
+  {"name":"com/siemens/mp/lcdui/Menu","version":52,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"getMenuBackgroundImage","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9}
+    ]
+  },
+  {"name":"com/siemens/mp/lcdui/TextField","version":196653,"access":33,"superName":"javax/microedition/lcdui/TextField","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;Ljava/lang/String;II)V","access":1}
+    ]
+  },
+  {"name":"com/siemens/mp/lcdui/XList","version":196653,"access":33,"superName":"javax/microedition/lcdui/List","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;ILcom/siemens/mp/lcdui/XListConfig;)V","access":1},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;I[Ljava/lang/String;[Ljavax/microedition/lcdui/Image;Lcom/siemens/mp/lcdui/XListConfig;)V","access":1},
+      {"name":"setCharSearchListener","descriptor":"(Lcom/siemens/mp/lcdui/CharSearchListener;)V","access":1},
+      {"name":"setSelectedIndexAfterCharSearchCallback","descriptor":"(I)V","access":1},
+      {"name":"setXListStateListener","descriptor":"(Lcom/siemens/mp/lcdui/XListStateListener;)V","access":1}
+    ]
+  },
+  {"name":"com/siemens/mp/lcdui/XListConfig","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"setFlag","descriptor":"(IZ)V","access":1}
+    ]
+  },
+  {"name":"com/siemens/mp/lcdui/XListStateListener","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"highlightStateChanged","descriptor":"(Lcom/siemens/mp/lcdui/XList;I)V","access":1025}
+    ]
+  },
+  {"name":"com/siemens/mp/pim/Contact","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":["com/siemens/mp/pim/PIMItem"],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getPreferredIndex","descriptor":"(I)I","access":1025}
+    ]
+  },
+  {"name":"com/siemens/mp/pim/ContactList","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":["com/siemens/mp/pim/PIMList"],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"createContact","descriptor":"()Lcom/siemens/mp/pim/Contact;","access":1025},
+      {"name":"importContact","descriptor":"(Lcom/siemens/mp/pim/Contact;)Lcom/siemens/mp/pim/Contact;","access":1025},
+      {"name":"removeContact","descriptor":"(Lcom/siemens/mp/pim/Contact;)V","access":1025}
+    ]
+  },
+  {"name":"com/siemens/mp/pim/Event","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":["com/siemens/mp/pim/PIMItem"],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getRepeat","descriptor":"()Lcom/siemens/mp/pim/RepeatRule;","access":1025},
+      {"name":"setRepeat","descriptor":"(Lcom/siemens/mp/pim/RepeatRule;)V","access":1025}
+    ]
+  },
+  {"name":"com/siemens/mp/pim/EventList","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":["com/siemens/mp/pim/PIMList"],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"createEvent","descriptor":"()Lcom/siemens/mp/pim/Event;","access":1025},
+      {"name":"getSupportedRepeatRuleFields","descriptor":"(I)[I","access":1025},
+      {"name":"importEvent","descriptor":"(Lcom/siemens/mp/pim/Event;)Lcom/siemens/mp/pim/Event;","access":1025},
+      {"name":"items","descriptor":"(IJJZ)Ljava/util/Enumeration;","access":1025},
+      {"name":"removeEvent","descriptor":"(Lcom/siemens/mp/pim/Event;)V","access":1025}
+    ]
+  },
+  {"name":"com/siemens/mp/pim/PIM","version":196653,"access":1057,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"fromSerialFormat","descriptor":"(Ljava/io/InputStream;Ljava/lang/String;)[Lcom/siemens/mp/pim/PIMItem;","access":1},
+      {"name":"getInstance","descriptor":"()Lcom/siemens/mp/pim/PIM;","access":9},
+      {"name":"listPIMLists","descriptor":"(I)[Ljava/lang/String;","access":1},
+      {"name":"openPIMList","descriptor":"(II)Lcom/siemens/mp/pim/PIMList;","access":1},
+      {"name":"openPIMList","descriptor":"(IILjava/lang/String;)Lcom/siemens/mp/pim/PIMList;","access":1},
+      {"name":"supportedSerialFormats","descriptor":"(I)[Ljava/lang/String;","access":1},
+      {"name":"toSerialFormat","descriptor":"(Lcom/siemens/mp/pim/PIMItem;Ljava/io/OutputStream;Ljava/lang/String;Ljava/lang/String;)V","access":1}
+    ]
+  },
+  {"name":"com/siemens/mp/pim/PIMItem","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"addBinary","descriptor":"(II[BII)V","access":1025},
+      {"name":"addBoolean","descriptor":"(IIZ)V","access":1025},
+      {"name":"addDate","descriptor":"(IIJ)V","access":1025},
+      {"name":"addInt","descriptor":"(III)V","access":1025},
+      {"name":"addString","descriptor":"(IILjava/lang/String;)V","access":1025},
+      {"name":"addStringArray","descriptor":"(II[Ljava/lang/String;)V","access":1025},
+      {"name":"addToCategory","descriptor":"(Ljava/lang/String;)V","access":1025},
+      {"name":"commit","descriptor":"()V","access":1025},
+      {"name":"countValues","descriptor":"(I)I","access":1025},
+      {"name":"getAttributes","descriptor":"(II)I","access":1025},
+      {"name":"getBinary","descriptor":"(II)[B","access":1025},
+      {"name":"getBoolean","descriptor":"(II)Z","access":1025},
+      {"name":"getCategories","descriptor":"()[Ljava/lang/String;","access":1025},
+      {"name":"getDate","descriptor":"(II)J","access":1025},
+      {"name":"getFields","descriptor":"()[I","access":1025},
+      {"name":"getInt","descriptor":"(II)I","access":1025},
+      {"name":"getPIMList","descriptor":"()Lcom/siemens/mp/pim/PIMList;","access":1025},
+      {"name":"getString","descriptor":"(II)Ljava/lang/String;","access":1025},
+      {"name":"getStringArray","descriptor":"(II)[Ljava/lang/String;","access":1025},
+      {"name":"isModified","descriptor":"()Z","access":1025},
+      {"name":"maxCategories","descriptor":"()I","access":1025},
+      {"name":"removeFromCategory","descriptor":"(Ljava/lang/String;)V","access":1025},
+      {"name":"removeValue","descriptor":"(II)V","access":1025},
+      {"name":"setBinary","descriptor":"(III[BII)V","access":1025},
+      {"name":"setBoolean","descriptor":"(IIIZ)V","access":1025},
+      {"name":"setDate","descriptor":"(IIIJ)V","access":1025},
+      {"name":"setInt","descriptor":"(IIII)V","access":1025},
+      {"name":"setString","descriptor":"(IIILjava/lang/String;)V","access":1025},
+      {"name":"setStringArray","descriptor":"(III[Ljava/lang/String;)V","access":1025}
+    ]
+  },
+  {"name":"com/siemens/mp/pim/PIMList","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"addCategory","descriptor":"(Ljava/lang/String;)V","access":1025},
+      {"name":"close","descriptor":"()V","access":1025},
+      {"name":"deleteCategory","descriptor":"(Ljava/lang/String;Z)V","access":1025},
+      {"name":"getArrayElementLabel","descriptor":"(II)Ljava/lang/String;","access":1025},
+      {"name":"getAttributeLabel","descriptor":"(I)Ljava/lang/String;","access":1025},
+      {"name":"getCategories","descriptor":"()[Ljava/lang/String;","access":1025},
+      {"name":"getFieldDataType","descriptor":"(I)I","access":1025},
+      {"name":"getFieldLabel","descriptor":"(I)Ljava/lang/String;","access":1025},
+      {"name":"getName","descriptor":"()Ljava/lang/String;","access":1025},
+      {"name":"getSupportedArrayElements","descriptor":"(I)[I","access":1025},
+      {"name":"getSupportedAttributes","descriptor":"(I)[I","access":1025},
+      {"name":"getSupportedFields","descriptor":"()[I","access":1025},
+      {"name":"isCategory","descriptor":"(Ljava/lang/String;)Z","access":1025},
+      {"name":"isSupportedArrayElement","descriptor":"(II)Z","access":1025},
+      {"name":"isSupportedAttribute","descriptor":"(II)Z","access":1025},
+      {"name":"isSupportedField","descriptor":"(I)Z","access":1025},
+      {"name":"items","descriptor":"()Ljava/util/Enumeration;","access":1025},
+      {"name":"items","descriptor":"(Lcom/siemens/mp/pim/PIMItem;)Ljava/util/Enumeration;","access":1025},
+      {"name":"items","descriptor":"(Ljava/lang/String;)Ljava/util/Enumeration;","access":1025},
+      {"name":"itemsByCategory","descriptor":"(Ljava/lang/String;)Ljava/util/Enumeration;","access":1025},
+      {"name":"maxCategories","descriptor":"()I","access":1025},
+      {"name":"maxValues","descriptor":"(I)I","access":1025},
+      {"name":"renameCategory","descriptor":"(Ljava/lang/String;Ljava/lang/String;)V","access":1025},
+      {"name":"stringArraySize","descriptor":"(I)I","access":1025}
+    ]
+  },
+  {"name":"com/siemens/mp/pim/RepeatRule","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"addExceptDate","descriptor":"(J)V","access":1},
+      {"name":"dates","descriptor":"(JJJ)Ljava/util/Enumeration;","access":1},
+      {"name":"equals","descriptor":"(Ljava/lang/Object;)Z","access":1},
+      {"name":"getDate","descriptor":"(I)J","access":1},
+      {"name":"getExceptDates","descriptor":"()Ljava/util/Enumeration;","access":1},
+      {"name":"getFields","descriptor":"()[I","access":1},
+      {"name":"getIndex","descriptor":"(I[I)I","access":9},
+      {"name":"getInt","descriptor":"(I)I","access":1},
+      {"name":"removeExceptDate","descriptor":"(J)V","access":1},
+      {"name":"setDate","descriptor":"(IJ)V","access":1},
+      {"name":"setInt","descriptor":"(II)V","access":1}
+    ]
+  },
+  {"name":"com/siemens/mp/pim/ToDo","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":["com/siemens/mp/pim/PIMItem"],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/siemens/mp/pim/ToDoList","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":["com/siemens/mp/pim/PIMList"],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"createToDo","descriptor":"()Lcom/siemens/mp/pim/ToDo;","access":1025},
+      {"name":"importToDo","descriptor":"(Lcom/siemens/mp/pim/ToDo;)Lcom/siemens/mp/pim/ToDo;","access":1025},
+      {"name":"items","descriptor":"(IJJ)Ljava/util/Enumeration;","access":1025},
+      {"name":"removeToDo","descriptor":"(Lcom/siemens/mp/pim/ToDo;)V","access":1025}
+    ]
+  },
+  {"name":"com/siemens/mp/resource/Resource","version":52,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"getAnimation","descriptor":"(Ljava/lang/String;)[Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"getBackgroundImage","descriptor":"(I)Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"getBitmap","descriptor":"(Ljava/lang/String;)Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"getCenterKeyIcon","descriptor":"(I)C","access":9},
+      {"name":"getColor","descriptor":"(I)I","access":9},
+      {"name":"getLocalizedText","descriptor":"(Ljava/lang/String;)Ljava/lang/String;","access":9},
+      {"name":"getMenuText","descriptor":"(Ljava/lang/String;)Ljava/lang/String;","access":9},
+      {"name":"getSpecialCharacter","descriptor":"(I)C","access":9},
+      {"name":"isApplicationAvailable","descriptor":"(Ljava/lang/String;)Z","access":9}
+    ]
+  },
+  {"name":"com/siemens/mp/wireless/messaging/MessageConnection","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":["javax/wireless/messaging/MessageConnection"],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"close","descriptor":"()V","access":1025},
+      {"name":"newMessage","descriptor":"(Ljava/lang/String;)Ljavax/wireless/messaging/Message;","access":1025},
+      {"name":"send","descriptor":"(Ljavax/wireless/messaging/Message;)V","access":1025}
+    ]
+  },
+  {"name":"com/siemens/mp/wireless/messaging/MessagePart","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/io/InputStream;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V","access":1},
+      {"name":"<init>","descriptor":"([BLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V","access":1},
+      {"name":"getLength","descriptor":"()I","access":1}
+    ]
+  },
+  {"name":"com/siemens/mp/wireless/messaging/MultipartMessage","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":["javax/wireless/messaging/Message"],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"addAddress","descriptor":"(Ljava/lang/String;Ljava/lang/String;)Z","access":1025},
+      {"name":"addMessagePart","descriptor":"(Lcom/siemens/mp/wireless/messaging/MessagePart;)V","access":1025},
+      {"name":"getSubject","descriptor":"()Ljava/lang/String;","access":1025},
+      {"name":"removeAddresses","descriptor":"()V","access":1025},
+      {"name":"setAddress","descriptor":"(Ljava/lang/String;)V","access":1025},
+      {"name":"setSubject","descriptor":"(Ljava/lang/String;)V","access":1025}
+    ]
+  },
+  {"name":"com/siemens/mp/xml/Parser","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"parseFileXML","descriptor":"(Ljava/lang/String;)V","access":1},
+      {"name":"parseHttpXML","descriptor":"(Ljavax/microedition/io/HttpConnection;)V","access":1}
+    ]
+  }
+]}

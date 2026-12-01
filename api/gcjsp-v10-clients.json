@@ -1,0 +1,88 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/gcjsp/v10/graphics/sprite/SpriteCanvas","version":46,"access":1057,"superName":"javax/microedition/lcdui/Canvas","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(II)V","access":1},
+      {"name":"copyArea","descriptor":"(IIIIII)V","access":1},
+      {"name":"copyFullScreen","descriptor":"(II)V","access":1},
+      {"name":"createCharacterCommand","descriptor":"(IZIZZI)S","access":9},
+      {"name":"createFrameBuffer","descriptor":"(II)V","access":1},
+      {"name":"disposeFrameBuffer","descriptor":"()V","access":1},
+      {"name":"drawFrameBuffer","descriptor":"(II)V","access":1},
+      {"name":"drawSpriteChar","descriptor":"(SSS)V","access":1},
+      {"name":"getVirtualHeight","descriptor":"()I","access":9},
+      {"name":"getVirtualWidth","descriptor":"()I","access":9},
+      {"name":"setPalette","descriptor":"(II)V","access":1},
+      {"name":"setPattern","descriptor":"(I[B)V","access":1}
+    ]
+  },
+  {"name":"com/gcjsp/v10/sound/Sound","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1},
+      {"name":"<init>","descriptor":"([B)V","access":1}
+    ]
+  },
+  {"name":"com/gcjsp/v10/sound/SoundPlayer","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"disposePlayer","descriptor":"()V","access":1},
+      {"name":"disposeTrack","descriptor":"(Lcom/gcjsp/v10/sound/SoundTrack;)V","access":1},
+      {"name":"getPlayer","descriptor":"()Lcom/gcjsp/v10/sound/SoundPlayer;","access":9},
+      {"name":"getTrack","descriptor":"()Lcom/gcjsp/v10/sound/SoundTrack;","access":1},
+      {"name":"getTrack","descriptor":"(I)Lcom/gcjsp/v10/sound/SoundTrack;","access":1},
+      {"name":"getTrackCount","descriptor":"()I","access":1},
+      {"name":"kill","descriptor":"()V","access":1},
+      {"name":"pause","descriptor":"()V","access":1},
+      {"name":"resume","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/gcjsp/v10/sound/SoundTrack","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getID","descriptor":"()I","access":1},
+      {"name":"getPanpot","descriptor":"()I","access":1},
+      {"name":"getSound","descriptor":"()Lcom/gcjsp/v10/sound/Sound;","access":1},
+      {"name":"getState","descriptor":"()I","access":1},
+      {"name":"getSyncMaster","descriptor":"()Lcom/gcjsp/v10/sound/SoundTrack;","access":1},
+      {"name":"getVolume","descriptor":"()I","access":1},
+      {"name":"isMute","descriptor":"()Z","access":1},
+      {"name":"mute","descriptor":"(Z)V","access":1},
+      {"name":"pause","descriptor":"()V","access":1},
+      {"name":"play","descriptor":"()V","access":1},
+      {"name":"play","descriptor":"(I)V","access":1},
+      {"name":"removeSound","descriptor":"()V","access":1},
+      {"name":"resume","descriptor":"()V","access":1},
+      {"name":"setEventListener","descriptor":"(Lcom/gcjsp/v10/sound/SoundTrackListener;)V","access":1},
+      {"name":"setPanpot","descriptor":"(I)V","access":1},
+      {"name":"setSound","descriptor":"(Lcom/gcjsp/v10/sound/Sound;)V","access":1},
+      {"name":"setSubjectTo","descriptor":"(Lcom/gcjsp/v10/sound/SoundTrack;)V","access":1},
+      {"name":"setVolume","descriptor":"(I)V","access":1},
+      {"name":"stop","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/gcjsp/v10/sound/SoundTrackListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"eventOccurred","descriptor":"(I)V","access":1025}
+    ]
+  },
+  {"name":"com/gcjsp/v10/system/device/DeviceControl","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"blink","descriptor":"(III)V","access":1},
+      {"name":"getDefaultDeviceControl","descriptor":"()Lcom/gcjsp/v10/system/device/DeviceControl;","access":9},
+      {"name":"getDeviceState","descriptor":"(I)I","access":1},
+      {"name":"getKeyRepeatState","descriptor":"(I)Z","access":1},
+      {"name":"isDeviceActive","descriptor":"(I)Z","access":1},
+      {"name":"setDeviceActive","descriptor":"(IZ)Z","access":1},
+      {"name":"setKeyRepeatState","descriptor":"(IZ)Z","access":1}
+    ]
+  }
+]}

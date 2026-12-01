@@ -1,0 +1,26 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/qq/sms/QQSMS","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljavax/microedition/midlet/MIDlet;)V","access":1},
+      {"name":"decodeString","descriptor":"(Ljava/lang/String;)Ljava/lang/String;","access":9},
+      {"name":"getChannelFirst","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getChannelSecond","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getDoCodesLength","descriptor":"()I","access":1},
+      {"name":"getDoFeeCode","descriptor":"(II)[Ljava/lang/String;","access":1},
+      {"name":"getFeeMode","descriptor":"()I","access":1},
+      {"name":"getFreeCode","descriptor":"()[Ljava/lang/String;","access":1},
+      {"name":"getGameCenterName","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getGameCenterUrl","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getInterChannel","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getLogoFlag","descriptor":"()Z","access":1},
+      {"name":"getLogoLinkRecommend","descriptor":"()[I","access":1},
+      {"name":"getQQ","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getQqGameCenterLinkFlag","descriptor":"()Z","access":1},
+      {"name":"getTerm","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getWellRecommendFlag","descriptor":"()Z","access":1},
+      {"name":"requestSMS","descriptor":"(I)[Ljava/lang/String;","access":1}
+    ]
+  }
+]}

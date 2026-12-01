@@ -1,0 +1,181 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/infusio/ege/game/ExtendedSprite","version":46,"access":33,"superName":"com/infusio/ege/game/Sprite","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"defineReferencePixel","descriptor":"(II)V","access":1},
+      {"name":"nextFrame","descriptor":"()V","access":1},
+      {"name":"paint","descriptor":"(Ljavax/microedition/lcdui/Graphics;)V","access":1}
+    ]
+  },
+  {"name":"com/infusio/ege/game/FlashSprite","version":46,"access":33,"superName":"com/infusio/ege/game/ExtendedSprite","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"delete","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/infusio/ege/game/GraphicsFX","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"doMosaic","descriptor":"(Ljavax/microedition/lcdui/Graphics;Lcom/infusio/ege/game/Image;III)V","access":9}
+    ]
+  },
+  {"name":"com/infusio/ege/game/Image","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"createImage","descriptor":"(Ljavax/microedition/lcdui/Image;)Lcom/infusio/ege/game/Image;","access":9},
+      {"name":"getHeight","descriptor":"()I","access":1},
+      {"name":"getImage","descriptor":"()Ljavax/microedition/lcdui/Image;","access":1}
+    ]
+  },
+  {"name":"com/infusio/ege/game/ImageSprite","version":46,"access":33,"superName":"com/infusio/ege/game/ExtendedSprite","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/infusio/ege/game/IndexedImage","version":46,"access":33,"superName":"com/infusio/ege/game/Image","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/infusio/ege/game/Layer","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getHeight","descriptor":"()I","access":1},
+      {"name":"getWidth","descriptor":"()I","access":1}
+    ]
+  },
+  {"name":"com/infusio/ege/game/Resource","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getFlashSprite","descriptor":"(I)Lcom/infusio/ege/game/FlashSprite;","access":9},
+      {"name":"getImage","descriptor":"(I)Lcom/infusio/ege/game/Image;","access":9},
+      {"name":"getImageSprite","descriptor":"(I)Lcom/infusio/ege/game/ImageSprite;","access":9},
+      {"name":"getIndexedImage","descriptor":"(I)Lcom/infusio/ege/game/IndexedImage;","access":9},
+      {"name":"getRaw","descriptor":"(I)[B","access":9},
+      {"name":"getResource","descriptor":"(I)Ljava/io/InputStream;","access":9},
+      {"name":"getSound","descriptor":"(I)Ljavax/microedition/media/Player;","access":9},
+      {"name":"getString","descriptor":"(II)Ljava/lang/String;","access":9},
+      {"name":"getStrings","descriptor":"(I)[Ljava/lang/String;","access":9},
+      {"name":"getType","descriptor":"(I)I","access":9}
+    ]
+  },
+  {"name":"com/infusio/ege/game/Sprite","version":46,"access":33,"superName":"com/infusio/ege/game/Layer","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"setRefPixelPosition","descriptor":"(II)V","access":1}
+    ]
+  },
+  {"name":"com/infusio/ege/toolkit/BitField","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(I)V","access":1},
+      {"name":"<init>","descriptor":"([BII)V","access":1},
+      {"name":"getBit","descriptor":"(I)I","access":1},
+      {"name":"getBytes","descriptor":"()[B","access":1},
+      {"name":"getPos","descriptor":"()I","access":1},
+      {"name":"getSize","descriptor":"()I","access":1},
+      {"name":"read","descriptor":"(I)I","access":1},
+      {"name":"readString","descriptor":"(I)Ljava/lang/String;","access":1},
+      {"name":"setBit","descriptor":"(II)V","access":1},
+      {"name":"write","descriptor":"(II)V","access":1},
+      {"name":"writeByte","descriptor":"(B)V","access":1},
+      {"name":"writeInt","descriptor":"(I)V","access":1},
+      {"name":"writeShort","descriptor":"(S)V","access":1},
+      {"name":"writeString","descriptor":"(Ljava/lang/String;)V","access":1},
+      {"name":"writeString","descriptor":"(Ljava/lang/String;I)V","access":1}
+    ]
+  },
+  {"name":"com/infusio/ege/toolkit/CanvasUtils","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"writeMultiLine","descriptor":"(Ljavax/microedition/lcdui/Graphics;ILjava/lang/String;Ljavax/microedition/lcdui/Font;I)I","access":9}
+    ]
+  },
+  {"name":"com/infusio/ege/toolkit/CommandActionThread","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"setCurrent","descriptor":"(Ljavax/microedition/lcdui/Display;Ljavax/microedition/lcdui/Displayable;Ljavax/microedition/lcdui/CommandListener;)V","access":9}
+    ]
+  },
+  {"name":"com/infusio/ege/toolkit/CommandLineConstants","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/infusio/ege/toolkit/ExenMIDlet","version":46,"access":33,"superName":"javax/microedition/midlet/MIDlet","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"destroyApp","descriptor":"(Z)V","access":1},
+      {"name":"getArgument","descriptor":"(Ljava/lang/String;)Ljava/lang/String;","access":1},
+      {"name":"getArgumentList","descriptor":"()Ljava/util/Enumeration;","access":1},
+      {"name":"getCurrentLanguage","descriptor":"()Ljava/lang/String;","access":9},
+      {"name":"getGameName","descriptor":"(I)Ljava/lang/String;","access":9},
+      {"name":"getMappedKeyCode","descriptor":"(I)I","access":9},
+      {"name":"getMode","descriptor":"()I","access":1},
+      {"name":"getNickname","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getPriceString","descriptor":"(I)Ljava/lang/String;","access":9},
+      {"name":"initiateDownload","descriptor":"(IBZ)V","access":1},
+      {"name":"isNicknameSet","descriptor":"()Z","access":1},
+      {"name":"pauseApp","descriptor":"()V","access":4},
+      {"name":"setNickname","descriptor":"(Ljava/lang/String;)V","access":1},
+      {"name":"startApp","descriptor":"()V","access":4},
+      {"name":"switchToFullMode","descriptor":"()Z","access":1}
+    ]
+  },
+  {"name":"com/infusio/ege/toolkit/GameRecommender","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljavax/microedition/lcdui/Display;Ljavax/microedition/lcdui/Displayable;Ljavax/microedition/lcdui/CommandListener;Ljava/lang/String;I)V","access":1},
+      {"name":"displayRecommendGame","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/infusio/ege/toolkit/InteractionManager","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"receiveAll","descriptor":"()[Lcom/infusio/ege/toolkit/TLV;","access":9},
+      {"name":"sendInteraction","descriptor":"([Lcom/infusio/ege/toolkit/TLV;ILcom/infusio/ege/toolkit/InteractionSentListener;)V","access":9},
+      {"name":"setReceivedListener","descriptor":"(Lcom/infusio/ege/toolkit/InteractionReceivedListener;)V","access":9}
+    ]
+  },
+  {"name":"com/infusio/ege/toolkit/InteractionReceivedListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/infusio/ege/toolkit/InteractionSentListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/infusio/ege/toolkit/TLV","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(II)V","access":1},
+      {"name":"<init>","descriptor":"(IILcom/infusio/ege/toolkit/BitField;)V","access":1},
+      {"name":"getData","descriptor":"()Lcom/infusio/ege/toolkit/BitField;","access":1},
+      {"name":"getPriceLevel","descriptor":"()I","access":1},
+      {"name":"getTag","descriptor":"()I","access":1}
+    ]
+  }
+]}

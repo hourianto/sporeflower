@@ -1,0 +1,11 @@
+{"fallback": true, "classes": [
+  {"name":"com/pantech/titan/PantechAudio","version":52,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(ILjava/lang/String;)V","access":1},
+      {"name":"start","descriptor":"(II)V","access":1},
+      {"name":"stop","descriptor":"()V","access":1}
+    ]
+  }
+]}

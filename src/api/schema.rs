@@ -7,7 +7,22 @@ use serde::Deserialize;
 pub struct Catalog {
     #[serde(default)]
     pub fallback: bool,
+    #[serde(default, rename = "compileOnly")]
+    pub compile_only: bool,
+    #[serde(default)]
+    pub extensions: Vec<Extension>,
     pub classes: Vec<Class>,
+}
+
+#[derive(Debug, Deserialize)]
+#[allow(dead_code)]
+pub struct Extension {
+    pub name: String,
+    pub provider: String,
+    #[serde(default)]
+    pub fields: Vec<Field>,
+    #[serde(default)]
+    pub methods: Vec<Method>,
 }
 
 #[derive(Debug, Deserialize)]

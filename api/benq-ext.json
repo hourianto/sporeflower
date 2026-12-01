@@ -1,0 +1,27 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/benq/ext/BackLight","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"off","descriptor":"()V","access":9},
+      {"name":"on","descriptor":"()V","access":9}
+    ]
+  },
+  {"name":"com/benq/ext/Melody","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"([B)V","access":1},
+      {"name":"play","descriptor":"(I)Z","access":1},
+      {"name":"stop","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/benq/ext/Vibration","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"off","descriptor":"()V","access":9},
+      {"name":"on","descriptor":"()V","access":9}
+    ]
+  }
+]}

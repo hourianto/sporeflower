@@ -1,0 +1,42 @@
+{"fallback": false, "classes": [
+  {"name":"com/sun/midp/lcdui/InputMethodClient","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getCaretPosition","descriptor":"()I","access":1025},
+      {"name":"getChars","descriptor":"([C)I","access":1025},
+      {"name":"getClientObject","descriptor":"()Ljava/lang/Object;","access":1025},
+      {"name":"getConstraints","descriptor":"()I","access":1025},
+      {"name":"getDisplay","descriptor":"()Ljavax/microedition/lcdui/Display;","access":1025},
+      {"name":"getFont","descriptor":"()Ljavax/microedition/lcdui/Font;","access":1025},
+      {"name":"getLocation","descriptor":"([I)V","access":1025},
+      {"name":"getMaxSize","descriptor":"()I","access":1025},
+      {"name":"getSize","descriptor":"()I","access":1025},
+      {"name":"getTitle","descriptor":"()Ljava/lang/String;","access":1025},
+      {"name":"insert","descriptor":"([CIII)V","access":1025},
+      {"name":"repaint","descriptor":"()V","access":1025},
+      {"name":"repaintContent","descriptor":"()V","access":1025},
+      {"name":"replace","descriptor":"([CIIII)V","access":1025},
+      {"name":"setCaretPosition","descriptor":"(I)V","access":1025},
+      {"name":"setCaretVisible","descriptor":"(Z)V","access":1025},
+      {"name":"setChars","descriptor":"([CII)V","access":1025},
+      {"name":"setInputMode","descriptor":"(I)V","access":1025}
+    ]
+  },
+  {"name":"com/sun/midp/lcdui/InputMethodHandler","version":196653,"access":1057,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"clearInputMethodClient","descriptor":"(Lcom/sun/midp/lcdui/InputMethodClient;)V","access":1025},
+      {"name":"endComposition","descriptor":"()V","access":1025},
+      {"name":"getInputMethodHandler","descriptor":"()Lcom/sun/midp/lcdui/InputMethodHandler;","access":9},
+      {"name":"keyPressed","descriptor":"(I)Z","access":1025},
+      {"name":"keyReleased","descriptor":"(I)Z","access":1025},
+      {"name":"keyRepeated","descriptor":"(I)Z","access":1025},
+      {"name":"setFocus","descriptor":"(Z)V","access":1025},
+      {"name":"setInputMethodClient","descriptor":"(Lcom/sun/midp/lcdui/InputMethodClient;)V","access":1025},
+      {"name":"supportedInputModes","descriptor":"()[Ljava/lang/String;","access":1025}
+    ]
+  }
+]}

@@ -1,0 +1,34 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/siemens/mp/io/File","version":48,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"INSIDE_STORAGE_PATH","descriptor":"I","access":25,"constant":"1"},
+      {"name":"OUTSIDE_STORAGE_PATH","descriptor":"I","access":25,"constant":"0"},
+      {"name":"STORAGE_DRIVE","descriptor":"Ljava/lang/String;","access":25,"constant":"a:"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"buildPath","descriptor":"(Ljava/lang/String;)Ljava/lang/String;","access":9},
+      {"name":"checkFileName","descriptor":"(Ljava/lang/String;)I","access":9},
+      {"name":"close","descriptor":"(I)I","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"copy","descriptor":"(Ljava/lang/String;Ljava/lang/String;)I","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"debugWrite","descriptor":"(Ljava/lang/String;Ljava/lang/String;)I","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"delete","descriptor":"(Ljava/lang/String;)I","access":9},
+      {"name":"exists","descriptor":"(Ljava/lang/String;)I","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"getDirectorySize","descriptor":"(Ljava/lang/String;)J","access":9},
+      {"name":"getIsHidden","descriptor":"(Ljava/lang/String;)Z","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"getLastModified","descriptor":"(Ljava/lang/String;)J","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"isDirectory","descriptor":"(Ljava/lang/String;)Z","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"length","descriptor":"(I)I","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"list","descriptor":"(Ljava/lang/String;)[Ljava/lang/String;","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"list","descriptor":"(Ljava/lang/String;Z)[Ljava/lang/String;","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"mkdir","descriptor":"(Ljava/lang/String;)Z","access":9},
+      {"name":"open","descriptor":"(Ljava/lang/String;)I","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"read","descriptor":"(I[BII)I","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"rename","descriptor":"(Ljava/lang/String;Ljava/lang/String;)I","access":9},
+      {"name":"seek","descriptor":"(II)I","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"spaceAvailable","descriptor":"()I","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"truncate","descriptor":"(II)V","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"write","descriptor":"(I[BII)I","access":1,"exceptions":["java/io/IOException"]}
+    ]
+  }
+]}

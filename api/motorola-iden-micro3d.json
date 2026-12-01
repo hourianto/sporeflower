@@ -1,0 +1,309 @@
+{"fallback": false, "classes": [
+  {"name":"com/motorola/iden/micro3d/ActionTable","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"createActionTable","descriptor":"(Ljava/lang/String;)Lcom/motorola/iden/micro3d/ActionTable;","access":9,"exceptions":["java/io/IOException","java/lang/NullPointerException"]},
+      {"name":"createActionTable","descriptor":"([BII)Lcom/motorola/iden/micro3d/ActionTable;","access":9,"exceptions":["java/lang/NullPointerException","java/lang/IllegalArgumentException","java/lang/ArrayIndexOutOfBoundsException","java/io/IOException"]},
+      {"name":"getNumberOfActions","descriptor":"()I","access":1},
+      {"name":"getNumberOfFrames","descriptor":"(I)I","access":1,"exceptions":["java/lang/IllegalArgumentException"]}
+    ]
+  },
+  {"name":"com/motorola/iden/micro3d/AffineTransform","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"M00","descriptor":"I","access":25,"constant":"0"},
+      {"name":"M01","descriptor":"I","access":25,"constant":"1"},
+      {"name":"M02","descriptor":"I","access":25,"constant":"2"},
+      {"name":"M03","descriptor":"I","access":25,"constant":"3"},
+      {"name":"M10","descriptor":"I","access":25,"constant":"4"},
+      {"name":"M11","descriptor":"I","access":25,"constant":"5"},
+      {"name":"M12","descriptor":"I","access":25,"constant":"6"},
+      {"name":"M13","descriptor":"I","access":25,"constant":"7"},
+      {"name":"M20","descriptor":"I","access":25,"constant":"8"},
+      {"name":"M21","descriptor":"I","access":25,"constant":"9"},
+      {"name":"M22","descriptor":"I","access":25,"constant":"10"},
+      {"name":"M23","descriptor":"I","access":25,"constant":"11"},
+      {"name":"MAX_VALUE","descriptor":"I","access":25,"constant":"32767"},
+      {"name":"MIN_VALUE","descriptor":"I","access":25,"constant":"-32768"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"([[I)V","access":1,"exceptions":["java/lang/NullPointerException","java/lang/IllegalArgumentException"]},
+      {"name":"get","descriptor":"(I)I","access":1},
+      {"name":"getViewPointTransform","descriptor":"(Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;)Lcom/motorola/iden/micro3d/AffineTransform;","access":9,"exceptions":["java/lang/NullPointerException","java/lang/IllegalArgumentException"]},
+      {"name":"multiply","descriptor":"(Lcom/motorola/iden/micro3d/AffineTransform;)V","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"multiply","descriptor":"(Lcom/motorola/iden/micro3d/AffineTransform;Lcom/motorola/iden/micro3d/AffineTransform;)Lcom/motorola/iden/micro3d/AffineTransform;","access":9,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"multiply","descriptor":"(Lcom/motorola/iden/micro3d/AffineTransform;Lcom/motorola/iden/micro3d/AffineTransform;Lcom/motorola/iden/micro3d/AffineTransform;)V","access":9,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"normalize","descriptor":"()V","access":1},
+      {"name":"rotateV","descriptor":"(Lcom/motorola/iden/micro3d/Vector3D;I)V","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"rotateX","descriptor":"(I)V","access":1},
+      {"name":"rotateY","descriptor":"(I)V","access":1},
+      {"name":"rotateZ","descriptor":"(I)V","access":1},
+      {"name":"set","descriptor":"(II)V","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"set","descriptor":"([[I)V","access":1,"exceptions":["java/lang/NullPointerException","java/lang/IllegalArgumentException"]},
+      {"name":"setIdentity","descriptor":"()V","access":1},
+      {"name":"transformPoint","descriptor":"(Lcom/motorola/iden/micro3d/Vector3D;)Lcom/motorola/iden/micro3d/Vector3D;","access":1,"exceptions":["java/lang/NullPointerException"]}
+    ]
+  },
+  {"name":"com/motorola/iden/micro3d/Figure","version":46,"access":33,"superName":"com/motorola/iden/micro3d/Object3D","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"createFigure","descriptor":"(Ljava/lang/String;)Lcom/motorola/iden/micro3d/Figure;","access":9,"exceptions":["java/io/IOException","java/lang/NullPointerException"]},
+      {"name":"createFigure","descriptor":"([BII)Lcom/motorola/iden/micro3d/Figure;","access":9,"exceptions":["java/lang/NullPointerException","java/lang/IllegalArgumentException","java/lang/ArrayIndexOutOfBoundsException","java/io/IOException"]},
+      {"name":"getActionIndex","descriptor":"()I","access":1},
+      {"name":"getActionTable","descriptor":"()Lcom/motorola/iden/micro3d/ActionTable;","access":1},
+      {"name":"getFrameIndex","descriptor":"()I","access":1},
+      {"name":"getNumberOfPatterns","descriptor":"()I","access":1},
+      {"name":"getPattern","descriptor":"()I","access":1},
+      {"name":"setActionTable","descriptor":"(Lcom/motorola/iden/micro3d/ActionTable;)V","access":1},
+      {"name":"setPattern","descriptor":"(I)V","access":1},
+      {"name":"setPosture","descriptor":"(II)V","access":1,"exceptions":["java/lang/IllegalArgumentException"]}
+    ]
+  },
+  {"name":"com/motorola/iden/micro3d/Layout3D","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"PARALLEL_SCALE","descriptor":"I","access":25,"constant":"24"},
+      {"name":"PARALLEL_WIDTH","descriptor":"I","access":25,"constant":"25"},
+      {"name":"PARALLEL_WIDTH_HEIGHT","descriptor":"I","access":25,"constant":"26"},
+      {"name":"PERSPECTIVE_FOV","descriptor":"I","access":25,"constant":"21"},
+      {"name":"PERSPECTIVE_WIDTH","descriptor":"I","access":25,"constant":"22"},
+      {"name":"PERSPECTIVE_WIDTH_HEIGHT","descriptor":"I","access":25,"constant":"23"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"getLight","descriptor":"()Lcom/motorola/iden/micro3d/Light;","access":1},
+      {"name":"getProjectionParameters","descriptor":"()[I","access":1},
+      {"name":"getProjectionType","descriptor":"()I","access":1},
+      {"name":"getToonHighColor","descriptor":"()I","access":1},
+      {"name":"getToonLowColor","descriptor":"()I","access":1},
+      {"name":"getToonThreshold","descriptor":"()I","access":1},
+      {"name":"getViewPointTransform","descriptor":"()Lcom/motorola/iden/micro3d/AffineTransform;","access":1},
+      {"name":"getViewTransform","descriptor":"()Lcom/motorola/iden/micro3d/AffineTransform;","access":1},
+      {"name":"isSemiTransparent","descriptor":"()Z","access":1},
+      {"name":"isToonShaded","descriptor":"()Z","access":1},
+      {"name":"rotateV","descriptor":"(Lcom/motorola/iden/micro3d/Vector3D;I)V","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"rotateX","descriptor":"(I)V","access":1},
+      {"name":"rotateY","descriptor":"(I)V","access":1},
+      {"name":"rotateZ","descriptor":"(I)V","access":1},
+      {"name":"setLight","descriptor":"(Lcom/motorola/iden/micro3d/Light;)V","access":1},
+      {"name":"setProjection","descriptor":"(I[I)V","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"setSemiTransparent","descriptor":"(Z)V","access":1},
+      {"name":"setToonShading","descriptor":"(III)V","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"setToonShading","descriptor":"(Z)V","access":1},
+      {"name":"setViewPoint","descriptor":"(Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;)V","access":1,"exceptions":["java/lang/NullPointerException","java/lang/IllegalArgumentException"]},
+      {"name":"setViewPointTransform","descriptor":"(Lcom/motorola/iden/micro3d/AffineTransform;)V","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"setViewTransform","descriptor":"(Lcom/motorola/iden/micro3d/AffineTransform;)V","access":1,"exceptions":["java/lang/NullPointerException"]}
+    ]
+  },
+  {"name":"com/motorola/iden/micro3d/Light","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"MAX_AMBIENT_LIGHT_INTENSITY","descriptor":"I","access":25,"constant":"4096"},
+      {"name":"MAX_DIRECTIONAL_LIGHT_INTENSITY","descriptor":"I","access":25,"constant":"16384"},
+      {"name":"MIN_AMBIENT_LIGHT_INTENSITY","descriptor":"I","access":25,"constant":"0"},
+      {"name":"MIN_DIRECTIONAL_LIGHT_INTENSITY","descriptor":"I","access":25,"constant":"0"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(ILcom/motorola/iden/micro3d/Vector3D;I)V","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"getAmbientIntensity","descriptor":"()I","access":1},
+      {"name":"getDirectionVector","descriptor":"()Lcom/motorola/iden/micro3d/Vector3D;","access":1},
+      {"name":"getDirectionalIntensity","descriptor":"()I","access":1},
+      {"name":"setAmbientIntensity","descriptor":"(I)V","access":1},
+      {"name":"setDirectionVector","descriptor":"(Lcom/motorola/iden/micro3d/Vector3D;)V","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"setDirectionalIntensity","descriptor":"(I)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/iden/micro3d/Line","version":46,"access":33,"superName":"com/motorola/iden/micro3d/Primitive","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Layout3D;I)V","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"getVector","descriptor":"(I)Lcom/motorola/iden/micro3d/Vector3D;","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"setVector","descriptor":"(ILcom/motorola/iden/micro3d/Vector3D;)V","access":1,"exceptions":["java/lang/NullPointerException","java/lang/IllegalArgumentException"]}
+    ]
+  },
+  {"name":"com/motorola/iden/micro3d/MultiTexture","version":46,"access":33,"superName":"com/motorola/iden/micro3d/Texture","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"MAX_TEXTURES","descriptor":"I","access":25,"constant":"16"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(I)V","access":1},
+      {"name":"addTexture","descriptor":"(Lcom/motorola/iden/micro3d/Texture;)Z","access":1},
+      {"name":"capacity","descriptor":"()I","access":1},
+      {"name":"contains","descriptor":"(Lcom/motorola/iden/micro3d/Texture;)Z","access":1},
+      {"name":"getCurrentIndex","descriptor":"()I","access":1},
+      {"name":"getCurrentTexture","descriptor":"()Lcom/motorola/iden/micro3d/Texture;","access":1},
+      {"name":"indexOf","descriptor":"(Lcom/motorola/iden/micro3d/Texture;)I","access":1},
+      {"name":"indexOf","descriptor":"(Lcom/motorola/iden/micro3d/Texture;I)I","access":1},
+      {"name":"insertTextureAt","descriptor":"(Lcom/motorola/iden/micro3d/Texture;I)Z","access":1,"exceptions":["java/lang/NullPointerException","java/lang/IllegalArgumentException"]},
+      {"name":"isEmpty","descriptor":"()Z","access":1},
+      {"name":"lastIndexOf","descriptor":"(Lcom/motorola/iden/micro3d/Texture;)I","access":1},
+      {"name":"lastIndexOf","descriptor":"(Lcom/motorola/iden/micro3d/Texture;I)I","access":1},
+      {"name":"removeAllTextures","descriptor":"()V","access":1},
+      {"name":"removeTexture","descriptor":"(Lcom/motorola/iden/micro3d/Texture;)Z","access":1},
+      {"name":"removeTextureAt","descriptor":"(I)V","access":1},
+      {"name":"setCurrentIndex","descriptor":"(I)V","access":1},
+      {"name":"setTextureAt","descriptor":"(Lcom/motorola/iden/micro3d/Texture;I)V","access":1,"exceptions":["java/lang/NullPointerException","java/lang/IllegalArgumentException","java/lang/ArrayIndexOutOfBoundsException"]},
+      {"name":"size","descriptor":"()I","access":1},
+      {"name":"textureAt","descriptor":"(I)Lcom/motorola/iden/micro3d/Texture;","access":1},
+      {"name":"textures","descriptor":"()Ljava/util/Enumeration;","access":1}
+    ]
+  },
+  {"name":"com/motorola/iden/micro3d/Object3D","version":46,"access":1057,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getLayout","descriptor":"()Lcom/motorola/iden/micro3d/Layout3D;","access":1},
+      {"name":"getSphereTexture","descriptor":"()Lcom/motorola/iden/micro3d/Texture;","access":1},
+      {"name":"getTexture","descriptor":"()Lcom/motorola/iden/micro3d/Texture;","access":1},
+      {"name":"setLayout","descriptor":"(Lcom/motorola/iden/micro3d/Layout3D;)V","access":1},
+      {"name":"setSphereTexture","descriptor":"(Lcom/motorola/iden/micro3d/Texture;)V","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"setTexture","descriptor":"(Lcom/motorola/iden/micro3d/Texture;)V","access":1,"exceptions":["java/lang/IllegalArgumentException"]}
+    ]
+  },
+  {"name":"com/motorola/iden/micro3d/Point","version":46,"access":33,"superName":"com/motorola/iden/micro3d/Primitive","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Layout3D;I)V","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"getVector","descriptor":"(I)Lcom/motorola/iden/micro3d/Vector3D;","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"setVector","descriptor":"(ILcom/motorola/iden/micro3d/Vector3D;)V","access":1,"exceptions":["java/lang/NullPointerException","java/lang/IllegalArgumentException"]}
+    ]
+  },
+  {"name":"com/motorola/iden/micro3d/PointSprite","version":46,"access":33,"superName":"com/motorola/iden/micro3d/Primitive","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"LOCAL_SIZE","descriptor":"I","access":25,"constant":"0"},
+      {"name":"PARALLEL_PROJECTION","descriptor":"I","access":25,"constant":"2"},
+      {"name":"PERSPECTIVE_PROJECTION","descriptor":"I","access":25,"constant":"0"},
+      {"name":"PIXEL_SIZE","descriptor":"I","access":25,"constant":"1"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Lcom/motorola/iden/micro3d/Vector3D;IIIIIIIILcom/motorola/iden/micro3d/Layout3D;Lcom/motorola/iden/micro3d/Texture;)V","access":1,"exceptions":["java/lang/NullPointerException","java/lang/IllegalArgumentException"]},
+      {"name":"getColor","descriptor":"()I","access":1},
+      {"name":"getDisplayType","descriptor":"()I","access":1},
+      {"name":"getHeight","descriptor":"()I","access":1},
+      {"name":"getRotation","descriptor":"()I","access":1},
+      {"name":"getTextureCoordinateX","descriptor":"(I)I","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"getTextureCoordinateY","descriptor":"(I)I","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"getVector","descriptor":"(I)Lcom/motorola/iden/micro3d/Vector3D;","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"getWidth","descriptor":"()I","access":1},
+      {"name":"setColor","descriptor":"(I)V","access":1},
+      {"name":"setDisplayType","descriptor":"(I)V","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"setHeight","descriptor":"(I)V","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"setRotation","descriptor":"(I)V","access":1},
+      {"name":"setTextureCoordinates","descriptor":"(III)V","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"setVector","descriptor":"(ILcom/motorola/iden/micro3d/Vector3D;)V","access":1,"exceptions":["java/lang/NullPointerException","java/lang/IllegalArgumentException"]},
+      {"name":"setWidth","descriptor":"(I)V","access":1,"exceptions":["java/lang/IllegalArgumentException"]}
+    ]
+  },
+  {"name":"com/motorola/iden/micro3d/Primitive","version":46,"access":1057,"superName":"com/motorola/iden/micro3d/Object3D","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"BLENDING_ADD","descriptor":"I","access":25,"constant":"202"},
+      {"name":"BLENDING_HALF","descriptor":"I","access":25,"constant":"201"},
+      {"name":"BLENDING_NONE","descriptor":"I","access":25,"constant":"200"},
+      {"name":"BLENDING_SUB","descriptor":"I","access":25,"constant":"203"},
+      {"name":"FACE_NORMAL","descriptor":"I","access":25,"constant":"32"},
+      {"name":"NORMAL","descriptor":"I","access":25,"constant":"16"},
+      {"name":"VERTEX_A","descriptor":"I","access":25,"constant":"1"},
+      {"name":"VERTEX_B","descriptor":"I","access":25,"constant":"2"},
+      {"name":"VERTEX_C","descriptor":"I","access":25,"constant":"3"},
+      {"name":"VERTEX_D","descriptor":"I","access":25,"constant":"4"}
+    ],
+    "methods": [
+      {"name":"enableColorKeyTransparency","descriptor":"(Z)V","access":1},
+      {"name":"getBlendingType","descriptor":"()I","access":1},
+      {"name":"getColor","descriptor":"()I","access":1},
+      {"name":"getVector","descriptor":"(I)Lcom/motorola/iden/micro3d/Vector3D;","access":1025,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"hasColorKeyTransparency","descriptor":"()Z","access":1},
+      {"name":"setBlendingType","descriptor":"(I)V","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"setColor","descriptor":"(I)V","access":1},
+      {"name":"setVector","descriptor":"(ILcom/motorola/iden/micro3d/Vector3D;)V","access":1025,"exceptions":["java/lang/NullPointerException","java/lang/IllegalArgumentException"]}
+    ]
+  },
+  {"name":"com/motorola/iden/micro3d/Quadrangle","version":46,"access":33,"superName":"com/motorola/iden/micro3d/Primitive","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;IIIIIIIILcom/motorola/iden/micro3d/Layout3D;Lcom/motorola/iden/micro3d/Texture;)V","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"<init>","descriptor":"(Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Layout3D;I)V","access":1},
+      {"name":"<init>","descriptor":"(Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;IIIIIIIILcom/motorola/iden/micro3d/Layout3D;Lcom/motorola/iden/micro3d/Texture;)V","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"<init>","descriptor":"(Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Layout3D;I)V","access":1},
+      {"name":"<init>","descriptor":"(Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;IIIIIIIILcom/motorola/iden/micro3d/Layout3D;Lcom/motorola/iden/micro3d/Texture;)V","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"<init>","descriptor":"(Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Layout3D;I)V","access":1},
+      {"name":"getTextureCoordinateX","descriptor":"(I)I","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"getTextureCoordinateY","descriptor":"(I)I","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"getVector","descriptor":"(I)Lcom/motorola/iden/micro3d/Vector3D;","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"setTextureCoordinates","descriptor":"(III)V","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"setVector","descriptor":"(ILcom/motorola/iden/micro3d/Vector3D;)V","access":1,"exceptions":["java/lang/NullPointerException","java/lang/IllegalArgumentException"]}
+    ]
+  },
+  {"name":"com/motorola/iden/micro3d/Renderer","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"draw","descriptor":"(Lcom/motorola/iden/micro3d/Object3D;II)V","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"paint","descriptor":"(Lcom/motorola/iden/micro3d/Texture;I)Lcom/motorola/iden/micro3d/Texture;","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"paint","descriptor":"(Ljavax/microedition/lcdui/Graphics;)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/iden/micro3d/Texture","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"createTexture","descriptor":"(Ljava/lang/String;Z)Lcom/motorola/iden/micro3d/Texture;","access":9,"exceptions":["java/io/IOException","java/lang/NullPointerException"]},
+      {"name":"createTexture","descriptor":"([BIIZ)Lcom/motorola/iden/micro3d/Texture;","access":9,"exceptions":["java/lang/NullPointerException","java/lang/IllegalArgumentException","java/lang/ArrayIndexOutOfBoundsException","java/io/IOException"]},
+      {"name":"isSphereTexture","descriptor":"()Z","access":1}
+    ]
+  },
+  {"name":"com/motorola/iden/micro3d/Triangle","version":46,"access":33,"superName":"com/motorola/iden/micro3d/Primitive","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;IIIIIILcom/motorola/iden/micro3d/Layout3D;Lcom/motorola/iden/micro3d/Texture;)V","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"<init>","descriptor":"(Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Layout3D;I)V","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"<init>","descriptor":"(Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;IIIIIILcom/motorola/iden/micro3d/Layout3D;Lcom/motorola/iden/micro3d/Texture;)V","access":1},
+      {"name":"<init>","descriptor":"(Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Layout3D;I)V","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"<init>","descriptor":"(Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;IIIIIILcom/motorola/iden/micro3d/Layout3D;Lcom/motorola/iden/micro3d/Texture;)V","access":1},
+      {"name":"<init>","descriptor":"(Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Layout3D;I)V","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"getTextureCoordinateX","descriptor":"(I)I","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"getTextureCoordinateY","descriptor":"(I)I","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"getVector","descriptor":"(I)Lcom/motorola/iden/micro3d/Vector3D;","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"setTextureCoordinates","descriptor":"(III)V","access":1,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"setVector","descriptor":"(ILcom/motorola/iden/micro3d/Vector3D;)V","access":1,"exceptions":["java/lang/NullPointerException","java/lang/IllegalArgumentException"]}
+    ]
+  },
+  {"name":"com/motorola/iden/micro3d/Utility","version":46,"access":49,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"cos","descriptor":"(I)I","access":9},
+      {"name":"getVersion","descriptor":"()Ljava/lang/String;","access":9},
+      {"name":"sin","descriptor":"(I)I","access":9},
+      {"name":"squareRoot","descriptor":"(I)I","access":9,"exceptions":["java/lang/IllegalArgumentException"]}
+    ]
+  },
+  {"name":"com/motorola/iden/micro3d/Vector3D","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"MAX_VALUE","descriptor":"I","access":25,"constant":"32767"},
+      {"name":"MIN_VALUE","descriptor":"I","access":25,"constant":"-32768"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(III)V","access":1},
+      {"name":"getX","descriptor":"()I","access":1},
+      {"name":"getY","descriptor":"()I","access":1},
+      {"name":"getZ","descriptor":"()I","access":1},
+      {"name":"innerProduct","descriptor":"(Lcom/motorola/iden/micro3d/Vector3D;)I","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"normalize","descriptor":"()V","access":1},
+      {"name":"normalize","descriptor":"(Lcom/motorola/iden/micro3d/Vector3D;)Lcom/motorola/iden/micro3d/Vector3D;","access":9,"exceptions":["java/lang/NullPointerException","java/lang/IllegalArgumentException"]},
+      {"name":"outerProduct","descriptor":"(Lcom/motorola/iden/micro3d/Vector3D;)V","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"outerProduct","descriptor":"(Lcom/motorola/iden/micro3d/Vector3D;Lcom/motorola/iden/micro3d/Vector3D;)Lcom/motorola/iden/micro3d/Vector3D;","access":9,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"set","descriptor":"(III)V","access":1},
+      {"name":"setX","descriptor":"(I)V","access":1},
+      {"name":"setY","descriptor":"(I)V","access":1},
+      {"name":"setZ","descriptor":"(I)V","access":1}
+    ]
+  }
+]}

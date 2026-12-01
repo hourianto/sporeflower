@@ -24,6 +24,23 @@ pub(super) struct CompileClass {
     observed_members: Vec<Member>,
 }
 
+impl CompileClass {
+    pub(super) fn reconstructed(bytes: &[u8], observed_members: Vec<Member>) -> Self {
+        Self {
+            bytes: bytes.to_owned(),
+            kind: "reconstructed compile-only catalog",
+            evidence: "bundled compile-only declarations",
+            unknown: vec![
+                "complete hierarchy",
+                "checked exceptions",
+                "visibility",
+                "other modifiers",
+            ],
+            observed_members,
+        }
+    }
+}
+
 pub(super) fn build(
     requirements: &Requirements,
     known: impl Fn(&str) -> bool,
@@ -149,7 +166,7 @@ pub(super) fn build(
             }
         }
         classes.insert(
-            owner.clone(),
+            owner,
             CompileClass {
                 bytes: writer::class_bytes(&declaration)?,
                 kind: "bytecode-inferred compile-only placeholder",
@@ -167,7 +184,6 @@ pub(super) fn build(
                 observed_members: members,
             },
         );
-        warnings.push(format!("bytecode-inferred compile stub for {owner}; hierarchy, throws and visibility remain unknown to analysis"));
     }
     Ok((classes, warnings))
 }

@@ -1,0 +1,55 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/motorola/location/AggregatePosition","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":["com/motorola/location/Position2D"],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getAltitude","descriptor":"()I","access":1025},
+      {"name":"getPointingDirection","descriptor":"()I","access":1025},
+      {"name":"getSpeed","descriptor":"()I","access":1025},
+      {"name":"getTimeStamp","descriptor":"()J","access":1025},
+      {"name":"getTravelDirection","descriptor":"()I","access":1025},
+      {"name":"hasAltitude","descriptor":"()Z","access":1025},
+      {"name":"hasPointingDirection","descriptor":"()Z","access":1025},
+      {"name":"hasSpeed","descriptor":"()Z","access":1025},
+      {"name":"hasTravelDirection","descriptor":"()Z","access":1025}
+    ]
+  },
+  {"name":"com/motorola/location/Position2D","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"UNAVAILABLE","descriptor":"I","access":25,"constant":"-2147483648"}
+    ],
+    "methods": [
+      {"name":"getLatLonAccuracy","descriptor":"()I","access":1025},
+      {"name":"getLatitude","descriptor":"()I","access":1025},
+      {"name":"getLongitude","descriptor":"()I","access":1025},
+      {"name":"hasLatLon","descriptor":"()Z","access":1025}
+    ]
+  },
+  {"name":"com/motorola/location/PositionListener","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"newPosition","descriptor":"(Lcom/motorola/location/AggregatePosition;)V","access":1025}
+    ]
+  },
+  {"name":"com/motorola/location/PositionSource","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":["javax/microedition/io/Connection"],"innerClasses":[],
+    "fields": [
+      {"name":"ERR_GPS_DISABLED_BY_USER","descriptor":"I","access":25,"constant":"4"},
+      {"name":"ERR_GPS_NOT_PRESENT","descriptor":"I","access":25,"constant":"3"},
+      {"name":"ERR_INTERNAL","descriptor":"I","access":25,"constant":"8"},
+      {"name":"ERR_NOT_ENOUGH_SAT","descriptor":"I","access":25,"constant":"5"},
+      {"name":"ERR_NO_RESPONSE","descriptor":"I","access":25,"constant":"2"},
+      {"name":"ERR_RECEIVER","descriptor":"I","access":25,"constant":"6"},
+      {"name":"ERR_TIMEOUT","descriptor":"I","access":25,"constant":"1"},
+      {"name":"ERR_UNAVAILABLE","descriptor":"I","access":25,"constant":"7"},
+      {"name":"POSITION_OK","descriptor":"I","access":25,"constant":"0"}
+    ],
+    "methods": [
+      {"name":"addPositionListener","descriptor":"(Lcom/motorola/location/PositionListener;)V","access":1025},
+      {"name":"close","descriptor":"()V","access":1025},
+      {"name":"generatePosition","descriptor":"(III)V","access":1025},
+      {"name":"getStatus","descriptor":"()I","access":1025},
+      {"name":"removePositionListener","descriptor":"(Lcom/motorola/location/PositionListener;)V","access":1025}
+    ]
+  }
+]}

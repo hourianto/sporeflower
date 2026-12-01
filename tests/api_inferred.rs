@@ -98,11 +98,7 @@ fn inferred_exports_leave_semantic_resolution_and_checked_catches_unknown() {
         .unwrap();
     assert_eq!(api.inferred_class_count(), 1);
     assert!(!api.providers.contains_key(OWNER));
-    assert!(
-        api.warnings
-            .iter()
-            .any(|warning| warning.contains("bytecode-inferred compile stub"))
-    );
+    assert!(api.warnings.is_empty(), "{:?}", api.warnings);
     let program = Program::new(&project, &api.classes).unwrap();
     assert!(program.id(OWNER).is_none());
     assert!(program.resolve_method(OWNER, "open", "()V").is_none());
@@ -206,11 +202,11 @@ public class CompileProbe {
     assert!(output.join("CompileProbe.class").exists());
 }
 
-fn reference(client: &mut ClassFile, name: &str, descriptor: &str, opcode: u8) {
+fn reference(client: &mut ClassFile, owner: &str, name: &str, descriptor: &str, opcode: u8) {
     let pool = &mut client.constant_pool.entries;
     let start = pool.len() as u16;
     pool.extend([
-        Constant::Utf8(OWNER.into()),
+        Constant::Utf8(owner.into()),
         Constant::Class(start),
         Constant::Utf8(name.into()),
         Constant::Utf8(descriptor.into()),
@@ -238,7 +234,7 @@ fn reference(client: &mut ClassFile, name: &str, descriptor: &str, opcode: u8) {
     bytes.push(0xb1);
     client.methods.push(Method {
         access_flags: 9,
-        name: "conflict".into(),
+        name: format!("use{index}"),
         descriptor: "()V".into(),
         exceptions: vec![],
         synthetic: false,
@@ -273,7 +269,7 @@ fn inference_rejects_conflicting_members() {
         ),
     ] {
         let mut conflicting = client.clone();
-        reference(&mut conflicting, name, descriptor, opcode);
+        reference(&mut conflicting, OWNER, name, descriptor, opcode);
         let api = ApiCatalog::bundled()
             .unwrap()
             .select(&[conflicting], &ApiOptions::default())
@@ -452,7 +448,7 @@ fn effective_sdk_declarations_supply_callback_and_signature_dependencies() {
     // nor force the project's CLDC 1.0 boot preference to CLDC 1.1.
     sdk.constant_pool.entries.push(Constant::Float(1.0));
     let class_index = sdk.constant_pool.entries.len() as u16 + 1;
-    reference(&mut sdk, "<init>", "()V", 0xb7);
+    reference(&mut sdk, OWNER, "<init>", "()V", 0xb7);
     let code = sdk.methods.last_mut().unwrap().code.as_mut().unwrap();
     code.bytes.splice(
         0..0,
@@ -523,7 +519,7 @@ fn static_only_api_exports_need_no_constructor_and_remain_semantically_unknown()
     let dir = tempfile::tempdir().unwrap();
     let (mut client, _) = fixture(dir.path());
     client.methods.clear();
-    reference(&mut client, "send", "(Ljava/lang/String;)V", 0xb8);
+    reference(&mut client, OWNER, "send", "(Ljava/lang/String;)V", 0xb8);
     let project = [client];
     let api = ApiCatalog::bundled()
         .unwrap()
@@ -575,7 +571,7 @@ fn descriptor_only_types_have_opaque_export_shapes_without_semantic_declarations
         constant_value: None,
         synthetic: false,
     });
-    reference(&mut client, "result", "()Lvendor/Result;", 0xb6);
+    reference(&mut client, OWNER, "result", "()Lvendor/Result;", 0xb6);
     let catalog = ApiCatalog::bundled().unwrap();
     let api = catalog
         .select(&[client.clone()], &ApiOptions::default())
@@ -614,6 +610,40 @@ fn descriptor_only_types_have_opaque_export_shapes_without_semantic_declarations
     client.interfaces.push("vendor/Opaque".into());
     let api = catalog.select(&[client], &ApiOptions::default()).unwrap();
     assert_eq!(api.inferred_class_count(), 2);
+}
+
+#[test]
+fn export_handset_extensions_but_analyze_the_verified_base() {
+    let owner = "com/nokia/mid/ui/IdleItem";
+    let mut child = derived_class("HandsetPanel", owner);
+    reference(&mut child, owner, "getActiveIdleItemState", "()I", 0xb6);
+    let api = ApiCatalog::bundled()
+        .unwrap()
+        .select(&[child], &Default::default())
+        .unwrap();
+    assert_eq!(api.providers[owner], "nokia-s40-observed");
+    let base = api.classes.iter().find(|c| c.name == owner).unwrap();
+    let repaint = base.methods.iter().find(|m| m.name == "repaint").unwrap();
+    assert_eq!(repaint.access_flags & 0x14, 0x14); // protected final
+    assert!(
+        base.methods
+            .iter()
+            .all(|m| m.name != "getActiveIdleItemState")
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let jar = dir.path().join("api.jar");
+    api.write_jar(&jar).unwrap();
+    let stub = ClassFile::parse(&jar_entry(&jar, &format!("{owner}.class"))).unwrap();
+    assert!(
+        stub.methods
+            .iter()
+            .any(|m| m.name == "getActiveIdleItemState" && m.descriptor == "()I")
+    );
+    assert!(
+        stub.methods
+            .iter()
+            .any(|m| m.name == "repaint" && m.access_flags == repaint.access_flags)
+    );
 }
 
 #[test]
@@ -676,4 +706,106 @@ fn incomplete_superclass_lookup_keeps_inherited_calls_and_fields_unknown() {
     )
     .unwrap();
     assert_eq!(crate::common::execute(&rebuilt, "Child"), b"18\n");
+}
+
+#[test]
+fn reconstructed_api_exports_are_project_specific_and_leave_analysis_unknown() {
+    let owner = "com/benq/ext/Vibration";
+    let mut client = derived_class("Probe", "java/lang/Object");
+    reference(&mut client, owner, "on", "()V", 0xb8);
+    let catalog = ApiCatalog::bundled().unwrap();
+    let options = ApiOptions::default();
+    let dir = tempfile::tempdir().unwrap();
+    let jar = dir.path().join("api.jar");
+    let served = catalog
+        .select(std::slice::from_ref(&client), &options)
+        .unwrap();
+    assert_eq!(served.providers[owner], "benq-ext");
+    assert!(served.warnings.is_empty(), "{:?}", served.warnings);
+    assert_eq!(served.inferred_class_count(), 1);
+    assert!(!served.classes.iter().any(|c| c.name == owner));
+    served.write_jar(&jar).unwrap();
+    let filename = format!("{owner}.class");
+    let stub = ClassFile::parse(&jar_entry(&jar, &filename)).unwrap();
+    assert!(stub.methods.iter().any(|m| m.name == "off"));
+
+    let supplied = catalog
+        .select_with_classpath(std::slice::from_ref(&client), &[stub], &options)
+        .unwrap();
+    assert_eq!(supplied.inferred_class_count(), 0);
+    assert!(!supplied.providers.contains_key(owner));
+
+    reference(&mut client, owner, "anotherRevision", "()V", 0xb8);
+    let local = catalog.select(&[client], &options).unwrap();
+    assert!(!local.providers.contains_key(owner));
+    assert_eq!(local.inferred_class_count(), 1);
+    local.write_jar(&jar).unwrap();
+    let stub = ClassFile::parse(&jar_entry(&jar, &filename)).unwrap();
+    assert!(stub.methods.iter().any(|m| m.name == "anotherRevision"));
+    assert!(!stub.methods.iter().any(|m| m.name == "off"));
+}
+
+#[test]
+fn reconstructed_variant_can_supply_a_different_invocation_kind() {
+    // Samsung declares CloseDevice as static. Other handsets use invokevirtual
+    // with the same owner, name and descriptor.
+    let owner = "com/immersion/VibeTonz";
+    let catalog = ApiCatalog::bundled().unwrap();
+    let options = ApiOptions::default();
+    for (opcode, provider) in [
+        (0xb6, "immersion-vibetonz-instance"),
+        (0xb8, "samsung-handset"),
+    ] {
+        let mut client = derived_class("Probe", "java/lang/Object");
+        reference(&mut client, owner, "CloseDevice", "(I)V", opcode);
+        let code = client.methods.last_mut().unwrap().code.as_mut().unwrap();
+        if opcode == 0xb6 {
+            code.bytes.splice(0..0, [0x01, 0x03]);
+            code.max_stack = 2;
+        } else {
+            code.bytes.insert(0, 0x03);
+        }
+        let api = catalog.select(&[client], &options).unwrap();
+        assert_eq!(api.providers[owner], provider);
+        assert_eq!(api.classes.iter().any(|c| c.name == owner), opcode == 0xb8);
+    }
+}
+
+#[test]
+fn parent_declarations_choose_the_matching_sdk_kind_despite_unused_pool_entries() {
+    let owner = "com/siemens/mp/io/file/FileConnection";
+    let catalog = ApiCatalog::bundled().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let jar = dir.path().join("api.jar");
+    for interface in [true, false] {
+        let mut client = derived_class("Probe", "java/lang/Object");
+        if interface {
+            client.interfaces.push(owner.into());
+        } else {
+            client.super_name = Some(owner.into());
+        }
+        // Keep a stale reference of the opposite kind, with no instruction using it.
+        reference(
+            &mut client,
+            owner,
+            "exists",
+            "()Z",
+            if interface { 0xb6 } else { 0xb9 },
+        );
+        client.methods.clear();
+        for as_classpath in [false, true] {
+            let client = std::slice::from_ref(&client);
+            let (project, classpath): (&[_], &[_]) = if as_classpath {
+                (&[], client)
+            } else {
+                (client, &[])
+            };
+            let api = catalog
+                .select_with_classpath(project, classpath, &Default::default())
+                .unwrap();
+            api.write_jar(&jar).unwrap();
+            let stub = ClassFile::parse(&jar_entry(&jar, &format!("{owner}.class"))).unwrap();
+            assert_eq!(stub.access_flags & 0x0200 != 0, interface);
+        }
+    }
 }

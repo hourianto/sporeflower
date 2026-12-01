@@ -1,0 +1,117 @@
+{"fallback": true, "compileOnly": true, "extensions": [
+  {"name":"com/nokia/mid/ui/IdleItem","provider":"nokia-s40-idle","methods":[
+    {"name":"getActiveIdleItemState","descriptor":"()I","access":1},
+    {"name":"pointerPressed","descriptor":"(II)V","access":4},
+    {"name":"pointerReleased","descriptor":"(II)V","access":4},
+    {"name":"setPopUpText","descriptor":"(Ljava/lang/String;)V","access":1}
+  ]},
+  {"name":"com/nokia/mid/ui/TextEditor","provider":"nokiaui-sdk","methods":[
+    {"name":"setHighlightColor","descriptor":"(I)V","access":1}
+  ]}
+], "classes": [
+  {"name":"com/nokia/mid/appl/sa/io/activestandby/ActiveStandbyConnection","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"a","descriptor":"()V","access":1},
+      {"name":"a","descriptor":"(Ljava/lang/String;)Lcom/nokia/mid/appl/sa/io/activestandby/ActiveStandbyConnection;","access":9},
+      {"name":"a","descriptor":"(Ljava/lang/String;ZLcom/nokia/mid/appl/sa/io/activestandby/ActiveStandbyListener;)V","access":1},
+      {"name":"a","descriptor":"(Ljava/lang/String;Z[BLjava/lang/String;Ljava/lang/String;)V","access":1}
+    ]
+  },
+  {"name":"com/nokia/mid/appl/sa/io/activestandby/ActiveStandbyListener","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/nokia/mid/s40/io/Connector","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"open","descriptor":"(Ljava/lang/String;IZ)Lcom/nokia/mid/s40/io/LocalMessageProtocolConnection;","access":9}
+    ]
+  },
+  {"name":"com/nokia/mid/s40/sim/MultiSIMUtils","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getActiveSIMSlot","descriptor":"(I)I","access":9},
+      {"name":"setActiveSIMSlot","descriptor":"(IIZ)I","access":9}
+    ]
+  },
+  {"name":"com/nokia/mid/ui/S40TextEditorTouchControl","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getPanelHeight","descriptor":"()I","access":1025},
+      {"name":"getPanelMode","descriptor":"()I","access":1025},
+      {"name":"setPanelMode","descriptor":"(I)V","access":1025},
+      {"name":"setPanelPosition","descriptor":"(II)V","access":1025}
+    ]
+  },
+  {"name":"com/nokia/mid/ui/badge/Badge","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"removeMenuBadge","descriptor":"(Ljava/lang/String;)V","access":9},
+      {"name":"setMenuBadge","descriptor":"(Ljava/lang/String;Ljava/lang/String;)V","access":9}
+    ]
+  },
+  {"name":"com/nokia/mid/ui/s40/TextEditor","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"enableEmoticons","descriptor":"(Z)V","access":1025},
+      {"name":"getCursorWrap","descriptor":"()I","access":1025},
+      {"name":"getIndicatorIcons","descriptor":"()[Ljavax/microedition/lcdui/Image;","access":1025},
+      {"name":"getInputMode","descriptor":"()I","access":1025},
+      {"name":"getTextEditorCommands","descriptor":"()[Ljavax/microedition/lcdui/Command;","access":1025},
+      {"name":"isCommandKeyWanted","descriptor":"(Ljavax/microedition/lcdui/Command;)Z","access":1025},
+      {"name":"isMenuCommand","descriptor":"(Ljavax/microedition/lcdui/Command;)Z","access":1025},
+      {"name":"launchTextEditorCommand","descriptor":"(Ljavax/microedition/lcdui/Command;I)Z","access":1025},
+      {"name":"setCursorWrap","descriptor":"(I)V","access":1025},
+      {"name":"setFixedText","descriptor":"(Ljava/lang/String;Ljava/lang/String;)V","access":1025},
+      {"name":"setVisible","descriptor":"(I)V","access":1025}
+    ]
+  },
+  {"name":"com/nokia/mid/ui/theme/ColorElement","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getColor","descriptor":"()I","access":1025}
+    ]
+  },
+  {"name":"com/nokia/mid/ui/theme/Element","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getContent","descriptor":"()Ljava/lang/Object;","access":1025},
+      {"name":"getKind","descriptor":"()Ljava/lang/String;","access":1025}
+    ]
+  },
+  {"name":"com/nokia/mid/ui/theme/Theme","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getElement","descriptor":"(Ljava/lang/String;Ljava/lang/String;)Lcom/nokia/mid/ui/theme/Element;","access":1025},
+      {"name":"getFeatureRoles","descriptor":"(Ljava/lang/String;)Ljava/util/Enumeration;","access":1025},
+      {"name":"getFeatures","descriptor":"()Ljava/util/Enumeration;","access":1025}
+    ]
+  },
+  {"name":"com/nokia/mid/ui/theme/ThemeListener","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/nokia/mid/ui/theme/ThemeManager","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"addThemeListener","descriptor":"(Lcom/nokia/mid/ui/theme/ThemeListener;)V","access":1},
+      {"name":"getActiveTheme","descriptor":"()Lcom/nokia/mid/ui/theme/Theme;","access":1},
+      {"name":"getInstance","descriptor":"()Lcom/nokia/mid/ui/theme/ThemeManager;","access":9}
+    ]
+  }
+]}

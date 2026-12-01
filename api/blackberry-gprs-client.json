@@ -1,0 +1,14 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"net/rim/device/api/system/GPRSInfo","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getBSIC","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getCellId","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getCellInfo","descriptor":"()Lnet/rim/device/api/system/GPRSInfo;","access":9},
+      {"name":"getLAC","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getMCC","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getMNC","descriptor":"()Ljava/lang/String;","access":1}
+    ]
+  }
+]}

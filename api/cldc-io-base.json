@@ -1,0 +1,63 @@
+{"fallback": false, "classes": [
+  {"name":"com/sun/cldc/io/ConnectionBase","version":196653,"access":1057,"superName":"com/sun/cldc/io/GeneralBase","interfaces":["javax/microedition/io/Connection","com/sun/cldc/io/ConnectionBaseInterface"],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"open","descriptor":"(Ljava/lang/String;IZ)V","access":1025,"exceptions":["java/io/IOException"]},
+      {"name":"openDataInputStream","descriptor":"()Ljava/io/DataInputStream;","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"openDataOutputStream","descriptor":"()Ljava/io/DataOutputStream;","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"openInputStream","descriptor":"()Ljava/io/InputStream;","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"openOutputStream","descriptor":"()Ljava/io/OutputStream;","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"openPrim","descriptor":"(Ljava/lang/String;IZ)Ljavax/microedition/io/Connection;","access":257,"exceptions":["java/io/IOException"]}
+    ]
+  },
+  {"name":"com/sun/cldc/io/ConnectionBaseInterface","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"openPrim","descriptor":"(Ljava/lang/String;IZ)Ljavax/microedition/io/Connection;","access":1025,"exceptions":["java/io/IOException"]}
+    ]
+  },
+  {"name":"com/sun/cldc/io/GeneralBase","version":196653,"access":1057,"superName":"java/lang/Object","interfaces":["java/io/DataInput","java/io/DataOutput"],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"close","descriptor":"()V","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"flush","descriptor":"()V","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"read","descriptor":"()I","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"readBoolean","descriptor":"()Z","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"readByte","descriptor":"()B","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"readChar","descriptor":"()C","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"readDouble","descriptor":"()D","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"readFloat","descriptor":"()F","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"readFully","descriptor":"([B)V","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"readFully","descriptor":"([BII)V","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"readInt","descriptor":"()I","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"readLine","descriptor":"()Ljava/lang/String;","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"readLong","descriptor":"()J","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"readShort","descriptor":"()S","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"readUTF","descriptor":"()Ljava/lang/String;","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"readUnsignedByte","descriptor":"()I","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"readUnsignedShort","descriptor":"()I","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"skip","descriptor":"(J)J","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"skipBytes","descriptor":"(I)I","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"write","descriptor":"(I)V","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"write","descriptor":"([B)V","access":273,"exceptions":["java/io/IOException"]},
+      {"name":"write","descriptor":"([BII)V","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"writeBoolean","descriptor":"(Z)V","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"writeByte","descriptor":"(I)V","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"writeBytes","descriptor":"(Ljava/lang/String;)V","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"writeChar","descriptor":"(I)V","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"writeChars","descriptor":"(Ljava/lang/String;)V","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"writeDouble","descriptor":"(D)V","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"writeFloat","descriptor":"(F)V","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"writeInt","descriptor":"(I)V","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"writeLong","descriptor":"(J)V","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"writeShort","descriptor":"(I)V","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"writeUTF","descriptor":"(Ljava/lang/String;)V","access":257,"exceptions":["java/io/IOException"]},
+      {"name":"writeUTF","descriptor":"(Ljava/lang/String;Ljava/io/DataOutput;)I","access":265,"exceptions":["java/io/IOException"]}
+    ]
+  }
+]}

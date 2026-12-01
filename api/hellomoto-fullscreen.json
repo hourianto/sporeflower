@@ -1,0 +1,30 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/hellomoto/fullscreen/FullCn","version":46,"access":1057,"superName":"javax/microedition/lcdui/game/GameCanvas","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":4},
+      {"name":"<init>","descriptor":"(Z)V","access":4},
+      {"name":"KEYPRESSED","descriptor":"(I)V","access":4},
+      {"name":"KEYRELEASED","descriptor":"(I)V","access":4},
+      {"name":"KEYREPEATED","descriptor":"(I)V","access":4},
+      {"name":"getGameAction","descriptor":"(I)I","access":1},
+      {"name":"getHeight","descriptor":"()I","access":1},
+      {"name":"getKeyCode","descriptor":"(I)I","access":1},
+      {"name":"getKeyName","descriptor":"(I)Ljava/lang/String;","access":1},
+      {"name":"getWidth","descriptor":"()I","access":1},
+      {"name":"keyPressed","descriptor":"(I)V","access":4},
+      {"name":"keyReleased","descriptor":"(I)V","access":4},
+      {"name":"keyRepeated","descriptor":"(I)V","access":4},
+      {"name":"sizeChanged","descriptor":"(II)V","access":4}
+    ]
+  },
+  {"name":"com/hellomoto/fullscreen/game/GAMECANVAS","version":46,"access":1057,"superName":"com/hellomoto/fullscreen/FullCn","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":4},
+      {"name":"<init>","descriptor":"(Z)V","access":4}
+    ]
+  }
+]}

@@ -1,0 +1,175 @@
+{"fallback": false, "classes": [
+  {"name":"com/motorola/extensions/RemoteControl","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"BACKWARD_PRESS","descriptor":"I","access":25,"constant":"9"},
+      {"name":"BACKWARD_RELEASE","descriptor":"I","access":25,"constant":"10"},
+      {"name":"CONTROL_GAINED","descriptor":"I","access":25,"constant":"21"},
+      {"name":"CONTROL_LOST","descriptor":"I","access":25,"constant":"22"},
+      {"name":"EXIT_PRESS","descriptor":"I","access":25,"constant":"25"},
+      {"name":"EXIT_RELEASE","descriptor":"I","access":25,"constant":"26"},
+      {"name":"FAST_FORWARD_PRESS","descriptor":"I","access":25,"constant":"11"},
+      {"name":"FAST_FORWARD_RELEASE","descriptor":"I","access":25,"constant":"12"},
+      {"name":"FORWARD_PRESS","descriptor":"I","access":25,"constant":"7"},
+      {"name":"FORWARD_RELEASE","descriptor":"I","access":25,"constant":"8"},
+      {"name":"MUTE_PRESS","descriptor":"I","access":25,"constant":"19"},
+      {"name":"MUTE_RELEASE","descriptor":"I","access":25,"constant":"20"},
+      {"name":"PAUSE_PRESS","descriptor":"I","access":25,"constant":"3"},
+      {"name":"PAUSE_RELEASE","descriptor":"I","access":25,"constant":"4"},
+      {"name":"PLAY_PRESS","descriptor":"I","access":25,"constant":"1"},
+      {"name":"PLAY_RELEASE","descriptor":"I","access":25,"constant":"2"},
+      {"name":"REWIND_PRESS","descriptor":"I","access":25,"constant":"13"},
+      {"name":"REWIND_RELEASE","descriptor":"I","access":25,"constant":"14"},
+      {"name":"STOP_PRESS","descriptor":"I","access":25,"constant":"5"},
+      {"name":"STOP_RELEASE","descriptor":"I","access":25,"constant":"6"},
+      {"name":"VOLUME_DOWN_PRESS","descriptor":"I","access":25,"constant":"17"},
+      {"name":"VOLUME_DOWN_RELEASE","descriptor":"I","access":25,"constant":"18"},
+      {"name":"VOLUME_UP_PRESS","descriptor":"I","access":25,"constant":"15"},
+      {"name":"VOLUME_UP_RELEASE","descriptor":"I","access":25,"constant":"16"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"gainControl","descriptor":"()V","access":1,"exceptions":["java/lang/IllegalStateException"]},
+      {"name":"handleEvent","descriptor":"(I)V","access":4},
+      {"name":"hasControl","descriptor":"()Z","access":1},
+      {"name":"loseControl","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/motorola/extensions/ScalableImage","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"PROPORTIONAL_SCALING_MODE_MAXIMIZE","descriptor":"I","access":25,"constant":"2"},
+      {"name":"PROPORTIONAL_SCALING_MODE_MINIMIZE","descriptor":"I","access":25,"constant":"1"},
+      {"name":"PROPORTIONAL_SCALING_MODE_NONE","descriptor":"I","access":25,"constant":"0"},
+      {"name":"SCALING_MODE_NON_PROPORTIONAL","descriptor":"I","access":25,"constant":"0"},
+      {"name":"SCALING_MODE_PROPORTIONAL_CUT_CENTERED","descriptor":"I","access":25,"constant":"3"},
+      {"name":"SCALING_MODE_PROPORTIONAL_EXPAND","descriptor":"I","access":25,"constant":"2"},
+      {"name":"SCALING_MODE_PROPORTIONAL_FIT","descriptor":"I","access":25,"constant":"1"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"([B)V","access":2,"exceptions":["java/lang/IllegalArgumentException","java/io/IOException","java/lang/OutOfMemoryError"]},
+      {"name":"createImage","descriptor":"(Ljava/io/InputStream;II)Lcom/motorola/extensions/ScalableImage;","access":41,"exceptions":["java/io/IOException"]},
+      {"name":"createImage","descriptor":"(Ljava/io/InputStream;III)Lcom/motorola/extensions/ScalableImage;","access":41,"exceptions":["java/io/IOException"]},
+      {"name":"createImage","descriptor":"(Ljava/lang/String;II)Lcom/motorola/extensions/ScalableImage;","access":41,"exceptions":["java/io/IOException"]},
+      {"name":"createImage","descriptor":"(Ljava/lang/String;III)Lcom/motorola/extensions/ScalableImage;","access":41,"exceptions":["java/io/IOException"]},
+      {"name":"createImage","descriptor":"([BIIII)Lcom/motorola/extensions/ScalableImage;","access":41,"exceptions":["java/io/IOException"]},
+      {"name":"createImage","descriptor":"([BIIIII)Lcom/motorola/extensions/ScalableImage;","access":41,"exceptions":["java/io/IOException"]},
+      {"name":"getImage","descriptor":"()Ljavax/microedition/lcdui/Image;","access":1},
+      {"name":"getOrigHeight","descriptor":"()I","access":1},
+      {"name":"getOrigWidth","descriptor":"()I","access":1}
+    ]
+  },
+  {"name":"com/motorola/extensions/ScalableJPGImage","version":46,"access":49,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Lcom/motorola/extensions/ScalableImage;)V","access":2},
+      {"name":"createImage","descriptor":"(Ljava/io/InputStream;II)Lcom/motorola/extensions/ScalableJPGImage;","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"createImage","descriptor":"(Ljava/lang/String;II)Lcom/motorola/extensions/ScalableJPGImage;","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"createImage","descriptor":"([BIIII)Lcom/motorola/extensions/ScalableJPGImage;","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"getImage","descriptor":"()Ljavax/microedition/lcdui/Image;","access":1},
+      {"name":"getOrigHeight","descriptor":"()I","access":1},
+      {"name":"getOrigWidth","descriptor":"()I","access":1}
+    ]
+  },
+  {"name":"com/motorola/extensions/TSBControl","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"disable","descriptor":"()V","access":9,"exceptions":["java/lang/IllegalStateException"]},
+      {"name":"enable","descriptor":"()V","access":9,"exceptions":["java/lang/IllegalStateException"]}
+    ]
+  },
+  {"name":"com/motorola/secondarydisplay/SecondaryDisplay","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":2},
+      {"name":"getCurrent","descriptor":"()Lcom/motorola/secondarydisplay/SecondaryDisplayable;","access":1},
+      {"name":"getDisplay","descriptor":"(Ljavax/microedition/midlet/MIDlet;)Lcom/motorola/secondarydisplay/SecondaryDisplay;","access":9},
+      {"name":"isColor","descriptor":"()Z","access":1},
+      {"name":"isFlipClosed","descriptor":"()Z","access":1},
+      {"name":"numColors","descriptor":"()I","access":1},
+      {"name":"receiveNativeExtEvent","descriptor":"([II)V","access":1},
+      {"name":"setCurrent","descriptor":"(Lcom/motorola/secondarydisplay/SecondaryDisplayable;)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/secondarydisplay/SecondaryDisplayCanvas","version":46,"access":1057,"superName":"com/motorola/secondarydisplay/SecondaryDisplayable","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"KEY_SMART","descriptor":"I","access":25,"constant":"0"},
+      {"name":"KEY_VOLUME_DOWN","descriptor":"I","access":25,"constant":"2"},
+      {"name":"KEY_VOLUME_UP","descriptor":"I","access":25,"constant":"1"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"keyPressed","descriptor":"(I)V","access":4},
+      {"name":"keyReleased","descriptor":"(I)V","access":4},
+      {"name":"keyRepeated","descriptor":"(I)V","access":4},
+      {"name":"paint","descriptor":"(Lcom/motorola/secondarydisplay/SecondaryDisplayGraphics;)V","access":1028},
+      {"name":"repaint","descriptor":"()V","access":17},
+      {"name":"repaint","descriptor":"(IIII)V","access":17}
+    ]
+  },
+  {"name":"com/motorola/secondarydisplay/SecondaryDisplayGraphics","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljavax/microedition/lcdui/Graphics;)V","access":1},
+      {"name":"clipRect","descriptor":"(IIII)V","access":1},
+      {"name":"copyArea","descriptor":"(IIIIIII)V","access":1},
+      {"name":"drawArc","descriptor":"(IIIIII)V","access":1},
+      {"name":"drawChar","descriptor":"(CIII)V","access":1},
+      {"name":"drawChars","descriptor":"([CIIIII)V","access":1},
+      {"name":"drawImage","descriptor":"(Ljavax/microedition/lcdui/Image;III)V","access":1},
+      {"name":"drawLine","descriptor":"(IIII)V","access":1},
+      {"name":"drawRGB","descriptor":"([IIIIIIIZ)V","access":1},
+      {"name":"drawRect","descriptor":"(IIII)V","access":1},
+      {"name":"drawRegion","descriptor":"(Ljavax/microedition/lcdui/Image;IIIIIIII)V","access":1},
+      {"name":"drawRoundRect","descriptor":"(IIIIII)V","access":1},
+      {"name":"drawString","descriptor":"(Ljava/lang/String;III)V","access":1},
+      {"name":"drawSubstring","descriptor":"(Ljava/lang/String;IIIII)V","access":1},
+      {"name":"fillArc","descriptor":"(IIIIII)V","access":1},
+      {"name":"fillRect","descriptor":"(IIII)V","access":1},
+      {"name":"fillRoundRect","descriptor":"(IIIIII)V","access":1},
+      {"name":"fillTriangle","descriptor":"(IIIIII)V","access":1},
+      {"name":"getBlueComponent","descriptor":"()I","access":1},
+      {"name":"getClipHeight","descriptor":"()I","access":1},
+      {"name":"getClipWidth","descriptor":"()I","access":1},
+      {"name":"getClipX","descriptor":"()I","access":1},
+      {"name":"getClipY","descriptor":"()I","access":1},
+      {"name":"getColor","descriptor":"()I","access":1},
+      {"name":"getDisplayColor","descriptor":"(I)I","access":1},
+      {"name":"getFont","descriptor":"()Ljavax/microedition/lcdui/Font;","access":1},
+      {"name":"getGrayScale","descriptor":"()I","access":1},
+      {"name":"getGreenComponent","descriptor":"()I","access":1},
+      {"name":"getRedComponent","descriptor":"()I","access":1},
+      {"name":"getStrokeStyle","descriptor":"()I","access":1},
+      {"name":"getTranslateX","descriptor":"()I","access":1},
+      {"name":"getTranslateY","descriptor":"()I","access":1},
+      {"name":"setClip","descriptor":"(IIII)V","access":1},
+      {"name":"setColor","descriptor":"(I)V","access":1},
+      {"name":"setColor","descriptor":"(III)V","access":1},
+      {"name":"setFont","descriptor":"(Ljavax/microedition/lcdui/Font;)V","access":1},
+      {"name":"setGrayScale","descriptor":"(I)V","access":1},
+      {"name":"setStrokeStyle","descriptor":"(I)V","access":1},
+      {"name":"translate","descriptor":"(II)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/secondarydisplay/SecondaryDisplayable","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"FULLSCREEN_MODE","descriptor":"I","access":25,"constant":"0"},
+      {"name":"NORMAL_MODE","descriptor":"I","access":25,"constant":"1"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"flipClosed","descriptor":"()V","access":4},
+      {"name":"flipOpen","descriptor":"()V","access":4},
+      {"name":"getHeight","descriptor":"()I","access":1},
+      {"name":"getMode","descriptor":"()I","access":1},
+      {"name":"getTicker","descriptor":"()Ljavax/microedition/lcdui/Ticker;","access":1},
+      {"name":"getWidth","descriptor":"()I","access":1},
+      {"name":"setMode","descriptor":"(I)V","access":1},
+      {"name":"setTicker","descriptor":"(Ljavax/microedition/lcdui/Ticker;)V","access":1},
+      {"name":"sizeChanged","descriptor":"(II)V","access":4}
+    ]
+  }
+]}

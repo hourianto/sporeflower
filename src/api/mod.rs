@@ -48,6 +48,8 @@ pub struct ApiCatalog {
 struct Library {
     name: &'static str,
     fallback: bool,
+    compile_only: bool,
+    extension_bases: HashMap<&'static str, &'static [u8]>,
     classes: Vec<Definition>,
     by_name: HashMap<&'static str, usize>,
 }
@@ -127,7 +129,7 @@ impl ApiCatalog {
     fn read(bytes: &'static [u8]) -> Result<Self> {
         let mut input = Reader::new(bytes);
         ensure!(
-            input.take(8)? == b"SFAPI\0\x02\0",
+            input.take(8)? == b"SFAPI\0\x04\0",
             "unsupported API declaration pack"
         );
         let library_count = input.u4()? as usize;
@@ -136,6 +138,14 @@ impl ApiCatalog {
         for library in 0..library_count {
             let name = std::str::from_utf8(api_blob(&mut input)?)?;
             let fallback = input.u1()? != 0;
+            let compile_only = input.u1()? != 0;
+            let mut extension_bases = HashMap::default();
+            if compile_only {
+                for _ in 0..input.u4()? {
+                    let owner = std::str::from_utf8(api_blob(&mut input)?)?;
+                    extension_bases.insert(owner, api_blob(&mut input)?);
+                }
+            }
             let class_count = input.u4()? as usize;
             let mut classes = Vec::with_capacity(class_count);
             let mut by_name = HashMap::with_capacity_and_hasher(class_count, Default::default());
@@ -171,6 +181,8 @@ impl ApiCatalog {
             libraries.push(Library {
                 name,
                 fallback,
+                compile_only,
+                extension_bases,
                 classes,
                 by_name,
             });
@@ -306,6 +318,68 @@ fn api_blob<'a>(input: &mut Reader<'a>) -> Result<&'a [u8]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stub_versions_follow_the_emitted_declarations() {
+        use serde_json::json;
+        let version = |changes: serde_json::Value| {
+            let mut value =
+                json!({"name":"Example","superName":"java/lang/Object","version":52,"access":33});
+            value
+                .as_object_mut()
+                .unwrap()
+                .extend(changes.as_object().unwrap().clone());
+            let class = serde_json::from_value(value).unwrap();
+            let bytes = writer::class_bytes(&class).unwrap();
+            (
+                u16::from_be_bytes([bytes[4], bytes[5]]),
+                u16::from_be_bytes([bytes[6], bytes[7]]),
+            )
+        };
+        assert_eq!(version(json!({"version": (3 << 16) | 45})), (3, 45));
+        assert_eq!(
+            version(
+                json!({"methods":[{"name":"<init>","descriptor":"([Lsdk/Outer$Entry;)V","access":1}]})
+            ),
+            (0, 47)
+        );
+        assert_eq!(
+            version(
+                json!({"access":1537,"methods":[{"name":"ready","descriptor":"()V","access":1025}]})
+            ),
+            (0, 47)
+        );
+        for modern in [
+            json!({"name":"post-1.4"}),
+            json!({"access":0x4031}),
+            json!({"enclosing":["Outer",null,null]}),
+            json!({"innerClasses":[["Outer$Tag","Outer","Tag",0x2601]]}),
+            json!({"fields":[{"name":"value","descriptor":"I","access":0x4019}]}),
+            json!({"fields":[{"name":"values","descriptor":"Ljava/util/List;","access":1,"signature":"Ljava/util/List<Ljava/lang/String;>;"}]}),
+            json!({"methods":[{"name":"write","descriptor":"([Lapi/1Data;)V","access":1}]}),
+            json!({"methods":[{"name":"write","descriptor":"([I)V","access":0x81}]}),
+            json!({"access":1537,"methods":[{"name":"ready","descriptor":"()V","access":1}]}),
+            json!({"access":1537,"methods":[{"name":"ready","descriptor":"()V","access":9}]}),
+        ] {
+            assert_eq!(version(modern.clone()), (0, 52), "{modern}");
+        }
+    }
+
+    #[test]
+    fn legacy_stub_encodes_synthetic_members_as_attributes() {
+        let declaration = serde_json::from_value(serde_json::json!({
+            "name":"Outer$Inner","version":50,"superName":"java/lang/Object","access":33,
+            "fields":[{"name":"this$0","descriptor":"LOuter;","access":0x1010}],
+            "methods":[{"name":"access$000","descriptor":"()V","access":0x1008}]
+        }))
+        .unwrap();
+        let class = ClassFile::parse(&writer::class_bytes(&declaration).unwrap()).unwrap();
+        assert_eq!(class.major_version, 47);
+        assert_eq!(class.fields[0].access_flags, 0x10);
+        assert!(class.fields[0].synthetic);
+        assert_eq!(class.methods[0].access_flags, 8);
+        assert!(class.methods[0].synthetic);
+    }
 
     #[test]
     fn provider_lookup_agrees_with_its_exported_field_and_method_declarations() {

@@ -148,10 +148,14 @@ impl Requirements {
         }
     }
 
-    fn class<'a>(&mut self, class: &'a ClassFile, recorded: &mut Recorded<'a>) {
+    pub fn record_parent_kinds(&mut self, class: &ClassFile) {
         self.superclasses.extend(class.super_name.iter().cloned());
         self.declared_interfaces
             .extend(class.interfaces.iter().cloned());
+    }
+
+    fn class<'a>(&mut self, class: &'a ClassFile, recorded: &mut Recorded<'a>) {
+        self.record_parent_kinds(class);
         self.classes.extend(class.super_name.iter().cloned());
         self.classes.extend(class.interfaces.iter().cloned());
         for (index, constant) in class.constant_pool.entries.iter().enumerate() {

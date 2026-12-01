@@ -1,0 +1,33 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/motorola/itunes/DodStatus","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"dodCompleted","descriptor":"(I)Z","access":9}
+    ]
+  },
+  {"name":"com/motorola/itunes/SideKeysSetting","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"hideVolumeNoticeDialog","descriptor":"()V","access":9},
+      {"name":"setSideKeysHandlingStatus","descriptor":"(Z)V","access":9},
+      {"name":"showVolumeNoticeDialog","descriptor":"(I)V","access":9}
+    ]
+  },
+  {"name":"com/motorola/itunes/StatusArea","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"setStatus","descriptor":"(I)Z","access":9},
+      {"name":"setStatusArea","descriptor":"(I)Z","access":9}
+    ]
+  },
+  {"name":"com/motorola/itunes/Utils","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"checkArraySignature","descriptor":"([BIILjava/lang/String;Ljava/lang/String;)Z","access":9}
+    ]
+  }
+]}

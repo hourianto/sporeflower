@@ -1,0 +1,251 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/sonyericsson/accelerometer/AccelerometerSensorConnection","version":46,"access":33,"superName":"java/lang/Object","interfaces":["javax/microedition/io/Connection"],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"close","descriptor":"()V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"getSensorInfo","descriptor":"()Ljavax/microedition/sensor/SensorInfo;","access":1},
+      {"name":"removeDataListener","descriptor":"()V","access":1},
+      {"name":"setDataListener","descriptor":"(Ljavax/microedition/sensor/DataListener;I)V","access":1}
+    ]
+  },
+  {"name":"com/sonyericsson/homescreen/Homescreen","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"addKeyListener","descriptor":"(Lcom/sonyericsson/homescreen/KeyListener;)V","access":1025},
+      {"name":"enterStandby","descriptor":"()V","access":1025},
+      {"name":"leaveStandby","descriptor":"()V","access":1025},
+      {"name":"resetKey","descriptor":"(I)V","access":1025},
+      {"name":"setKey","descriptor":"(I)V","access":1025},
+      {"name":"setKey","descriptor":"(ILjava/lang/String;)V","access":1025},
+      {"name":"setKey","descriptor":"(ILjavax/microedition/lcdui/Image;)V","access":1025},
+      {"name":"setStandbyInformation","descriptor":"(Z)V","access":1025},
+      {"name":"setTransparent","descriptor":"(Z)V","access":1025}
+    ]
+  },
+  {"name":"com/sonyericsson/homescreen/HomescreenMIDlet","version":46,"access":1057,"superName":"javax/microedition/midlet/MIDlet","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"getHomescreen","descriptor":"()Lcom/sonyericsson/homescreen/Homescreen;","access":1}
+    ]
+  },
+  {"name":"com/sonyericsson/homescreen/KeyListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/sonyericsson/lcdui/IdleItem","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1},
+      {"name":"setOnDisplay","descriptor":"(Ljavax/microedition/lcdui/Display;Lcom/sonyericsson/lcdui/IdleItem;)V","access":9}
+    ]
+  },
+  {"name":"com/sonyericsson/media/control/DisplayModeControl","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":["javax/microedition/media/Control"],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getDisplayMode","descriptor":"()I","access":1025},
+      {"name":"setDisplayMode","descriptor":"(I)V","access":1025}
+    ]
+  },
+  {"name":"com/sonyericsson/messaging/access/Account","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getName","descriptor":"()Ljava/lang/String;","access":1025},
+      {"name":"getUrl","descriptor":"()Ljava/lang/String;","access":1025}
+    ]
+  },
+  {"name":"com/sonyericsson/messaging/access/AccountConnection","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getFolderByRole","descriptor":"(I)Lcom/sonyericsson/messaging/access/Folder;","access":1025},
+      {"name":"getMessage","descriptor":"(I)Lcom/sonyericsson/messaging/access/Message;","access":1025,"exceptions":["java/io/IOException"]}
+    ]
+  },
+  {"name":"com/sonyericsson/messaging/access/AccountHandler","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"addAccountHandlerListener","descriptor":"(Lcom/sonyericsson/messaging/access/AccountHandlerListener;)V","access":1},
+      {"name":"getActiveAccount","descriptor":"(I)Lcom/sonyericsson/messaging/access/Account;","access":1},
+      {"name":"getInstance","descriptor":"()Lcom/sonyericsson/messaging/access/AccountHandler;","access":9}
+    ]
+  },
+  {"name":"com/sonyericsson/messaging/access/AccountHandlerListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/sonyericsson/messaging/access/ActiveAccountEvent","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getAccountType","descriptor":"()I","access":1}
+    ]
+  },
+  {"name":"com/sonyericsson/messaging/access/Address","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getAddress","descriptor":"()Ljava/lang/String;","access":1025},
+      {"name":"getContactId","descriptor":"()I","access":1025},
+      {"name":"getContactName","descriptor":"()Ljava/lang/String;","access":1025},
+      {"name":"getName","descriptor":"()Ljava/lang/String;","access":1025}
+    ]
+  },
+  {"name":"com/sonyericsson/messaging/access/Criteria","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/sonyericsson/messaging/access/CriteriaFactory","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"createCriteria","descriptor":"(I)Lcom/sonyericsson/messaging/access/Criteria;","access":1},
+      {"name":"getInstance","descriptor":"()Lcom/sonyericsson/messaging/access/CriteriaFactory;","access":9}
+    ]
+  },
+  {"name":"com/sonyericsson/messaging/access/Folder","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"addFolderListener","descriptor":"(Lcom/sonyericsson/messaging/access/FolderListener;)V","access":1025},
+      {"name":"getMessages","descriptor":"(Lcom/sonyericsson/messaging/access/MessageCriteria;)Lcom/sonyericsson/messaging/access/ItemList;","access":1025}
+    ]
+  },
+  {"name":"com/sonyericsson/messaging/access/FolderEvent","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getEventType","descriptor":"()I","access":1},
+      {"name":"getMessageId","descriptor":"()I","access":1},
+      {"name":"getMessageStatus","descriptor":"()I","access":1},
+      {"name":"getMessageType","descriptor":"()I","access":1}
+    ]
+  },
+  {"name":"com/sonyericsson/messaging/access/FolderListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/sonyericsson/messaging/access/Item","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/sonyericsson/messaging/access/ItemList","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getCount","descriptor":"()I","access":1025},
+      {"name":"getItem","descriptor":"(I)Lcom/sonyericsson/messaging/access/Item;","access":1025}
+    ]
+  },
+  {"name":"com/sonyericsson/messaging/access/Message","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getAddress","descriptor":"(II)Lcom/sonyericsson/messaging/access/Address;","access":1025},
+      {"name":"getId","descriptor":"()I","access":1025},
+      {"name":"getPreviewText","descriptor":"()Ljava/lang/String;","access":1025},
+      {"name":"getStatus","descriptor":"()I","access":1025},
+      {"name":"getTimestamp","descriptor":"()Ljava/util/Date;","access":1025},
+      {"name":"getType","descriptor":"()I","access":1025}
+    ]
+  },
+  {"name":"com/sonyericsson/messaging/access/MessageCriteria","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"addInt","descriptor":"(III)V","access":1025}
+    ]
+  },
+  {"name":"com/sonyericsson/mmedia/MMCreator","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],"fields":[],"methods":[]},
+  {"name":"com/sonyericsson/multimedia/service/WalkmanService","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"getServiceName","descriptor":"()Ljava/lang/String;","access":9}
+    ]
+  },
+  {"name":"com/sonyericsson/pim/Call","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"countValues","descriptor":"(I)I","access":1025},
+      {"name":"getBoolean","descriptor":"(II)Z","access":1025},
+      {"name":"getDate","descriptor":"(II)J","access":1025},
+      {"name":"getInt","descriptor":"(II)I","access":1025},
+      {"name":"getPIMList","descriptor":"()Ljavax/microedition/pim/PIMList;","access":1025},
+      {"name":"getString","descriptor":"(II)Ljava/lang/String;","access":1025}
+    ]
+  },
+  {"name":"com/sonyericsson/pim/CallList","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"close","descriptor":"()V","access":1025,"exceptions":["javax/microedition/pim/PIMException"]},
+      {"name":"items","descriptor":"(IZ)Ljava/util/Enumeration;","access":1025}
+    ]
+  },
+  {"name":"com/sonyericsson/pim/PIMChangeEvent","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"countItems","descriptor":"()I","access":1025},
+      {"name":"getChangeType","descriptor":"(I)I","access":1025},
+      {"name":"getItem","descriptor":"(I)Ljavax/microedition/pim/PIMItem;","access":1025,"exceptions":["javax/microedition/pim/PIMException"]},
+      {"name":"getListType","descriptor":"()I","access":1025},
+      {"name":"getUID","descriptor":"(I)Ljava/lang/String;","access":1025}
+    ]
+  },
+  {"name":"com/sonyericsson/pim/PIMChangeList","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"setPIMChangeListener","descriptor":"(Lcom/sonyericsson/pim/PIMChangeListener;)V","access":1025,"exceptions":["javax/microedition/pim/PIMException"]}
+    ]
+  },
+  {"name":"com/sonyericsson/pim/PIMChangeListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/sonyericsson/theme/Theme","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getCurrentTheme","descriptor":"()Lcom/sonyericsson/theme/Theme;","access":9},
+      {"name":"getResource","descriptor":"(I)Ljava/lang/Object;","access":1},
+      {"name":"setThemeListener","descriptor":"(Lcom/sonyericsson/theme/ThemeListener;)V","access":1}
+    ]
+  },
+  {"name":"com/sonyericsson/theme/ThemeEventData","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getType","descriptor":"()I","access":1}
+    ]
+  },
+  {"name":"com/sonyericsson/theme/ThemeListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  }
+]}

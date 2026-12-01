@@ -1,0 +1,46 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/lge/media/AudioDeviceControl","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"addEarphoneConnectionListener","descriptor":"(Lcom/lge/media/EarphoneConnectionListener;)V","access":9},
+      {"name":"setSpeakerOn","descriptor":"(Z)V","access":9}
+    ]
+  },
+  {"name":"com/lge/media/EarphoneConnectionListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"earphoneConnected","descriptor":"()V","access":1025},
+      {"name":"earphoneDisconnected","descriptor":"()V","access":1025}
+    ]
+  },
+  {"name":"com/lge/midlet/MIDletDisplayStateListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"stateChanged","descriptor":"(I)V","access":1025}
+    ]
+  },
+  {"name":"com/lge/midlet/MIDletStateRegistry","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"addMIDletDisplayStateListener","descriptor":"(Lcom/lge/midlet/MIDletDisplayStateListener;)Z","access":9}
+    ]
+  },
+  {"name":"com/lge/phone/IndicatorManager","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"showMessageIndicatorIcon","descriptor":"(Z)V","access":9}
+    ]
+  },
+  {"name":"com/lge/util/VirtualKeyPad","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"GetVKInput","descriptor":"(Ljava/lang/String;II)Ljava/lang/String;","access":9}
+    ]
+  }
+]}

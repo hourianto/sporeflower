@@ -1,0 +1,12 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"javax/wireless/messaging/MultipartMessage","version":46,"access":1537,"superName":"java/lang/Object","interfaces":["javax/wireless/messaging/Message"],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"addAddress","descriptor":"(Ljava/lang/String;Ljava/lang/String;)V","access":1025},
+      {"name":"addMessagePart","descriptor":"(Ljavax/wireless/messaging/MessagePart;)V","access":1025},
+      {"name":"setHeader","descriptor":"(Ljava/lang/String;Ljava/lang/String;)V","access":1025},
+      {"name":"setSubject","descriptor":"(Ljava/lang/String;)V","access":1025}
+    ]
+  }
+]}

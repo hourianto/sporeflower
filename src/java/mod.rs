@@ -166,7 +166,8 @@ fn declaration(
     };
     if contracts.uses_cldc_error(program) {
         result.diagnostics.push(format!(
-            "{}: missing dispatch contracts use java.lang.Error because the selected CLDC API omits java.lang.AbstractMethodError (CLDC 1.1 section 4.2)", class.name
+            "{}: generated methods throw java.lang.Error in place of java.lang.AbstractMethodError",
+            class.name
         ));
     }
     let mut out = CodeWriter::new(1);

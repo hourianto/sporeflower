@@ -1,0 +1,17 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/hellomoto/fullscreen/game/GAMECANVAS","version":46,"access":1057,"superName":"javax/microedition/lcdui/game/GameCanvas","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Z)V","access":1},
+      {"name":"KEYPRESSED","descriptor":"(I)V","access":1},
+      {"name":"KEYRELEASED","descriptor":"(I)V","access":1},
+      {"name":"KEYREPEATED","descriptor":"(I)V","access":1},
+      {"name":"getHeight","descriptor":"()I","access":1},
+      {"name":"getWidth","descriptor":"()I","access":1},
+      {"name":"keyPressed","descriptor":"(I)V","access":1},
+      {"name":"keyReleased","descriptor":"(I)V","access":1},
+      {"name":"keyRepeated","descriptor":"(I)V","access":1}
+    ]
+  }
+]}

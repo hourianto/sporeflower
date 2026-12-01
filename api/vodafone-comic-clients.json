@@ -1,0 +1,22 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/vodafone/comic/Graphics","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"bindTarget","descriptor":"(Ljavax/microedition/lcdui/Graphics;)V","access":1},
+      {"name":"drawPage","descriptor":"(Lcom/vodafone/comic/Page;IIII)V","access":1},
+      {"name":"getInstance","descriptor":"()Lcom/vodafone/comic/Graphics;","access":9},
+      {"name":"releaseTarget","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/vodafone/comic/Page","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"([B)V","access":1},
+      {"name":"dispose","descriptor":"()V","access":1},
+      {"name":"setPlaneInfo","descriptor":"(IIIIIIII)V","access":1},
+      {"name":"setSourceArea","descriptor":"(III)V","access":1}
+    ]
+  }
+]}

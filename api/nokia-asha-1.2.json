@@ -1,0 +1,325 @@
+{"fallback": false, "classes": [
+  {"name":"com/nokia/mid/imagescale/ImageScaler","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;Ljava/lang/String;)V","access":1},
+      {"name":"addListener","descriptor":"(Lcom/nokia/mid/imagescale/ImageScalerListener;)V","access":1},
+      {"name":"cancel","descriptor":"(I)V","access":1},
+      {"name":"removeDestFile","descriptor":"()V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"removeListener","descriptor":"(Lcom/nokia/mid/imagescale/ImageScalerListener;)V","access":1},
+      {"name":"scaleImage","descriptor":"(I)I","access":1,"exceptions":["com/nokia/mid/imagescale/ImageScalerException"]},
+      {"name":"scaleImage","descriptor":"(IIZ)I","access":1,"exceptions":["com/nokia/mid/imagescale/ImageScalerException"]},
+      {"name":"setAutoOrientation","descriptor":"(Z)V","access":1},
+      {"name":"setJpegQuality","descriptor":"(I)V","access":1}
+    ]
+  },
+  {"name":"com/nokia/mid/imagescale/ImageScalerConstants","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"SCALE_IMAGE_DEST_FILE_IN_USE","descriptor":"I","access":25,"constant":"-5"},
+      {"name":"SCALE_IMAGE_ERROR_CANCELLED","descriptor":"I","access":25,"constant":"-1"},
+      {"name":"SCALE_IMAGE_ERROR_OUT_OF_MEMORY","descriptor":"I","access":25,"constant":"-3"},
+      {"name":"SCALE_IMAGE_ERROR_QUEUE_FULL","descriptor":"I","access":25,"constant":"-2"},
+      {"name":"SCALE_IMAGE_GENERAL_ERROR","descriptor":"I","access":25,"constant":"-100"},
+      {"name":"SCALE_IMAGE_INVALID_ID","descriptor":"I","access":25,"constant":"-7"},
+      {"name":"SCALE_IMAGE_INVALID_PARAMETER","descriptor":"I","access":25,"constant":"-8"},
+      {"name":"SCALE_IMAGE_OK","descriptor":"I","access":25,"constant":"0"},
+      {"name":"SCALE_IMAGE_SOURCE_FILE_NOT_FOUND","descriptor":"I","access":25,"constant":"-4"},
+      {"name":"SCALE_IMAGE_UNSUPPORTED_FILE_TYPE","descriptor":"I","access":25,"constant":"-6"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/nokia/mid/imagescale/ImageScalerException","version":46,"access":33,"superName":"java/lang/Exception","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"SCALE_IMAGE_DEST_FILE_IN_USE","descriptor":"I","access":25,"constant":"-5"},
+      {"name":"SCALE_IMAGE_GENERAL_ERROR","descriptor":"I","access":25,"constant":"-100"},
+      {"name":"SCALE_IMAGE_INVALID_ID","descriptor":"I","access":25,"constant":"-7"},
+      {"name":"SCALE_IMAGE_INVALID_PARAMETER","descriptor":"I","access":25,"constant":"-8"},
+      {"name":"SCALE_IMAGE_SOURCE_FILE_NOT_FOUND","descriptor":"I","access":25,"constant":"-4"},
+      {"name":"SCALE_IMAGE_UNSUPPORTED_FILE_TYPE","descriptor":"I","access":25,"constant":"-6"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;I)V","access":1},
+      {"name":"getReason","descriptor":"()I","access":1}
+    ]
+  },
+  {"name":"com/nokia/mid/imagescale/ImageScalerListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"SCALE_IMAGE_ERROR_CANCELLED","descriptor":"I","access":25,"constant":"-1"},
+      {"name":"SCALE_IMAGE_ERROR_OUT_OF_MEMORY","descriptor":"I","access":25,"constant":"-3"},
+      {"name":"SCALE_IMAGE_ERROR_QUEUE_FULL","descriptor":"I","access":25,"constant":"-2"},
+      {"name":"SCALE_IMAGE_OK","descriptor":"I","access":25,"constant":"0"}
+    ],
+    "methods": [
+      {"name":"scaleFinished","descriptor":"(II)V","access":1025}
+    ]
+  },
+  {"name":"com/nokia/mid/location/LocationUtil","version":46,"access":49,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"getLocationProvider","descriptor":"([ILjava/lang/String;)Ljavax/microedition/location/LocationProvider;","access":9,"exceptions":["java/lang/SecurityException","javax/microedition/location/LocationException"]}
+    ]
+  },
+  {"name":"com/nokia/mid/setting/Setting","version":46,"access":49,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"ACCEPT","descriptor":"I","access":25,"constant":"5"},
+      {"name":"ASK","descriptor":"I","access":25,"constant":"4"},
+      {"name":"DENY","descriptor":"I","access":25,"constant":"3"},
+      {"name":"INVALID","descriptor":"I","access":25,"constant":"0"},
+      {"name":"OFF","descriptor":"I","access":25,"constant":"2"},
+      {"name":"ON","descriptor":"I","access":25,"constant":"1"},
+      {"name":"SETTING_BACKGROUND_DATA_CONNECTION","descriptor":"I","access":25,"constant":"6"},
+      {"name":"SETTING_DATA_CONNECTION","descriptor":"I","access":25,"constant":"2"},
+      {"name":"SETTING_FLIGHT_MODE","descriptor":"I","access":25,"constant":"1"},
+      {"name":"SETTING_ROAMING_DATA_CONNECTION","descriptor":"I","access":25,"constant":"3"},
+      {"name":"SETTING_SILENT","descriptor":"I","access":25,"constant":"5"},
+      {"name":"SETTING_VIBRATOR","descriptor":"I","access":25,"constant":"4"},
+      {"name":"WIFIONLY","descriptor":"I","access":25,"constant":"6"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"getSetting","descriptor":"(I)I","access":9},
+      {"name":"subscribeListener","descriptor":"(Lcom/nokia/mid/setting/SettingListener;)V","access":9},
+      {"name":"unSubscribeListener","descriptor":"(Lcom/nokia/mid/setting/SettingListener;)V","access":9}
+    ]
+  },
+  {"name":"com/nokia/mid/setting/SettingListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"settingChanged","descriptor":"(II)V","access":1025}
+    ]
+  },
+  {"name":"com/nokia/mid/ui/CustomKeyboardControl","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"KEYBOARD_LANDSCAPE","descriptor":"I","access":25,"constant":"1"},
+      {"name":"KEYBOARD_LANDSCAPE_180","descriptor":"I","access":25,"constant":"4"},
+      {"name":"KEYBOARD_PORTRAIT","descriptor":"I","access":25,"constant":"2"},
+      {"name":"KEYBOARD_PORTRAIT_180","descriptor":"I","access":25,"constant":"8"}
+    ],
+    "methods": [
+      {"name":"dismiss","descriptor":"()V","access":1025},
+      {"name":"getKeyboardMode","descriptor":"()I","access":1025},
+      {"name":"getKeyboardType","descriptor":"()I","access":1025},
+      {"name":"getSupportedOrientations","descriptor":"(I)I","access":1025},
+      {"name":"launch","descriptor":"()V","access":1025},
+      {"name":"launch","descriptor":"(I)V","access":1025},
+      {"name":"launch","descriptor":"(II)V","access":1025},
+      {"name":"setKeyboardMode","descriptor":"(I)V","access":1025},
+      {"name":"setKeyboardType","descriptor":"(I)V","access":1025}
+    ]
+  },
+  {"name":"com/nokia/mid/ui/FileSelect","version":46,"access":49,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"FILE_SYSTEM_ALL","descriptor":"Ljava/lang/String;","access":25,"constant":"ALL"},
+      {"name":"FILE_SYSTEM_EXTERNAL","descriptor":"Ljava/lang/String;","access":25,"constant":"EXTERNAL"},
+      {"name":"FILE_SYSTEM_INTERNAL","descriptor":"Ljava/lang/String;","access":25,"constant":"INTERNAL"},
+      {"name":"MEDIA_TYPE_ALL","descriptor":"I","access":25,"constant":"0"},
+      {"name":"MEDIA_TYPE_APPLICATION","descriptor":"I","access":25,"constant":"8"},
+      {"name":"MEDIA_TYPE_AUDIO","descriptor":"I","access":25,"constant":"2"},
+      {"name":"MEDIA_TYPE_PICTURE","descriptor":"I","access":25,"constant":"1"},
+      {"name":"MEDIA_TYPE_VIDEO","descriptor":"I","access":25,"constant":"4"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"launch","descriptor":"(Ljava/lang/String;IZ)[Lcom/nokia/mid/ui/FileSelectDetail;","access":9,"exceptions":["java/io/IOException","java/lang/IllegalArgumentException"]}
+    ]
+  },
+  {"name":"com/nokia/mid/ui/FileSelectDetail","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"displayName","descriptor":"Ljava/lang/String;","access":1},
+      {"name":"mimeType","descriptor":"Ljava/lang/String;","access":1},
+      {"name":"size","descriptor":"J","access":1},
+      {"name":"url","descriptor":"Ljava/lang/String;","access":1}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/nokia/mid/voip/VoipAudioCall","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"endCall","descriptor":"()Z","access":1025},
+      {"name":"getCallAddress","descriptor":"()Ljava/lang/String;","access":1025},
+      {"name":"getCallState","descriptor":"()I","access":1025},
+      {"name":"getSpeakerMode","descriptor":"()Z","access":1025},
+      {"name":"holdCall","descriptor":"()V","access":1025},
+      {"name":"isMuted","descriptor":"()Z","access":1025},
+      {"name":"isOnHold","descriptor":"()Z","access":1025},
+      {"name":"retrieveCall","descriptor":"()V","access":1025},
+      {"name":"sendDTMF","descriptor":"(Ljava/lang/String;)V","access":1025},
+      {"name":"setSpeakerMode","descriptor":"(Z)V","access":1025},
+      {"name":"setVoipAudioCallStateListener","descriptor":"(Lcom/nokia/mid/voip/VoipAudioCallStateListener;)V","access":1025},
+      {"name":"startCall","descriptor":"(Z)Z","access":1025},
+      {"name":"startDTMF","descriptor":"(C)V","access":1025},
+      {"name":"stopDTMF","descriptor":"()V","access":1025},
+      {"name":"toggleMute","descriptor":"()V","access":1025}
+    ]
+  },
+  {"name":"com/nokia/mid/voip/VoipAudioCallStateListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"voipAudioCallUpdated","descriptor":"(III)V","access":1025}
+    ]
+  },
+  {"name":"com/nokia/mid/voip/VoipCauses","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"CAUSE_ACTIVE","descriptor":"I","access":25,"constant":"4"},
+      {"name":"CAUSE_ALERTING","descriptor":"I","access":25,"constant":"3"},
+      {"name":"CAUSE_BARRED","descriptor":"I","access":25,"constant":"1"},
+      {"name":"CAUSE_BEING_FORWARDED","descriptor":"I","access":25,"constant":"9"},
+      {"name":"CAUSE_CALLING","descriptor":"I","access":25,"constant":"1"},
+      {"name":"CAUSE_CALL_DISCONNECTED","descriptor":"I","access":25,"constant":"19"},
+      {"name":"CAUSE_CALL_IN_PROGRESS","descriptor":"I","access":25,"constant":"10"},
+      {"name":"CAUSE_CALL_NOT_ALLOWED","descriptor":"I","access":25,"constant":"11"},
+      {"name":"CAUSE_CALL_REJECTED","descriptor":"I","access":25,"constant":"2"},
+      {"name":"CAUSE_CANNOT_COMPLETE_CALL","descriptor":"I","access":25,"constant":"4"},
+      {"name":"CAUSE_CANNOT_DIAL_FORBIDDEN_NUMBER","descriptor":"I","access":25,"constant":"5"},
+      {"name":"CAUSE_CANNOT_DIAL_RESTRICTION_ENABLED","descriptor":"I","access":25,"constant":"1"},
+      {"name":"CAUSE_CHARGE_LIMIT_EXCEEDED","descriptor":"I","access":25,"constant":"8"},
+      {"name":"CAUSE_CONNECTING","descriptor":"I","access":25,"constant":"2"},
+      {"name":"CAUSE_DEFLECTION","descriptor":"I","access":25,"constant":"12"},
+      {"name":"CAUSE_DISCONNECTED","descriptor":"I","access":25,"constant":"7"},
+      {"name":"CAUSE_DISCONNECTING","descriptor":"I","access":25,"constant":"6"},
+      {"name":"CAUSE_DNS_HOST_NOT_FOUND","descriptor":"I","access":25,"constant":"8"},
+      {"name":"CAUSE_DTMF_ACTIVE","descriptor":"I","access":25,"constant":"17"},
+      {"name":"CAUSE_DTMF_IDLE","descriptor":"I","access":25,"constant":"16"},
+      {"name":"CAUSE_ERROR_IN_CONNECTION","descriptor":"I","access":25,"constant":"12"},
+      {"name":"CAUSE_FORWARDED","descriptor":"I","access":25,"constant":"8"},
+      {"name":"CAUSE_HOLD","descriptor":"I","access":25,"constant":"5"},
+      {"name":"CAUSE_INCOM_FWD_CALL","descriptor":"I","access":25,"constant":"10"},
+      {"name":"CAUSE_INVALID_CREDENTIALS","descriptor":"I","access":25,"constant":"5"},
+      {"name":"CAUSE_INVALID_NUMBER","descriptor":"I","access":25,"constant":"15"},
+      {"name":"CAUSE_INVALID_SETTINGS","descriptor":"I","access":25,"constant":"3"},
+      {"name":"CAUSE_IS_WAITING","descriptor":"I","access":25,"constant":"2"},
+      {"name":"CAUSE_MUTE_CHANGED","descriptor":"I","access":25,"constant":"14"},
+      {"name":"CAUSE_NETWORK_BUSY","descriptor":"I","access":25,"constant":"7"},
+      {"name":"CAUSE_NET_INFO_LOST","descriptor":"I","access":25,"constant":"16"},
+      {"name":"CAUSE_NONE","descriptor":"I","access":25,"constant":"0"},
+      {"name":"CAUSE_NOT_SUPPORTED","descriptor":"I","access":25,"constant":"2"},
+      {"name":"CAUSE_NO_ANSWER","descriptor":"I","access":25,"constant":"17"},
+      {"name":"CAUSE_NO_NETWORK_COVERAGE","descriptor":"I","access":25,"constant":"14"},
+      {"name":"CAUSE_NO_NUMBER","descriptor":"I","access":25,"constant":"18"},
+      {"name":"CAUSE_NUMBER_NOT_IN_USE","descriptor":"I","access":25,"constant":"13"},
+      {"name":"CAUSE_NWLINK_DISCONNECTED","descriptor":"I","access":25,"constant":"10"},
+      {"name":"CAUSE_ON_HOLD","descriptor":"I","access":25,"constant":"3"},
+      {"name":"CAUSE_OPER_CALL_NOT_ALLOWED","descriptor":"I","access":25,"constant":"1"},
+      {"name":"CAUSE_OPER_REQUEST_REJECTED","descriptor":"I","access":25,"constant":"2"},
+      {"name":"CAUSE_ORIG_FWD_STATUS","descriptor":"I","access":25,"constant":"7"},
+      {"name":"CAUSE_OUT_OF_RESOURSES","descriptor":"I","access":25,"constant":"1"},
+      {"name":"CAUSE_REGISTRATION_EXPIRED","descriptor":"I","access":25,"constant":"9"},
+      {"name":"CAUSE_REGISTRATION_REJECTED","descriptor":"I","access":25,"constant":"6"},
+      {"name":"CAUSE_REMOTE_ON_HOLD","descriptor":"I","access":25,"constant":"5"},
+      {"name":"CAUSE_REMOTE_RETRIEVED","descriptor":"I","access":25,"constant":"6"},
+      {"name":"CAUSE_RESTRICTED","descriptor":"I","access":25,"constant":"11"},
+      {"name":"CAUSE_RETRIEVED","descriptor":"I","access":25,"constant":"4"},
+      {"name":"CAUSE_SECURE_CONNECTION_ERR","descriptor":"I","access":25,"constant":"4"},
+      {"name":"CAUSE_SERVICE_NOT_SUBSCRIBED","descriptor":"I","access":25,"constant":"9"},
+      {"name":"CAUSE_SERVICE_NOT_SUPPORTED","descriptor":"I","access":25,"constant":"3"},
+      {"name":"CAUSE_SPEAKER_MODE_CHANGED","descriptor":"I","access":25,"constant":"15"},
+      {"name":"CAUSE_TIMEOUT","descriptor":"I","access":25,"constant":"7"},
+      {"name":"CAUSE_TRANSFERRED","descriptor":"I","access":25,"constant":"13"},
+      {"name":"CAUSE_USER_BUSY","descriptor":"I","access":25,"constant":"6"},
+      {"name":"CAUSE_WAITING","descriptor":"I","access":25,"constant":"8"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/nokia/mid/voip/VoipMTCallListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"onIncomingCall","descriptor":"(I)V","access":1025}
+    ]
+  },
+  {"name":"com/nokia/mid/voip/VoipManager","version":46,"access":49,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"VOIP_MT_CALL_ALERTING","descriptor":"Ljava/lang/String;","access":25,"constant":"NOKIA_VOIP_MT_ALERTING"},
+      {"name":"VOIP_MT_CALL_WAITING","descriptor":"Ljava/lang/String;","access":25,"constant":"NOKIA_VOIP_MT_WAITING"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"createVoipAudioMOCallInstance","descriptor":"(Ljava/lang/String;)Lcom/nokia/mid/voip/VoipAudioCall;","access":9},
+      {"name":"createVoipAudioMTCallInstance","descriptor":"(I)Lcom/nokia/mid/voip/VoipAudioCall;","access":9},
+      {"name":"createVoipSettingsInstance","descriptor":"()Lcom/nokia/mid/voip/VoipSettings;","access":9},
+      {"name":"setVoipMTCallListener","descriptor":"(Lcom/nokia/mid/voip/VoipMTCallListener;)Z","access":9}
+    ]
+  },
+  {"name":"com/nokia/mid/voip/VoipSettings","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"deleteVoipSettings","descriptor":"()V","access":1025},
+      {"name":"setVoipSettingsStateListener","descriptor":"(Lcom/nokia/mid/voip/VoipSettingsStateListener;)V","access":1025},
+      {"name":"writeVoipSettings","descriptor":"(Ljava/lang/String;)Z","access":1025}
+    ]
+  },
+  {"name":"com/nokia/mid/voip/VoipSettingsStateListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"voipSettingsUpdated","descriptor":"(II)V","access":1025}
+    ]
+  },
+  {"name":"com/nokia/mid/voip/VoipStates","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"AUDIOCALL_CALL","descriptor":"I","access":25,"constant":"4"},
+      {"name":"AUDIOCALL_COLP","descriptor":"I","access":25,"constant":"5"},
+      {"name":"AUDIOCALL_ENDED","descriptor":"I","access":25,"constant":"6"},
+      {"name":"AUDIOCALL_NOTIF","descriptor":"I","access":25,"constant":"7"},
+      {"name":"AUDIOCALL_OPERROR","descriptor":"I","access":25,"constant":"8"},
+      {"name":"SETTINGS_ERROR","descriptor":"I","access":25,"constant":"0"},
+      {"name":"SETTINGS_OFFLINE","descriptor":"I","access":25,"constant":"3"},
+      {"name":"SETTINGS_ONLINE","descriptor":"I","access":25,"constant":"2"},
+      {"name":"SETTINGS_WRITTEN","descriptor":"I","access":25,"constant":"1"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/nokia/notifications/installer/InstallListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"ALREADY_EXISTS","descriptor":"I","access":25,"constant":"1"},
+      {"name":"CANCELLED_BY_USER","descriptor":"I","access":25,"constant":"4"},
+      {"name":"DEVICE_NOT_SUPPORTED","descriptor":"I","access":25,"constant":"5"},
+      {"name":"DOWNLOAD_FAILED_BEGIN","descriptor":"I","access":25,"constant":"100000"},
+      {"name":"DOWNLOAD_FAILED_END","descriptor":"I","access":25,"constant":"200000"},
+      {"name":"INSTALLATION_FAILED","descriptor":"I","access":25,"constant":"3"},
+      {"name":"INSTALLATION_OK","descriptor":"I","access":25,"constant":"2"},
+      {"name":"MEMORY_FULL","descriptor":"I","access":25,"constant":"8"},
+      {"name":"NOT_IN_FOREGROUND","descriptor":"I","access":25,"constant":"7"},
+      {"name":"UPDATE_REQUIRED","descriptor":"I","access":25,"constant":"6"}
+    ],
+    "methods": [
+      {"name":"installResult","descriptor":"(I)V","access":1025}
+    ]
+  },
+  {"name":"com/nokia/notifications/installer/InstallerFactory","version":46,"access":49,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"getInstaller","descriptor":"()Lcom/nokia/notifications/installer/NotificationsEnablerInstaller;","access":9}
+    ]
+  },
+  {"name":"com/nokia/notifications/installer/NotificationsEnablerInstaller","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"cancel","descriptor":"()V","access":1025},
+      {"name":"checkAndUpdateNapiEnabler","descriptor":"(Lcom/nokia/notifications/installer/InstallListener;Ljavax/microedition/lcdui/Displayable;Ljavax/microedition/midlet/MIDlet;)V","access":1025},
+      {"name":"checkNapiEnabler","descriptor":"(Lcom/nokia/notifications/installer/InstallListener;Ljavax/microedition/midlet/MIDlet;)V","access":1025},
+      {"name":"showInstallerSoftNotification","descriptor":"(Ljavax/microedition/lcdui/Display;)V","access":1025},
+      {"name":"updateNapiEnabler","descriptor":"(Lcom/nokia/notifications/installer/InstallListener;Ljavax/microedition/lcdui/Displayable;Ljavax/microedition/midlet/MIDlet;)V","access":1025}
+    ]
+  }
+]}

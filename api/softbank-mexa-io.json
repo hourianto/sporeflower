@@ -1,0 +1,275 @@
+{"fallback": false, "classes": [
+  {"name":"com/j_phone/io/CameraConnection","version":46,"access":1537,"superName":"java/lang/Object","interfaces":["com/j_phone/io/OpticalDeviceConnection"],"innerClasses":[],
+    "fields": [
+      {"name":"CHKTYPE_FORMAT_JPEG","descriptor":"I","access":25,"constant":"1"},
+      {"name":"CHKTYPE_FORMAT_PNG","descriptor":"I","access":25,"constant":"16"},
+      {"name":"FORMAT_JPEG","descriptor":"I","access":25,"constant":"1"},
+      {"name":"FORMAT_PNG","descriptor":"I","access":25,"constant":"2"},
+      {"name":"QUALITY_FINE","descriptor":"I","access":25,"constant":"2"},
+      {"name":"QUALITY_NORMAL","descriptor":"I","access":25,"constant":"1"},
+      {"name":"QUALITY_SUPERFINE","descriptor":"I","access":25,"constant":"3"}
+    ],
+    "methods": [
+      {"name":"capture","descriptor":"()V","access":1025,"exceptions":["java/io/IOException"]},
+      {"name":"countAvailablePictureSizes","descriptor":"()I","access":1025},
+      {"name":"getFileName","descriptor":"()Ljava/lang/String;","access":1025},
+      {"name":"getPictureHeight","descriptor":"(I)I","access":1025,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"getPictureWidth","descriptor":"(I)I","access":1025,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"isSupported","descriptor":"(I)Z","access":1025,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"setPictureFormat","descriptor":"(I)V","access":1025,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"setPictureFrame","descriptor":"(Ljava/lang/String;)V","access":1025},
+      {"name":"setPictureFrame","descriptor":"([B)V","access":1025},
+      {"name":"setPictureQuality","descriptor":"(I)V","access":1025,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"setPictureSize","descriptor":"(I)V","access":1025,"exceptions":["java/lang/IllegalArgumentException"]}
+    ]
+  },
+  {"name":"com/j_phone/io/OpticalDeviceConnection","version":46,"access":1537,"superName":"java/lang/Object","interfaces":["javax/microedition/io/Connection"],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"capture","descriptor":"()V","access":1025,"exceptions":["java/io/IOException"]},
+      {"name":"isSupported","descriptor":"(I)Z","access":1025,"exceptions":["java/lang/IllegalArgumentException"]}
+    ]
+  },
+  {"name":"com/j_phone/io/RemoteControl","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":0},
+      {"name":"send","descriptor":"(I[Lcom/j_phone/io/RemoteControlData;)V","access":41}
+    ]
+  },
+  {"name":"com/j_phone/io/RemoteControlData","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"OUTPUT_MANCHESTER","descriptor":"I","access":25,"constant":"3"},
+      {"name":"OUTPUT_PPM_HIGH_LOW","descriptor":"I","access":25,"constant":"1"},
+      {"name":"OUTPUT_PPM_LOW_HIGH","descriptor":"I","access":25,"constant":"2"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"setCarrier","descriptor":"(II)V","access":1},
+      {"name":"setData","descriptor":"(I[B)V","access":1},
+      {"name":"setLogicalPulse","descriptor":"(IIIII)V","access":1},
+      {"name":"setPulse","descriptor":"(III)V","access":1},
+      {"name":"setRepeat","descriptor":"(II)V","access":1}
+    ]
+  },
+  {"name":"com/j_phone/io/TelevisionConnection","version":46,"access":1537,"superName":"java/lang/Object","interfaces":["javax/microedition/io/Connection"],"innerClasses":[],
+    "fields": [
+      {"name":"CATV","descriptor":"I","access":25,"constant":"2"},
+      {"name":"GROUND_WAVE_ANALOG","descriptor":"I","access":25,"constant":"1"},
+      {"name":"GROUND_WAVE_DIGITAL","descriptor":"I","access":25,"constant":"3"},
+      {"name":"STATE_IMPOSSIBLE","descriptor":"I","access":25,"constant":"-99"},
+      {"name":"STATE_LITTLE_BATTERY","descriptor":"I","access":25,"constant":"-2"},
+      {"name":"STATE_READY","descriptor":"I","access":25,"constant":"0"},
+      {"name":"STATE_RECORDING","descriptor":"I","access":25,"constant":"-4"},
+      {"name":"STATE_TV_OFF","descriptor":"I","access":25,"constant":"-3"},
+      {"name":"STATE_UNSUPPORTED","descriptor":"I","access":25,"constant":"-1"}
+    ],
+    "methods": [
+      {"name":"activate","descriptor":"(II)V","access":1025,"exceptions":["java/io/IOException"]},
+      {"name":"addReserveData","descriptor":"(Lcom/j_phone/io/TelevisionReserveData;)V","access":1025,"exceptions":["java/io/IOException"]},
+      {"name":"createReserveData","descriptor":"()Lcom/j_phone/io/TelevisionReserveData;","access":1025,"exceptions":["java/io/IOException"]},
+      {"name":"getAreaInfo","descriptor":"()I","access":1025,"exceptions":["java/io/IOException"]},
+      {"name":"getLastCategory","descriptor":"()I","access":1025,"exceptions":["java/io/IOException"]},
+      {"name":"getLastChannel","descriptor":"()I","access":1025,"exceptions":["java/io/IOException"]},
+      {"name":"getReserveData","descriptor":"(I)Lcom/j_phone/io/TelevisionReserveData;","access":1025,"exceptions":["java/io/IOException"]},
+      {"name":"getReserveDataCount","descriptor":"(I)I","access":1025,"exceptions":["java/io/IOException"]},
+      {"name":"getReserveDataMaxCount","descriptor":"(I)I","access":1025,"exceptions":["java/io/IOException"]},
+      {"name":"getState","descriptor":"(I)I","access":1025},
+      {"name":"removeReserveData","descriptor":"(Lcom/j_phone/io/TelevisionReserveData;)V","access":1025,"exceptions":["java/io/IOException"]},
+      {"name":"setTelevisionReserveDataListener","descriptor":"(Lcom/j_phone/io/TelevisionReserveDataListener;)V","access":1025}
+    ]
+  },
+  {"name":"com/j_phone/io/TelevisionReserveData","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"TYPE_REC","descriptor":"I","access":25,"constant":"1"},
+      {"name":"TYPE_WATCH","descriptor":"I","access":25,"constant":"2"}
+    ],
+    "methods": [
+      {"name":"getReserveCategory","descriptor":"()I","access":1025},
+      {"name":"getReserveChannel","descriptor":"()I","access":1025},
+      {"name":"getReserveEndTime","descriptor":"()Ljava/lang/String;","access":1025},
+      {"name":"getReserveNumber","descriptor":"()I","access":1025},
+      {"name":"getReserveStartTime","descriptor":"()Ljava/lang/String;","access":1025},
+      {"name":"getReserveStation","descriptor":"()Ljava/lang/String;","access":1025},
+      {"name":"getReserveTitle","descriptor":"()Ljava/lang/String;","access":1025},
+      {"name":"getReserveType","descriptor":"()I","access":1025},
+      {"name":"setReserveCategory","descriptor":"(I)V","access":1025},
+      {"name":"setReserveChannel","descriptor":"(I)V","access":1025},
+      {"name":"setReserveEndTime","descriptor":"(Ljava/lang/String;)V","access":1025},
+      {"name":"setReserveStartTime","descriptor":"(Ljava/lang/String;)V","access":1025},
+      {"name":"setReserveStation","descriptor":"(Ljava/lang/String;)V","access":1025},
+      {"name":"setReserveTitle","descriptor":"(Ljava/lang/String;)V","access":1025},
+      {"name":"setReserveType","descriptor":"(I)V","access":1025}
+    ]
+  },
+  {"name":"com/j_phone/io/TelevisionReserveDataListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"reserveDataUpdated","descriptor":"()V","access":1025}
+    ]
+  },
+  {"name":"com/j_phone/util/ImageEncoder","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"FORMAT_JPEG","descriptor":"I","access":25,"constant":"1"},
+      {"name":"FORMAT_PNG","descriptor":"I","access":25,"constant":"0"},
+      {"name":"QUALITY_FINE","descriptor":"I","access":25,"constant":"3"},
+      {"name":"QUALITY_NORMAL","descriptor":"I","access":25,"constant":"4"},
+      {"name":"SIZE_12KB","descriptor":"I","access":25,"constant":"1"},
+      {"name":"SIZE_30KB","descriptor":"I","access":25,"constant":"2"},
+      {"name":"SIZE_6KB","descriptor":"I","access":25,"constant":"0"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":0},
+      {"name":"createEncoder","descriptor":"(I)Lcom/j_phone/util/ImageEncoder;","access":9},
+      {"name":"encodeOffscreen","descriptor":"(Ljavax/microedition/lcdui/Image;IIII)[B","access":1},
+      {"name":"setJpegOption","descriptor":"(I)V","access":1}
+    ]
+  },
+  {"name":"com/jblend/io/InflateInputStream","version":46,"access":49,"superName":"java/io/InputStream","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/io/InputStream;)V","access":1},
+      {"name":"close","descriptor":"()V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"read","descriptor":"()I","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"read","descriptor":"([B)I","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"read","descriptor":"([BII)I","access":1,"exceptions":["java/io/IOException"]}
+    ]
+  },
+  {"name":"com/vodafone/bluetooth/BaseService","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;Ljava/lang/String;)V","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"getServiceID","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getServiceName","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"matches","descriptor":"(Lcom/vodafone/bluetooth/BaseService;)Z","access":1,"exceptions":["java/lang/NullPointerException"]}
+    ]
+  },
+  {"name":"com/vodafone/bluetooth/BluetoothManager","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":2,"exceptions":["java/lang/IllegalStateException","java/io/IOException"]},
+      {"name":"getFriendlyName","descriptor":"()Ljava/lang/String;","access":49},
+      {"name":"getInstance","descriptor":"()Lcom/vodafone/bluetooth/BluetoothManager;","access":57,"exceptions":["java/lang/IllegalStateException"]},
+      {"name":"getMaxDevices","descriptor":"()I","access":17},
+      {"name":"getPushRequest","descriptor":"()[Ljava/lang/String;","access":33},
+      {"name":"registerPushRequest","descriptor":"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V","access":17,"exceptions":["java/lang/NullPointerException","java/lang/IllegalArgumentException","java/io/IOException"]},
+      {"name":"startDeviceSeek","descriptor":"(Lcom/vodafone/bluetooth/SeekListener;)V","access":17,"exceptions":["java/lang/NullPointerException","java/lang/IllegalStateException","java/io/IOException"]},
+      {"name":"stopDeviceSeek","descriptor":"()Z","access":49}
+    ]
+  },
+  {"name":"com/vodafone/bluetooth/Device","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1,"exceptions":["java/lang/NullPointerException","java/lang/IllegalArgumentException"]},
+      {"name":"<init>","descriptor":"(Ljavax/bluetooth/RemoteDevice;)V","access":0},
+      {"name":"getBluetoothAddress","descriptor":"()Ljava/lang/String;","access":17},
+      {"name":"getFriendlyName","descriptor":"()Ljava/lang/String;","access":17},
+      {"name":"startServiceSeek","descriptor":"([Lcom/vodafone/bluetooth/BaseService;Lcom/vodafone/bluetooth/SeekListener;)V","access":49,"exceptions":["java/lang/NullPointerException","java/lang/IllegalStateException","java/io/IOException"]},
+      {"name":"stopServiceSeek","descriptor":"()Z","access":49}
+    ]
+  },
+  {"name":"com/vodafone/bluetooth/LocalService","version":46,"access":33,"superName":"com/vodafone/bluetooth/BaseService","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;Ljava/lang/String;)V","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"setServiceID","descriptor":"(Ljava/lang/String;)V","access":17,"exceptions":["java/lang/IllegalArgumentException","java/lang/NumberFormatException","java/io/IOException"]},
+      {"name":"setServiceName","descriptor":"(Ljava/lang/String;)V","access":17,"exceptions":["java/io/IOException"]}
+    ]
+  },
+  {"name":"com/vodafone/bluetooth/RemoteService","version":46,"access":33,"superName":"com/vodafone/bluetooth/BaseService","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Lcom/vodafone/bluetooth/Device;Ljavax/bluetooth/ServiceRecord;)V","access":2,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"getDevice","descriptor":"()Lcom/vodafone/bluetooth/Device;","access":17}
+    ]
+  },
+  {"name":"com/vodafone/bluetooth/SeekListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"CANCELLED","descriptor":"I","access":25,"constant":"2"},
+      {"name":"COMPLETED","descriptor":"I","access":25,"constant":"0"},
+      {"name":"ERROR","descriptor":"I","access":25,"constant":"1"},
+      {"name":"MASK_MAJOR_DEVICE_CLASS","descriptor":"I","access":25,"constant":"7936"},
+      {"name":"MASK_MINOR_DEVICE_CLASS","descriptor":"I","access":25,"constant":"252"},
+      {"name":"MASK_SERVICE_CLASSES","descriptor":"I","access":25,"constant":"16719872"},
+      {"name":"PUSH_SERVER_FOUND","descriptor":"I","access":25,"constant":"4"},
+      {"name":"SERVICE_NOT_FOUND","descriptor":"I","access":25,"constant":"3"}
+    ],
+    "methods": [
+      {"name":"foundDevice","descriptor":"(Lcom/vodafone/bluetooth/Device;I)V","access":1025},
+      {"name":"foundService","descriptor":"([Lcom/vodafone/bluetooth/RemoteService;)V","access":1025},
+      {"name":"terminatedDeviceSeek","descriptor":"(I)V","access":1025},
+      {"name":"terminatedServiceSeek","descriptor":"(Lcom/vodafone/bluetooth/Device;I)V","access":1025}
+    ]
+  },
+  {"name":"com/vodafone/bluetooth/SessionBase","version":46,"access":1057,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"REPORT_ERROR","descriptor":"I","access":25,"constant":"1"},
+      {"name":"REPORT_NONE","descriptor":"I","access":25,"constant":"0"},
+      {"name":"REPORT_RESULT","descriptor":"I","access":25,"constant":"2"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Lcom/vodafone/bluetooth/SessionListener;)V","access":0,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"cleanAllMessage","descriptor":"()V","access":1},
+      {"name":"close","descriptor":"(I)Z","access":1},
+      {"name":"send","descriptor":"([ILjava/lang/String;I)I","access":1,"exceptions":["java/lang/NullPointerException","java/lang/IllegalArgumentException"]},
+      {"name":"send","descriptor":"([I[BI)I","access":1,"exceptions":["java/lang/NullPointerException","java/lang/IllegalArgumentException"]},
+      {"name":"sendSignal","descriptor":"([III)I","access":1,"exceptions":["java/lang/NullPointerException","java/lang/IllegalArgumentException"]}
+    ]
+  },
+  {"name":"com/vodafone/bluetooth/SessionListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"CONN_CLOSED","descriptor":"I","access":25,"constant":"6"},
+      {"name":"CONN_FAILED","descriptor":"I","access":25,"constant":"7"},
+      {"name":"CONN_OPENED","descriptor":"I","access":25,"constant":"5"},
+      {"name":"ERROR_ACK_TIMEOUT","descriptor":"I","access":25,"constant":"3"},
+      {"name":"ERROR_GOT_NACK","descriptor":"I","access":25,"constant":"2"},
+      {"name":"ERROR_NO_CONNECTION","descriptor":"I","access":25,"constant":"1"},
+      {"name":"SIGNAL_END","descriptor":"I","access":25,"constant":"1"},
+      {"name":"SIGNAL_PAUSE","descriptor":"I","access":25,"constant":"2"},
+      {"name":"SIGNAL_REJECT","descriptor":"I","access":25,"constant":"4"},
+      {"name":"SIGNAL_START","descriptor":"I","access":25,"constant":"0"},
+      {"name":"SIGNAL_WAIT","descriptor":"I","access":25,"constant":"3"},
+      {"name":"SUCCESS","descriptor":"I","access":25,"constant":"0"}
+    ],
+    "methods": [
+      {"name":"gotConnectionStatus","descriptor":"(II)V","access":1025},
+      {"name":"gotMemberList","descriptor":"([I)V","access":1025},
+      {"name":"gotMessage","descriptor":"(ILjava/lang/String;)V","access":1025},
+      {"name":"gotMessage","descriptor":"(I[B)V","access":1025},
+      {"name":"gotResult","descriptor":"(I[I[I)V","access":1025},
+      {"name":"gotSignal","descriptor":"(II)V","access":1025}
+    ]
+  },
+  {"name":"com/vodafone/bluetooth/SessionManager","version":46,"access":33,"superName":"com/vodafone/bluetooth/SessionBase","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Lcom/vodafone/bluetooth/SessionListener;)V","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"open","descriptor":"(Lcom/vodafone/bluetooth/RemoteService;)I","access":17,"exceptions":["java/lang/SecurityException","java/lang/NullPointerException","java/io/IOException"]},
+      {"name":"openSecured","descriptor":"(Lcom/vodafone/bluetooth/RemoteService;Z)I","access":17,"exceptions":["java/lang/SecurityException","java/lang/NullPointerException","java/io/IOException"]}
+    ]
+  },
+  {"name":"com/vodafone/bluetooth/SessionMember","version":46,"access":33,"superName":"com/vodafone/bluetooth/SessionBase","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Lcom/vodafone/bluetooth/SessionListener;)V","access":1,"exceptions":["java/lang/NullPointerException"]},
+      {"name":"getBluetoothAddress","descriptor":"(I)Ljava/lang/String;","access":1},
+      {"name":"open","descriptor":"(Lcom/vodafone/bluetooth/LocalService;)I","access":17,"exceptions":["java/lang/SecurityException","java/lang/NullPointerException","java/lang/IllegalStateException","java/io/IOException"]},
+      {"name":"openSecured","descriptor":"(Lcom/vodafone/bluetooth/LocalService;ZZ)I","access":17,"exceptions":["java/lang/SecurityException","java/lang/NullPointerException","java/lang/IllegalStateException","java/io/IOException"]}
+    ]
+  }
+]}

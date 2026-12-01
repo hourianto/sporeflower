@@ -1,0 +1,16 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/mbizglobal/ui/MScreen","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Lcom/mbizglobal/MoMIDlet;)V","access":1},
+      {"name":"commandAction","descriptor":"(Ljavax/microedition/lcdui/Command;)V","access":1},
+      {"name":"eventAction","descriptor":"(ILjava/lang/String;)V","access":1},
+      {"name":"getMScreen","descriptor":"()Lcom/mbizglobal/ui/MScreen;","access":9},
+      {"name":"reFocus","descriptor":"()V","access":1},
+      {"name":"show","descriptor":"(I)V","access":1},
+      {"name":"showFirstScreen","descriptor":"()V","access":1},
+      {"name":"start","descriptor":"()V","access":1}
+    ]
+  }
+]}

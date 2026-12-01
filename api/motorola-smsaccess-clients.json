@@ -1,0 +1,30 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/motorola/smsaccess/SMSFolder","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1},
+      {"name":"append","descriptor":"([B)V","access":1},
+      {"name":"getFolders","descriptor":"()[Lcom/motorola/smsaccess/SMSFolder;","access":9},
+      {"name":"getList","descriptor":"()[I","access":1},
+      {"name":"getMessage","descriptor":"(I)[B","access":1},
+      {"name":"getName","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getTotalCount","descriptor":"()I","access":1},
+      {"name":"remove","descriptor":"(I)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/smsaccess/SMSMessage","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"([B)V","access":1},
+      {"name":"getBodyText","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getFolder","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getFromAddress","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getTimestamp","descriptor":"()Ljava/util/Date;","access":1},
+      {"name":"getToAddress","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getType","descriptor":"()B","access":1},
+      {"name":"isUnread","descriptor":"()Z","access":1}
+    ]
+  }
+]}

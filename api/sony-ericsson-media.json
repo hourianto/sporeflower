@@ -1,0 +1,132 @@
+{"fallback": true, "classes": [
+  {"name":"com/sonyericsson/multimedia/Control","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/sonyericsson/multimedia/ControlEvent","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Lcom/sonyericsson/multimedia/Control;Ljava/lang/Object;I)V","access":4},
+      {"name":"getData","descriptor":"()Ljava/lang/Object;","access":1},
+      {"name":"getSource","descriptor":"()Lcom/sonyericsson/multimedia/Control;","access":1},
+      {"name":"getTimestamp","descriptor":"()I","access":1}
+    ]
+  },
+  {"name":"com/sonyericsson/multimedia/ControlException","version":46,"access":33,"superName":"java/lang/Exception","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1}
+    ]
+  },
+  {"name":"com/sonyericsson/multimedia/Media","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getDuration","descriptor":"()I","access":1025},
+      {"name":"getMediaTime","descriptor":"()I","access":1025},
+      {"name":"getMetaData","descriptor":"()Lcom/sonyericsson/multimedia/MetaData;","access":1025}
+    ]
+  },
+  {"name":"com/sonyericsson/multimedia/MetaData","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"ALBUM_IMAGE_TYPE_BMP","descriptor":"I","access":25,"constant":"4"},
+      {"name":"ALBUM_IMAGE_TYPE_GIF","descriptor":"I","access":25,"constant":"2"},
+      {"name":"ALBUM_IMAGE_TYPE_JPEG","descriptor":"I","access":25,"constant":"1"},
+      {"name":"ALBUM_IMAGE_TYPE_NONE","descriptor":"I","access":25,"constant":"-1"},
+      {"name":"ALBUM_IMAGE_TYPE_PNG","descriptor":"I","access":25,"constant":"3"},
+      {"name":"ALBUM_KEY","descriptor":"Ljava/lang/String;","access":25,"constant":"ALBUM"},
+      {"name":"ARTIST_KEY","descriptor":"Ljava/lang/String;","access":25,"constant":"ARTIST"},
+      {"name":"FILE_URI_KEY","descriptor":"Ljava/lang/String;","access":25,"constant":"FILE_URI"},
+      {"name":"TITLE_KEY","descriptor":"Ljava/lang/String;","access":25,"constant":"TITLE"}
+    ],
+    "methods": [
+      {"name":"getAlbumArt","descriptor":"()[B","access":1025},
+      {"name":"getAlbumArtImageType","descriptor":"()I","access":1025},
+      {"name":"getKeys","descriptor":"()[Ljava/lang/String;","access":1025},
+      {"name":"getValue","descriptor":"(Ljava/lang/String;)Ljava/lang/String;","access":1025}
+    ]
+  },
+  {"name":"com/sonyericsson/multimedia/MultimediaService","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getControl","descriptor":"(Ljava/lang/String;)Lcom/sonyericsson/multimedia/Control;","access":1025,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"getControls","descriptor":"()[Lcom/sonyericsson/multimedia/Control;","access":1025},
+      {"name":"getName","descriptor":"()Ljava/lang/String;","access":1025}
+    ]
+  },
+  {"name":"com/sonyericsson/multimedia/MultimediaServiceManager","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":2},
+      {"name":"getAvailableServices","descriptor":"()[Lcom/sonyericsson/multimedia/MultimediaService;","access":9},
+      {"name":"getMultimediaService","descriptor":"(Ljava/lang/String;)Lcom/sonyericsson/multimedia/MultimediaService;","access":9,"exceptions":["java/lang/IllegalArgumentException"]}
+    ]
+  },
+  {"name":"com/sonyericsson/multimedia/control/MediaControl","version":46,"access":1537,"superName":"java/lang/Object","interfaces":["com/sonyericsson/multimedia/Control"],"innerClasses":[],
+    "fields": [
+      {"name":"STATE_FASTFORWARD","descriptor":"I","access":25,"constant":"3"},
+      {"name":"STATE_PAUSE","descriptor":"I","access":25,"constant":"2"},
+      {"name":"STATE_PLAY","descriptor":"I","access":25,"constant":"1"},
+      {"name":"STATE_REWIND","descriptor":"I","access":25,"constant":"4"}
+    ],
+    "methods": [
+      {"name":"addMediaControlListener","descriptor":"(Lcom/sonyericsson/multimedia/control/MediaControlListener;)V","access":1025},
+      {"name":"fastForward","descriptor":"()V","access":1025,"exceptions":["com/sonyericsson/multimedia/ControlException"]},
+      {"name":"getMedia","descriptor":"()Lcom/sonyericsson/multimedia/Media;","access":1025,"exceptions":["com/sonyericsson/multimedia/ControlException"]},
+      {"name":"getState","descriptor":"()I","access":1025,"exceptions":["com/sonyericsson/multimedia/ControlException"]},
+      {"name":"next","descriptor":"()V","access":1025,"exceptions":["com/sonyericsson/multimedia/ControlException"]},
+      {"name":"pause","descriptor":"()V","access":1025,"exceptions":["com/sonyericsson/multimedia/ControlException"]},
+      {"name":"play","descriptor":"()V","access":1025,"exceptions":["com/sonyericsson/multimedia/ControlException"]},
+      {"name":"prev","descriptor":"()V","access":1025,"exceptions":["com/sonyericsson/multimedia/ControlException"]},
+      {"name":"removeMediaControlListener","descriptor":"(Lcom/sonyericsson/multimedia/control/MediaControlListener;)V","access":1025},
+      {"name":"rewind","descriptor":"()V","access":1025,"exceptions":["com/sonyericsson/multimedia/ControlException"]},
+      {"name":"seek","descriptor":"(I)V","access":1025,"exceptions":["com/sonyericsson/multimedia/ControlException"]},
+      {"name":"skip","descriptor":"(I)V","access":1025,"exceptions":["com/sonyericsson/multimedia/ControlException"]}
+    ]
+  },
+  {"name":"com/sonyericsson/multimedia/control/MediaControlListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"ENDPLAY","descriptor":"I","access":25,"constant":"5"},
+      {"name":"ERROR","descriptor":"I","access":25,"constant":"7"},
+      {"name":"FASTFORWARD","descriptor":"I","access":25,"constant":"3"},
+      {"name":"PAUSE","descriptor":"I","access":25,"constant":"2"},
+      {"name":"PLAY","descriptor":"I","access":25,"constant":"1"},
+      {"name":"REWIND","descriptor":"I","access":25,"constant":"4"},
+      {"name":"STOP","descriptor":"I","access":25,"constant":"6"}
+    ],
+    "methods": [
+      {"name":"mediaControlUpdate","descriptor":"(ILcom/sonyericsson/multimedia/ControlEvent;)V","access":1025}
+    ]
+  },
+  {"name":"com/sonyericsson/multimedia/control/UIControl","version":46,"access":1537,"superName":"java/lang/Object","interfaces":["com/sonyericsson/multimedia/Control"],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"addUIControlListener","descriptor":"(Lcom/sonyericsson/multimedia/control/UIControlListener;)V","access":1025},
+      {"name":"getInteractionStatus","descriptor":"()I","access":1025},
+      {"name":"getOrientation","descriptor":"()I","access":1025},
+      {"name":"hide","descriptor":"()V","access":1025},
+      {"name":"removeUIControlListener","descriptor":"(Lcom/sonyericsson/multimedia/control/UIControlListener;)V","access":1025},
+      {"name":"show","descriptor":"()V","access":1025}
+    ]
+  },
+  {"name":"com/sonyericsson/multimedia/control/UIControlListener","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"ACTIVE","descriptor":"I","access":25,"constant":"2"},
+      {"name":"INACTIVE","descriptor":"I","access":25,"constant":"1"},
+      {"name":"INTERACTION_NOK","descriptor":"I","access":25,"constant":"4"},
+      {"name":"INTERACTION_OK","descriptor":"I","access":25,"constant":"3"},
+      {"name":"ORIENTATION_LANDSCAPE","descriptor":"I","access":25,"constant":"5"},
+      {"name":"ORIENTATION_PORTRAIT","descriptor":"I","access":25,"constant":"6"}
+    ],
+    "methods": [
+      {"name":"uiControlUpdate","descriptor":"(ILcom/sonyericsson/multimedia/ControlEvent;)V","access":1025}
+    ]
+  }
+]}

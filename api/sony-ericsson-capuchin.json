@@ -1,0 +1,95 @@
+{"fallback": false, "classes": [
+  {"name":"com/sonyericsson/capuchin/ExternalResourceHandler","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"requestResource","descriptor":"(Lcom/sonyericsson/capuchin/FlashImage;Ljava/lang/String;)V","access":1025}
+    ]
+  },
+  {"name":"com/sonyericsson/capuchin/FlashCanvas","version":196653,"access":33,"superName":"javax/microedition/lcdui/Canvas","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"flashImage","descriptor":"Lcom/sonyericsson/capuchin/FlashImage;","access":4}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Lcom/sonyericsson/capuchin/FlashImage;)V","access":1},
+      {"name":"getDelay","descriptor":"()I","access":1},
+      {"name":"keyPressed","descriptor":"(I)V","access":4},
+      {"name":"keyReleased","descriptor":"(I)V","access":4},
+      {"name":"keyRepeated","descriptor":"(I)V","access":4},
+      {"name":"paint","descriptor":"(Ljavax/microedition/lcdui/Graphics;)V","access":4},
+      {"name":"pointerDragged","descriptor":"(II)V","access":4},
+      {"name":"pointerPressed","descriptor":"(II)V","access":4},
+      {"name":"pointerReleased","descriptor":"(II)V","access":4}
+    ]
+  },
+  {"name":"com/sonyericsson/capuchin/FlashDataRequest","version":196653,"access":49,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":0},
+      {"name":"complete","descriptor":"()V","access":1},
+      {"name":"getArgs","descriptor":"()[Ljava/lang/String;","access":1},
+      {"name":"setProperty","descriptor":"(Ljava/lang/String;I)V","access":1},
+      {"name":"setProperty","descriptor":"(Ljava/lang/String;Ljava/lang/String;)V","access":1}
+    ]
+  },
+  {"name":"com/sonyericsson/capuchin/FlashDataRequestListener","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"dataRequested","descriptor":"(Lcom/sonyericsson/capuchin/FlashDataRequest;)V","access":1025}
+    ]
+  },
+  {"name":"com/sonyericsson/capuchin/FlashEventListener","version":196653,"access":49,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"handleEvent","descriptor":"([Ljava/lang/String;)V","access":1}
+    ]
+  },
+  {"name":"com/sonyericsson/capuchin/FlashEventManager","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"addFlashEventListener","descriptor":"(Ljava/lang/String;Lcom/sonyericsson/capuchin/FlashEventListener;)V","access":1025}
+    ]
+  },
+  {"name":"com/sonyericsson/capuchin/FlashImage","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"COMMAND_PAUSE","descriptor":"I","access":25,"constant":"3"},
+      {"name":"COMMAND_PLAY","descriptor":"I","access":25,"constant":"1"},
+      {"name":"COMMAND_RESUME","descriptor":"I","access":25,"constant":"4"},
+      {"name":"COMMAND_STOP","descriptor":"I","access":25,"constant":"2"},
+      {"name":"KEY_PRESSED","descriptor":"I","access":25,"constant":"0"},
+      {"name":"KEY_RELEASED","descriptor":"I","access":25,"constant":"3"},
+      {"name":"KEY_REPEATED","descriptor":"I","access":25,"constant":"1"},
+      {"name":"POINTER_DRAGGED","descriptor":"I","access":25,"constant":"1"},
+      {"name":"POINTER_PRESSED","descriptor":"I","access":25,"constant":"2"},
+      {"name":"POINTER_RELEASED","descriptor":"I","access":25,"constant":"3"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"createImage","descriptor":"(Ljava/io/InputStream;Lcom/sonyericsson/capuchin/ExternalResourceHandler;)Lcom/sonyericsson/capuchin/FlashImage;","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"dispatchCommand","descriptor":"(I)V","access":1},
+      {"name":"dispatchKeyEvent","descriptor":"(II)V","access":1},
+      {"name":"dispatchPointerEvent","descriptor":"(III)V","access":1},
+      {"name":"render","descriptor":"(Ljavax/microedition/lcdui/Graphics;IIII)I","access":1},
+      {"name":"resourceAvailable","descriptor":"(Ljava/lang/String;Ljava/io/InputStream;)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"setFlashDataRequestListener","descriptor":"(Lcom/sonyericsson/capuchin/FlashDataRequestListener;)V","access":1},
+      {"name":"setFlashEventManager","descriptor":"(Lcom/sonyericsson/capuchin/FlashEventManager;)V","access":1}
+    ]
+  },
+  {"name":"com/sonyericsson/capuchin/FlashPlayer","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":0},
+      {"name":"createFlashPlayer","descriptor":"(Lcom/sonyericsson/capuchin/FlashImage;Lcom/sonyericsson/capuchin/FlashCanvas;)Lcom/sonyericsson/capuchin/FlashPlayer;","access":9},
+      {"name":"getDisplayable","descriptor":"()Ljavax/microedition/lcdui/Displayable;","access":1},
+      {"name":"pause","descriptor":"()V","access":1},
+      {"name":"play","descriptor":"()V","access":1},
+      {"name":"stop","descriptor":"()V","access":1}
+    ]
+  }
+]}

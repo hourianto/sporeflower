@@ -129,6 +129,22 @@ impl AvailableCopies {
             .is_some_and(|facts| content(&facts, local) == expected)
     }
 
+    pub(crate) fn equals_guard_literal(
+        &self,
+        block: BlockId,
+        before: usize,
+        local: LocalId,
+        literal: &Literal,
+    ) -> Option<bool> {
+        let facts = self.before(block, before)?;
+        match (content(&facts, local), literal) {
+            (Content::Integer(actual), Literal::Int(expected)) => Some(actual == *expected),
+            (Content::Null, Literal::Null) => Some(true),
+            (value, Literal::Null) if value.is_non_null() => Some(false),
+            _ => None,
+        }
+    }
+
     pub(crate) fn reads_non_null(&self, block: BlockId, before: usize, local: LocalId) -> bool {
         self.before(block, before)
             .is_some_and(|facts| content(&facts, local).is_non_null())
@@ -227,6 +243,7 @@ fn analyze(ir: &MethodIr) -> AvailableCopies {
                     let id = literals.len();
                     let identity = match literal {
                         LiteralKey::Null => Content::Null,
+                        LiteralKey::Int(value) => Content::Integer(value),
                         LiteralKey::String(_) | LiteralKey::Class(_) => {
                             Content::ReferenceLiteral(id)
                         }
@@ -590,6 +607,7 @@ enum Content {
     Local(LocalId),
     NonNull(LocalId),
     Literal(usize),
+    Integer(i32),
     Null,
     ReferenceLiteral(usize),
 }
@@ -602,7 +620,7 @@ impl Content {
     fn representative(self) -> Option<LocalId> {
         match self {
             Self::Local(local) | Self::NonNull(local) => Some(local),
-            Self::Literal(_) | Self::Null | Self::ReferenceLiteral(_) => None,
+            Self::Literal(_) | Self::Integer(_) | Self::Null | Self::ReferenceLiteral(_) => None,
         }
     }
 

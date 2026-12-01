@@ -1,0 +1,29 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/siemens/mp/io/file/FileConnection","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"availableSize","descriptor":"()J","access":1025},
+      {"name":"canRead","descriptor":"()Z","access":1025},
+      {"name":"canWrite","descriptor":"()Z","access":1025},
+      {"name":"close","descriptor":"()V","access":1025},
+      {"name":"create","descriptor":"()Z","access":1025},
+      {"name":"delete","descriptor":"()Z","access":1025},
+      {"name":"directorySize","descriptor":"(Z)J","access":1025},
+      {"name":"exists","descriptor":"()Z","access":1025},
+      {"name":"fileSize","descriptor":"()J","access":1025},
+      {"name":"isDirectory","descriptor":"()Z","access":1025},
+      {"name":"isHidden","descriptor":"()Z","access":1025},
+      {"name":"lastModified","descriptor":"()J","access":1025},
+      {"name":"list","descriptor":"()Ljava/util/Enumeration;","access":1025},
+      {"name":"openDataInputStream","descriptor":"()Ljava/io/DataInputStream;","access":1025},
+      {"name":"openDataOutputStream","descriptor":"()Ljava/io/DataOutputStream;","access":1025},
+      {"name":"rename","descriptor":"(Ljava/lang/String;)Z","access":1025},
+      {"name":"setHidden","descriptor":"(Z)V","access":1025},
+      {"name":"setReadable","descriptor":"(Z)V","access":1025},
+      {"name":"setWriteable","descriptor":"(Z)V","access":1025},
+      {"name":"totalSize","descriptor":"()J","access":1025},
+      {"name":"usedSize","descriptor":"()J","access":1025}
+    ]
+  }
+]}

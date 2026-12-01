@@ -1,0 +1,68 @@
+{"fallback": false, "classes": [
+  {"name":"com/siemens/mp/misc/NativeMem","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/siemens/mp/ui/Image","version":46,"access":33,"superName":"com/siemens/mp/misc/NativeMem","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"COLOR_BMP_12BIT","descriptor":"I","access":25,"constant":"7"},
+      {"name":"COLOR_BMP_16BIT","descriptor":"I","access":25,"constant":"8"},
+      {"name":"COLOR_BMP_16BIT_OPAQUE","descriptor":"I","access":25,"constant":"9"},
+      {"name":"COLOR_BMP_18BIT","descriptor":"I","access":25,"constant":"10"},
+      {"name":"COLOR_BMP_8BIT","descriptor":"I","access":25,"constant":"5"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":4},
+      {"name":"<init>","descriptor":"(II)V","access":131073},
+      {"name":"<init>","descriptor":"(Lcom/siemens/mp/ui/Image;)V","access":131073},
+      {"name":"<init>","descriptor":"(Lcom/siemens/mp/ui/Image;IIIII)V","access":131073},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;Z)V","access":131073,"exceptions":["java/io/IOException"]},
+      {"name":"<init>","descriptor":"([B)V","access":131073},
+      {"name":"<init>","descriptor":"([BIII)V","access":131074,"exceptions":["java/io/IOException"]},
+      {"name":"<init>","descriptor":"([IIIZ)V","access":131073},
+      {"name":"GetByteArrayFromFile","descriptor":"(Ljava/lang/String;)[B","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"GetByteArrayFromStream","descriptor":"(Ljava/io/InputStream;)[B","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"IsJarFileRessource","descriptor":"(Ljava/lang/String;)Z","access":9},
+      {"name":"createAnimationFromInternalData","descriptor":"(Ljava/lang/String;)[Ljavax/microedition/lcdui/Image;","access":131081,"exceptions":["java/io/IOException"]},
+      {"name":"createImageFromBitmapID","descriptor":"(I)Ljavax/microedition/lcdui/Image;","access":131081,"exceptions":["java/io/IOException"]},
+      {"name":"createImageFromInternalData","descriptor":"(Ljava/lang/String;)Ljavax/microedition/lcdui/Image;","access":131081,"exceptions":["java/io/IOException"]},
+      {"name":"createImageWithScaling","descriptor":"(Ljava/lang/String;)Ljavax/microedition/lcdui/Image;","access":9,"exceptions":["java/io/IOException"]},
+      {"name":"createImageWithoutScaling","descriptor":"(Ljava/lang/String;)Ljavax/microedition/lcdui/Image;","access":131081,"exceptions":["java/io/IOException"]},
+      {"name":"createRGBImage","descriptor":"([BIII)Ljavax/microedition/lcdui/Image;","access":9,"exceptions":["java/lang/ArrayIndexOutOfBoundsException","java/io/IOException"]},
+      {"name":"getHeight","descriptor":"()I","access":131073},
+      {"name":"getMenuBackgroundImage","descriptor":"()Ljavax/microedition/lcdui/Image;","access":9},
+      {"name":"getNativeImage","descriptor":"(Ljavax/microedition/lcdui/Image;)Lcom/siemens/mp/ui/Image;","access":131337},
+      {"name":"getRGB32","descriptor":"(Ljavax/microedition/lcdui/Image;[IIIIIII)V","access":131081},
+      {"name":"getWidth","descriptor":"()I","access":131073},
+      {"name":"mirrorImageHorizontally","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":9},
+      {"name":"mirrorImageVertically","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":9},
+      {"name":"setNativeImage","descriptor":"(Ljavax/microedition/lcdui/Image;Lcom/siemens/mp/ui/Image;)V","access":268}
+    ]
+  },
+  {"name":"com/siemens/mp/util/TimeZone","version":46,"access":33,"superName":"java/util/TimeZone","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"rawOffset","descriptor":"I","access":4},
+      {"name":"timeZoneIndex","descriptor":"I","access":4},
+      {"name":"useDaylight","descriptor":"Z","access":4}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(I)V","access":1},
+      {"name":"checkID","descriptor":"(Ljava/lang/String;)Ljava/lang/String;","access":9},
+      {"name":"getAutoNitzTimezoneDST","descriptor":"()Z","access":265},
+      {"name":"getCurrentRegionAndSystemTimeOffset","descriptor":"()I","access":265},
+      {"name":"getCurrentTimezoneID","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getIndex","descriptor":"()I","access":1},
+      {"name":"getOffset","descriptor":"(IIIIII)I","access":1},
+      {"name":"getRawOffset","descriptor":"()I","access":1},
+      {"name":"getThisRegionAndSystemTimeOffset","descriptor":"(I)I","access":265},
+      {"name":"getTimeZoneIndex","descriptor":"(Ljava/lang/String;)I","access":265},
+      {"name":"inDaylightTime","descriptor":"(Ljava/util/Date;)Z","access":1},
+      {"name":"setAutoNitzTimezoneDST","descriptor":"(Z)V","access":9},
+      {"name":"setCurrentTimezone","descriptor":"(Ljava/lang/String;)V","access":9},
+      {"name":"useDaylightTime","descriptor":"()Z","access":1}
+    ]
+  }
+]}

@@ -1,0 +1,20 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/nokia/mid/commdb/CommDBException","version":196653,"access":33,"superName":"java/lang/Exception","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": []
+  },
+  {"name":"com/nokia/mid/commdb/CommsTable","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"findByName","descriptor":"(Ljava/lang/String;)I","access":1},
+      {"name":"open","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/nokia/mid/commdb/IAPTable","version":196653,"access":33,"superName":"com/nokia/mid/commdb/CommsTable","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"close","descriptor":"()V","access":1}
+    ]
+  }
+]}

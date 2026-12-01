@@ -1,0 +1,10 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/motorola/funlight/Region","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getControl","descriptor":"()I","access":1},
+      {"name":"setColor","descriptor":"(I)I","access":1}
+    ]
+  }
+]}

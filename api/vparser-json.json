@@ -1,0 +1,46 @@
+{"fallback": true, "classes": [
+  {"name":"vParser/JSONArray","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(LvParser/JSONTokener;)V","access":1,"exceptions":["vParser/JSONException"]},
+      {"name":"get","descriptor":"(I)Ljava/lang/Object;","access":1,"exceptions":["vParser/JSONException"]},
+      {"name":"length","descriptor":"()I","access":1}
+    ]
+  },
+  {"name":"vParser/JSONException","version":196653,"access":33,"superName":"java/lang/Exception","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1}
+    ]
+  },
+  {"name":"vParser/JSONObject","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"NULL","descriptor":"Ljava/lang/Object;","access":25}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1,"exceptions":["vParser/JSONException"]},
+      {"name":"<init>","descriptor":"(Ljava/util/Hashtable;)V","access":1},
+      {"name":"<init>","descriptor":"(LvParser/JSONTokener;)V","access":1,"exceptions":["vParser/JSONException"]},
+      {"name":"get","descriptor":"(Ljava/lang/String;)Ljava/lang/Object;","access":1,"exceptions":["vParser/JSONException"]},
+      {"name":"getJSONArray","descriptor":"(Ljava/lang/String;)LvParser/JSONArray;","access":1,"exceptions":["vParser/JSONException"]},
+      {"name":"keys","descriptor":"()Ljava/util/Enumeration;","access":1}
+    ]
+  },
+  {"name":"vParser/JSONTokener","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1},
+      {"name":"back","descriptor":"()V","access":1},
+      {"name":"next","descriptor":"()C","access":1},
+      {"name":"nextClean","descriptor":"()C","access":1,"exceptions":["vParser/JSONException"]},
+      {"name":"nextValue","descriptor":"()Ljava/lang/Object;","access":1,"exceptions":["vParser/JSONException"]},
+      {"name":"syntaxError","descriptor":"(Ljava/lang/String;)LvParser/JSONException;","access":1},
+      {"name":"toString","descriptor":"()Ljava/lang/String;","access":1}
+    ]
+  }
+]}

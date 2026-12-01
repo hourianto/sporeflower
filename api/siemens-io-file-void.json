@@ -1,0 +1,9 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/siemens/mp/io/File","version":48,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"mkdir","descriptor":"(Ljava/lang/String;)V","access":9}
+    ]
+  }
+]}

@@ -1,0 +1,43 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/motorola/phonebook/PhoneBookException","version":46,"access":33,"superName":"java/lang/RuntimeException","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+    ]
+  },
+  {"name":"com/motorola/phonebook/PhoneBookRecord","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"ALL_MEMORY","descriptor":"I","access":9},
+      {"name":"SORT_BY_NAME","descriptor":"I","access":9},
+      {"name":"VCARD_3_0","descriptor":"I","access":9},
+      {"name":"categoryId","descriptor":"I","access":1},
+      {"name":"image","descriptor":"Ljava/lang/String;","access":1},
+      {"name":"name","descriptor":"Ljava/lang/String;","access":1},
+      {"name":"ringToneId","descriptor":"I","access":1},
+      {"name":"speedNo","descriptor":"I","access":1},
+      {"name":"telNo","descriptor":"Ljava/lang/String;","access":1},
+      {"name":"type","descriptor":"I","access":1}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;Ljava/lang/String;II)V","access":1},
+      {"name":"add","descriptor":"(I)I","access":1},
+      {"name":"delete","descriptor":"(II)V","access":9},
+      {"name":"findRecordByEmail","descriptor":"(Ljava/lang/String;I)I","access":1},
+      {"name":"findRecordByName","descriptor":"(CI)I","access":9},
+      {"name":"findRecordByTelNo","descriptor":"(Ljava/lang/String;I)I","access":1},
+      {"name":"getAvailableRecords","descriptor":"(I)I","access":9},
+      {"name":"getDeviceType","descriptor":"(I)I","access":9},
+      {"name":"getIndexBySpeedNo","descriptor":"(II)I","access":9},
+      {"name":"getNewSpeedNo","descriptor":"(II)I","access":9},
+      {"name":"getNumberRecords","descriptor":"(I)I","access":9},
+      {"name":"getRecord","descriptor":"(II)V","access":1},
+      {"name":"getRingToneFilePath","descriptor":"(I)Ljava/lang/String;","access":9},
+      {"name":"getRingToneName","descriptor":"(I)Ljava/lang/String;","access":9},
+      {"name":"getUsedRecords","descriptor":"(II)I","access":9},
+      {"name":"isValidRingTone","descriptor":"(I)Z","access":9},
+      {"name":"toVFormat","descriptor":"(Ljava/io/OutputStream;III)V","access":9},
+      {"name":"update","descriptor":"(II)I","access":1}
+    ]
+  }
+]}

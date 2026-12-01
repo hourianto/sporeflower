@@ -1,0 +1,151 @@
+{"fallback": false, "classes": [
+  {"name":"com/motorola/graphics/j3d/ActionTable","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"<init>","descriptor":"([B)V","access":1},
+      {"name":"getNumAction","descriptor":"()I","access":273},
+      {"name":"getNumFrame","descriptor":"(I)I","access":17}
+    ]
+  },
+  {"name":"com/motorola/graphics/j3d/AffineTrans","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"m00","descriptor":"I","access":1},
+      {"name":"m01","descriptor":"I","access":1},
+      {"name":"m02","descriptor":"I","access":1},
+      {"name":"m03","descriptor":"I","access":1},
+      {"name":"m10","descriptor":"I","access":1},
+      {"name":"m11","descriptor":"I","access":1},
+      {"name":"m12","descriptor":"I","access":1},
+      {"name":"m13","descriptor":"I","access":1},
+      {"name":"m20","descriptor":"I","access":1},
+      {"name":"m21","descriptor":"I","access":1},
+      {"name":"m22","descriptor":"I","access":1},
+      {"name":"m23","descriptor":"I","access":1}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"([[I)V","access":1},
+      {"name":"multiply","descriptor":"(Lcom/motorola/graphics/j3d/AffineTrans;)V","access":1},
+      {"name":"multiply","descriptor":"(Lcom/motorola/graphics/j3d/AffineTrans;Lcom/motorola/graphics/j3d/AffineTrans;)V","access":1},
+      {"name":"rotationV","descriptor":"(Lcom/motorola/graphics/j3d/Vector3D;I)V","access":1},
+      {"name":"rotationX","descriptor":"(I)V","access":1},
+      {"name":"rotationY","descriptor":"(I)V","access":1},
+      {"name":"rotationZ","descriptor":"(I)V","access":1},
+      {"name":"set","descriptor":"([[I)V","access":1},
+      {"name":"setViewTrans","descriptor":"(Lcom/motorola/graphics/j3d/Vector3D;Lcom/motorola/graphics/j3d/Vector3D;Lcom/motorola/graphics/j3d/Vector3D;)V","access":1},
+      {"name":"transPoint","descriptor":"(Lcom/motorola/graphics/j3d/Vector3D;)Lcom/motorola/graphics/j3d/Vector3D;","access":1}
+    ]
+  },
+  {"name":"com/motorola/graphics/j3d/Effect3D","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"NORMAL_SHADING","descriptor":"I","access":25,"constant":"0"},
+      {"name":"TOON_SHADING","descriptor":"I","access":25,"constant":"1"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(Lcom/motorola/graphics/j3d/Light;IZLcom/motorola/graphics/j3d/Texture;)V","access":1},
+      {"name":"getLight","descriptor":"()Lcom/motorola/graphics/j3d/Light;","access":1},
+      {"name":"getShading","descriptor":"()I","access":1},
+      {"name":"getSphereMap","descriptor":"()Lcom/motorola/graphics/j3d/Texture;","access":1},
+      {"name":"getThreshold","descriptor":"()I","access":1},
+      {"name":"getThresholdHigh","descriptor":"()I","access":1},
+      {"name":"getThresholdLow","descriptor":"()I","access":1},
+      {"name":"isSemiTransparentEnabled","descriptor":"()Z","access":1},
+      {"name":"setLight","descriptor":"(Lcom/motorola/graphics/j3d/Light;)V","access":1},
+      {"name":"setSemiTransparentEnabled","descriptor":"(Z)V","access":1},
+      {"name":"setShading","descriptor":"(I)V","access":1},
+      {"name":"setSphereMap","descriptor":"(Lcom/motorola/graphics/j3d/Texture;)V","access":1},
+      {"name":"setThreshold","descriptor":"(III)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/graphics/j3d/Figure","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"<init>","descriptor":"([B)V","access":1},
+      {"name":"setPosture","descriptor":"(Lcom/motorola/graphics/j3d/ActionTable;II)V","access":1},
+      {"name":"setTexture","descriptor":"(Lcom/motorola/graphics/j3d/Texture;)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/graphics/j3d/FigureLayout","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(Lcom/motorola/graphics/j3d/AffineTrans;IIII)V","access":1},
+      {"name":"getAffineTrans","descriptor":"()Lcom/motorola/graphics/j3d/AffineTrans;","access":1},
+      {"name":"getCenterX","descriptor":"()I","access":1},
+      {"name":"getCenterY","descriptor":"()I","access":1},
+      {"name":"getScaleX","descriptor":"()I","access":1},
+      {"name":"getScaleY","descriptor":"()I","access":1},
+      {"name":"setAffineTrans","descriptor":"(Lcom/motorola/graphics/j3d/AffineTrans;)V","access":1},
+      {"name":"setCenter","descriptor":"(II)V","access":1},
+      {"name":"setScale","descriptor":"(II)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/graphics/j3d/Graphics3D","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"drawFigure","descriptor":"(Lcom/motorola/graphics/j3d/Figure;IILcom/motorola/graphics/j3d/FigureLayout;Lcom/motorola/graphics/j3d/Effect3D;)V","access":1025}
+    ]
+  },
+  {"name":"com/motorola/graphics/j3d/Light","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(Lcom/motorola/graphics/j3d/Vector3D;II)V","access":1},
+      {"name":"getAmbIntensity","descriptor":"()I","access":1},
+      {"name":"getDirIntensity","descriptor":"()I","access":1},
+      {"name":"getDirection","descriptor":"()Lcom/motorola/graphics/j3d/Vector3D;","access":1},
+      {"name":"setAmbIntensity","descriptor":"(I)V","access":1},
+      {"name":"setDirIntensity","descriptor":"(I)V","access":1},
+      {"name":"setDirection","descriptor":"(Lcom/motorola/graphics/j3d/Vector3D;)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/graphics/j3d/Texture","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;Z)V","access":1,"exceptions":["java/io/IOException"]},
+      {"name":"<init>","descriptor":"([BZ)V","access":1}
+    ]
+  },
+  {"name":"com/motorola/graphics/j3d/Util3D","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":2},
+      {"name":"cos","descriptor":"(I)I","access":281},
+      {"name":"sin","descriptor":"(I)I","access":281},
+      {"name":"sqrt","descriptor":"(I)I","access":281}
+    ]
+  },
+  {"name":"com/motorola/graphics/j3d/Vector3D","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"x","descriptor":"I","access":1},
+      {"name":"y","descriptor":"I","access":1},
+      {"name":"z","descriptor":"I","access":1}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"<init>","descriptor":"(III)V","access":1},
+      {"name":"getX","descriptor":"()I","access":1},
+      {"name":"getY","descriptor":"()I","access":1},
+      {"name":"getZ","descriptor":"()I","access":1},
+      {"name":"innerProduct","descriptor":"(Lcom/motorola/graphics/j3d/Vector3D;)I","access":1},
+      {"name":"innerProduct","descriptor":"(Lcom/motorola/graphics/j3d/Vector3D;Lcom/motorola/graphics/j3d/Vector3D;)I","access":265},
+      {"name":"outerProduct","descriptor":"(Lcom/motorola/graphics/j3d/Vector3D;)V","access":1},
+      {"name":"outerProduct","descriptor":"(Lcom/motorola/graphics/j3d/Vector3D;Lcom/motorola/graphics/j3d/Vector3D;)Lcom/motorola/graphics/j3d/Vector3D;","access":9},
+      {"name":"set","descriptor":"(III)V","access":1},
+      {"name":"setX","descriptor":"(I)V","access":1},
+      {"name":"setY","descriptor":"(I)V","access":1},
+      {"name":"setZ","descriptor":"(I)V","access":1},
+      {"name":"unit","descriptor":"()V","access":257}
+    ]
+  }
+]}

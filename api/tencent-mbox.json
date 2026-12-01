@@ -1,0 +1,121 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/tencent/mbox/MBoxClient","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljavax/microedition/midlet/MIDlet;Ljavax/microedition/lcdui/Display;Ljavax/microedition/lcdui/Displayable;Lcom/tencent/mbox/cp/InfoListener;IIIIIILjava/lang/String;)V","access":1},
+      {"name":"getOppUserInfo","descriptor":"()Lcom/tencent/mbox/cp/OppUserInfo;","access":1},
+      {"name":"getPlayersInfo","descriptor":"()[Lcom/tencent/mbox/cp/PlayerInfo;","access":1},
+      {"name":"getServerTime","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getUserInfo","descriptor":"()Lcom/tencent/mbox/cp/UserInfo;","access":1},
+      {"name":"giveupChallenge","descriptor":"(Ljava/lang/String;)V","access":1},
+      {"name":"isInForum","descriptor":"()Z","access":1},
+      {"name":"isLogin","descriptor":"()Z","access":1},
+      {"name":"joinChallenge","descriptor":"(Ljava/lang/String;Ljava/lang/String;I)V","access":1},
+      {"name":"requestData","descriptor":"(I)V","access":1},
+      {"name":"requestPlayerInfo","descriptor":"(III)V","access":1},
+      {"name":"setHttpProxy","descriptor":"(Z)V","access":1},
+      {"name":"startMBox","descriptor":"(II)V","access":1},
+      {"name":"unifyPay","descriptor":"(IILjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V","access":1},
+      {"name":"uploadUserData","descriptor":"(ILjava/lang/String;IILjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V","access":1},
+      {"name":"useTestServer","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/tencent/mbox/cp/AppHandler","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"startGame","descriptor":"()V","access":1025}
+    ]
+  },
+  {"name":"com/tencent/mbox/cp/CpHandler","version":196653,"access":33,"superName":"java/lang/Object","interfaces":["com/tencent/mbox/cp/InfoListener"],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljavax/microedition/midlet/MIDlet;Lcom/tencent/mbox/cp/AppHandler;Ljavax/microedition/lcdui/Display;IIIIIIILjava/lang/String;)V","access":1},
+      {"name":"notify","descriptor":"(ILcom/tencent/mbox/cp/ResponseInfo;)V","access":1},
+      {"name":"startGame","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/tencent/mbox/cp/InfoListener","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"NOTIFY_TYPE_GET_OPP","descriptor":"I","access":25,"constant":"8"},
+      {"name":"NOTIFY_TYPE_GET_PLAYERS","descriptor":"I","access":25,"constant":"9"},
+      {"name":"NOTIFY_TYPE_GET_RANK","descriptor":"I","access":25,"constant":"12"},
+      {"name":"NOTIFY_TYPE_GET_TIME","descriptor":"I","access":25,"constant":"6"},
+      {"name":"NOTIFY_TYPE_GET_USER","descriptor":"I","access":25,"constant":"7"},
+      {"name":"NOTIFY_TYPE_GIVEUP_CHALLENGE","descriptor":"I","access":25,"constant":"11"},
+      {"name":"NOTIFY_TYPE_JOIN_CHALLENGE","descriptor":"I","access":25,"constant":"10"},
+      {"name":"NOTIFY_TYPE_LOGIN","descriptor":"I","access":25,"constant":"1"},
+      {"name":"NOTIFY_TYPE_PAY_QBQD","descriptor":"I","access":25,"constant":"4"},
+      {"name":"NOTIFY_TYPE_PAY_YB","descriptor":"I","access":25,"constant":"5"},
+      {"name":"NOTIFY_TYPE_RETURN_GAME","descriptor":"I","access":25,"constant":"13"},
+      {"name":"NOTIFY_TYPE_UPLOAD_DATA","descriptor":"I","access":25,"constant":"3"},
+      {"name":"NOTIFY_TYPE_VERIFY","descriptor":"I","access":25,"constant":"2"}
+    ],
+    "methods": [
+      {"name":"notify","descriptor":"(ILcom/tencent/mbox/cp/ResponseInfo;)V","access":1025}
+    ]
+  },
+  {"name":"com/tencent/mbox/cp/OppUserInfo","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"age","descriptor":"I","access":1},
+      {"name":"dataKey","descriptor":"Ljava/lang/String;","access":1},
+      {"name":"dataValue","descriptor":"Ljava/lang/String;","access":1},
+      {"name":"level","descriptor":"I","access":1},
+      {"name":"nickName","descriptor":"Ljava/lang/String;","access":1},
+      {"name":"score","descriptor":"I","access":1},
+      {"name":"sex","descriptor":"I","access":1},
+      {"name":"uid","descriptor":"Ljava/lang/String;","access":1}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/tencent/mbox/cp/PlayerInfo","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"age","descriptor":"I","access":1},
+      {"name":"city","descriptor":"Ljava/lang/String;","access":1},
+      {"name":"dataKey","descriptor":"Ljava/lang/String;","access":1},
+      {"name":"dataValue","descriptor":"Ljava/lang/String;","access":1},
+      {"name":"nickName","descriptor":"Ljava/lang/String;","access":1},
+      {"name":"score","descriptor":"I","access":1},
+      {"name":"sex","descriptor":"I","access":1},
+      {"name":"time","descriptor":"I","access":1},
+      {"name":"type","descriptor":"I","access":1},
+      {"name":"uid","descriptor":"Ljava/lang/String;","access":1}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/tencent/mbox/cp/ResponseInfo","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(IILjava/lang/String;)V","access":1},
+      {"name":"getCode","descriptor":"()I","access":1},
+      {"name":"getMessage","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"getSubCode","descriptor":"()I","access":1}
+    ]
+  },
+  {"name":"com/tencent/mbox/cp/UserInfo","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"age","descriptor":"I","access":1},
+      {"name":"dataKey","descriptor":"Ljava/lang/String;","access":1},
+      {"name":"dataValue","descriptor":"Ljava/lang/String;","access":1},
+      {"name":"honor","descriptor":"I","access":1},
+      {"name":"level","descriptor":"I","access":1},
+      {"name":"lost","descriptor":"I","access":1},
+      {"name":"nickName","descriptor":"Ljava/lang/String;","access":1},
+      {"name":"score","descriptor":"I","access":1},
+      {"name":"sex","descriptor":"I","access":1},
+      {"name":"status","descriptor":"I","access":1},
+      {"name":"uid","descriptor":"Ljava/lang/String;","access":1},
+      {"name":"win","descriptor":"I","access":1}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1}
+    ]
+  }
+]}

@@ -1,0 +1,36 @@
+{"fallback": true, "classes": [
+  {"name":"com/jblend/graphics/util/Calc","version":52,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"cos","descriptor":"(I)I","access":9},
+      {"name":"sin","descriptor":"(I)I","access":9},
+      {"name":"sqrt","descriptor":"(I)I","access":9}
+    ]
+  },
+  {"name":"com/vodafone/v10/system/device/DeviceControl","version":52,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"BACK_LIGHT","descriptor":"I","access":25,"constant":"5"},
+      {"name":"BATTERY","descriptor":"I","access":25,"constant":"1"},
+      {"name":"EIGHT_DIRECTIONS","descriptor":"I","access":25,"constant":"6"},
+      {"name":"FIELD_INTENSITY","descriptor":"I","access":25,"constant":"2"},
+      {"name":"KEY_STATE","descriptor":"I","access":25,"constant":"3"},
+      {"name":"VIBRATION","descriptor":"I","access":25,"constant":"4"}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"blink","descriptor":"(III)V","access":1},
+      {"name":"getDefaultDeviceControl","descriptor":"()Lcom/vodafone/v10/system/device/DeviceControl;","access":41},
+      {"name":"getDeviceState","descriptor":"(I)I","access":1},
+      {"name":"getKeyRepeatState","descriptor":"(I)Z","access":1},
+      {"name":"isDeviceActive","descriptor":"(I)Z","access":1},
+      {"name":"setDeviceActive","descriptor":"(IZ)Z","access":1},
+      {"name":"setKeyRepeatState","descriptor":"(IZ)Z","access":1},
+      {"name":"setMailListener","descriptor":"(Lcom/vodafone/v10/system/device/MailListener;)V","access":9},
+      {"name":"setRingStateListener","descriptor":"(Lcom/vodafone/v10/system/device/RingStateListener;)V","access":9},
+      {"name":"setScheduledAlarmListener","descriptor":"(Lcom/vodafone/v10/system/device/ScheduledAlarmListener;)V","access":9},
+      {"name":"setTelephonyListener","descriptor":"(Lcom/vodafone/v10/system/device/TelephonyListener;)V","access":9}
+    ]
+  }
+]}

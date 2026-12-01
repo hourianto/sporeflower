@@ -1,0 +1,12 @@
+{"fallback": true, "classes": [
+  {"name":"com/sun/midp/midlet/Scheduler","version":47,"access":33,"superName":"java/lang/Object","interfaces":["com/sun/midp/lcdui/SystemEventListener","com/sun/midp/lcdui/MIDletEventListener"],"innerClasses":[["com/sun/midp/midlet/Scheduler$MugletsHandler","com/sun/midp/midlet/Scheduler","MugletsHandler",2]],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":4},
+      {"name":"getActiveMIDlet","descriptor":"()Ljavax/microedition/midlet/MIDlet;","access":1},
+      {"name":"getMIDletSuite","descriptor":"()Lcom/sun/midp/midlet/MIDletSuite;","access":1},
+      {"name":"getScheduler","descriptor":"()Lcom/sun/midp/midlet/Scheduler;","access":41}
+    ]
+  }
+]}

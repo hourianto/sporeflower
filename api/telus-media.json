@@ -1,0 +1,62 @@
+{"fallback": true, "classes": [
+  {"name":"com/telusmobility/media/DualTone","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"i_array_freq_A","descriptor":"[I","access":4},
+      {"name":"i_array_freq_B","descriptor":"[I","access":4},
+      {"name":"i_duration","descriptor":"I","access":4},
+      {"name":"i_freq_A","descriptor":"I","access":4},
+      {"name":"i_freq_B","descriptor":"I","access":4},
+      {"name":"i_priority","descriptor":"I","access":4},
+      {"name":"i_vibration","descriptor":"I","access":4}
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(IIIII)V","access":1},
+      {"name":"<init>","descriptor":"([I[I[III)V","access":1}
+    ]
+  },
+  {"name":"com/telusmobility/media/MediaFile","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;Ljava/lang/String;IIII)V","access":1,"exceptions":["java/lang/IllegalArgumentException","java/io/IOException"]}
+    ]
+  },
+  {"name":"com/telusmobility/media/Player","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"addPlayerListener","descriptor":"(Lcom/telusmobility/media/PlayerListener;)V","access":9},
+      {"name":"pause","descriptor":"()V","access":9},
+      {"name":"reset","descriptor":"()V","access":9},
+      {"name":"resume","descriptor":"()V","access":9},
+      {"name":"start","descriptor":"(Lcom/telusmobility/media/DualTone;I)V","access":9,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"start","descriptor":"(Lcom/telusmobility/media/MediaFile;I)V","access":9,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"startBackground","descriptor":"(Lcom/telusmobility/media/MediaFile;I)V","access":9,"exceptions":["java/lang/IllegalArgumentException"]},
+      {"name":"stop","descriptor":"()V","access":9}
+    ]
+  },
+  {"name":"com/telusmobility/media/PlayerListener","version":196653,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+      {"name":"AUDIO_DEVICE_UNAVAILABLE","descriptor":"I","access":25,"constant":"5"},
+      {"name":"END_OF_MEDIA","descriptor":"I","access":25,"constant":"3"},
+      {"name":"ERROR","descriptor":"I","access":25,"constant":"8"},
+      {"name":"PREEMPTED","descriptor":"I","access":25,"constant":"70"},
+      {"name":"RESET","descriptor":"I","access":25,"constant":"50"},
+      {"name":"RESUMED","descriptor":"I","access":25,"constant":"60"},
+      {"name":"STARTED","descriptor":"I","access":25,"constant":"0"},
+      {"name":"STOPPED","descriptor":"I","access":25,"constant":"1"}
+    ],
+    "methods": [
+      {"name":"playerUpdate","descriptor":"(ILjava/lang/Object;)V","access":1025}
+    ]
+  },
+  {"name":"com/telusmobility/media/Vibrator","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"vibrate","descriptor":"(I)V","access":9}
+    ]
+  }
+]}

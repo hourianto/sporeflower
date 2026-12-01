@@ -407,10 +407,13 @@ impl LinkagePlan {
                 )
             })
             .collect();
-        (!missing.is_empty()).then(|| format!(
-            "{}: exact member linkage failures use the nearest supported error because the selected API omits the specific errors (CLDC 1.1 section 4.2): {}",
-            self.owner, missing.into_iter().collect::<Vec<_>>().join("; ")
-        ))
+        (!missing.is_empty()).then(|| {
+            format!(
+                "{}: linkage error substitutions: {}",
+                self.owner,
+                missing.into_iter().collect::<Vec<_>>().join("; ")
+            )
+        })
     }
 
     fn used(&self, cx: &super::context::EmissionContext<'_, '_>, helper: &Helper) -> bool {

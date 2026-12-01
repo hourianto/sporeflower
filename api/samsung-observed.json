@@ -1,0 +1,62 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/samsung/chaton/Contact","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"getInstance","descriptor":"()Lcom/samsung/chaton/Contact;","access":9},
+      {"name":"setUserToPhoneBook","descriptor":"(Ljava/lang/String;Ljava/lang/String;Z)Z","access":1}
+    ]
+  },
+  {"name":"com/samsung/chaton/ContactList","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(J)V","access":1},
+      {"name":"destroy","descriptor":"()V","access":1},
+      {"name":"getCount","descriptor":"()I","access":1},
+      {"name":"getJSONItems","descriptor":"()[B","access":1}
+    ]
+  },
+  {"name":"com/samsung/chaton/ContentPrivacy","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"isPasswordMatch","descriptor":"(Ljava/lang/String;)Z","access":1},
+      {"name":"isPasswordSet","descriptor":"(Ljava/lang/String;)Z","access":1}
+    ]
+  },
+  {"name":"com/samsung/chaton/Image","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1},
+      {"name":"destroy","descriptor":"()V","access":1},
+      {"name":"read","descriptor":"([BII)I","access":1},
+      {"name":"resize","descriptor":"(II)I","access":1}
+    ]
+  },
+  {"name":"com/samsung/mpns/PushReceiver","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"deregister","descriptor":"(Ljava/lang/String;)Z","access":1},
+      {"name":"getInstance","descriptor":"()Lcom/samsung/mpns/PushReceiver;","access":9},
+      {"name":"getToken","descriptor":"()Ljava/lang/String;","access":1},
+      {"name":"isAppRegistered","descriptor":"(Ljava/lang/String;)Z","access":1},
+      {"name":"registerWithUser","descriptor":"(Ljava/lang/String;Ljava/lang/String;)Z","access":1}
+    ]
+  },
+  {"name":"com/samsung/spp/PushReceiver","version":196653,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [
+    ],
+    "methods": [
+      {"name":"deregister","descriptor":"(Ljava/lang/String;)Z","access":1},
+      {"name":"getInstance","descriptor":"()Lcom/samsung/spp/PushReceiver;","access":9},
+      {"name":"getRegid","descriptor":"(Ljava/lang/String;)Ljava/lang/String;","access":1},
+      {"name":"isRegistered","descriptor":"(Ljava/lang/String;)Z","access":1},
+      {"name":"register","descriptor":"(Ljava/lang/String;)Z","access":1},
+      {"name":"setUserdata","descriptor":"(Ljava/lang/String;Ljava/lang/String;)Z","access":1}
+    ]
+  }
+]}

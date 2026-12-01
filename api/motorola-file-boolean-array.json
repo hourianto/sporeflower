@@ -1,0 +1,7 @@
+{"fallback": true, "compileOnly": true, "extensions": [
+  {"name":"com/motorola/io/FileConnection","provider":"motorola-api",
+    "methods": [
+      {"name":"list","descriptor":"(Ljava/lang/String;Z)[Ljava/lang/String;","access":1025}
+    ]
+  }
+], "classes": []}

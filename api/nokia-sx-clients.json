@@ -1,0 +1,88 @@
+{"fallback": true, "compileOnly": true, "classes": [
+  {"name":"com/nokia/mid/sx/SxBoolean","version":46,"access":33,"superName":"com/nokia/mid/sx/SxValue","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"<init>","descriptor":"(Z)V","access":1}
+    ]
+  },
+  {"name":"com/nokia/mid/sx/SxFunction","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1}
+    ]
+  },
+  {"name":"com/nokia/mid/sx/SxImage","version":46,"access":33,"superName":"com/nokia/mid/sx/SxValue","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljavax/microedition/lcdui/Image;)V","access":1}
+    ]
+  },
+  {"name":"com/nokia/mid/sx/SxInteger","version":46,"access":33,"superName":"com/nokia/mid/sx/SxValue","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"<init>","descriptor":"(I)V","access":1},
+      {"name":"getInteger","descriptor":"()I","access":1}
+    ]
+  },
+  {"name":"com/nokia/mid/sx/SxList","version":46,"access":33,"superName":"com/nokia/mid/sx/SxValue","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"<init>","descriptor":"()V","access":1},
+      {"name":"addElement","descriptor":"(Lcom/nokia/mid/sx/SxValue;)V","access":1}
+    ]
+  },
+  {"name":"com/nokia/mid/sx/SxObject","version":46,"access":33,"superName":"com/nokia/mid/sx/SxValue","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1},
+      {"name":"<init>","descriptor":"(Ljava/lang/String;Lcom/nokia/mid/sx/SxValue;)V","access":1},
+      {"name":"send","descriptor":"(Ljava/lang/String;)Lcom/nokia/mid/sx/SxValue;","access":1},
+      {"name":"send","descriptor":"(Ljava/lang/String;Lcom/nokia/mid/sx/SxValue;)Lcom/nokia/mid/sx/SxValue;","access":1},
+      {"name":"send","descriptor":"(Ljava/lang/String;Lcom/nokia/mid/sx/SxValue;Lcom/nokia/mid/sx/SxValue;)Lcom/nokia/mid/sx/SxValue;","access":1},
+      {"name":"send","descriptor":"(Ljava/lang/String;[Lcom/nokia/mid/sx/SxValue;)Lcom/nokia/mid/sx/SxValue;","access":1}
+    ]
+  },
+  {"name":"com/nokia/mid/sx/SxString","version":46,"access":33,"superName":"com/nokia/mid/sx/SxValue","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1}
+    ]
+  },
+  {"name":"com/nokia/mid/sx/SxSymbol","version":46,"access":33,"superName":"com/nokia/mid/sx/SxValue","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1}
+    ]
+  },
+  {"name":"com/nokia/mid/sx/SxUtils","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"call","descriptor":"(Ljava/lang/String;Lcom/nokia/mid/sx/SxValue;)Lcom/nokia/mid/sx/SxValue;","access":9},
+      {"name":"call","descriptor":"(Ljava/lang/String;[Lcom/nokia/mid/sx/SxValue;)Lcom/nokia/mid/sx/SxValue;","access":9},
+      {"name":"load","descriptor":"(Ljava/lang/String;)I","access":9}
+    ]
+  },
+  {"name":"com/nokia/mid/sx/SxValue","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"getBoolean","descriptor":"()Z","access":1},
+      {"name":"getString","descriptor":"()Ljava/lang/String;","access":1}
+    ]
+  },
+  {"name":"com/nokia/mid/sx/ui/SxConfig","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"<init>","descriptor":"(Ljava/lang/String;)V","access":1},
+      {"name":"getBoolean","descriptor":"()Z","access":1},
+      {"name":"getInteger","descriptor":"()I","access":1},
+      {"name":"subscribe","descriptor":"(Lcom/nokia/mid/sx/SxFunction;)Lcom/nokia/mid/sx/SxValue;","access":1}
+    ]
+  },
+  {"name":"com/nokia/mid/sx/ui/SxMisc","version":46,"access":33,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
+    "fields": [],
+    "methods": [
+      {"name":"getSxApp","descriptor":"()Lcom/nokia/mid/sx/SxObject;","access":9},
+      {"name":"setSwipeAwayAllowed","descriptor":"(Z)V","access":9}
+    ]
+  }
+]}

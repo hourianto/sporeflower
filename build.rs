@@ -6,7 +6,7 @@ mod schema;
 #[path = "src/api/writer.rs"]
 mod writer;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use std::{fs, io::Write, path::PathBuf};
 
 fn text(out: &mut Vec<u8>, text: &str) -> Result<()> {
@@ -25,13 +25,61 @@ fn generate() -> Result<()> {
         .collect::<std::io::Result<Vec<_>>>()?;
     paths.retain(|path| path.extension().is_some_and(|ext| ext == "json"));
     paths.sort();
-    let mut out = b"SFAPI\0\x02\0".to_vec();
+    let mut out = b"SFAPI\0\x04\0".to_vec();
     out.extend(u32::try_from(paths.len())?.to_be_bytes());
     for path in paths {
         let mut catalog: schema::Catalog = serde_json::from_slice(&fs::read(&path)?)
             .with_context(|| path.display().to_string())?;
         text(&mut out, path.file_stem().unwrap().to_str().unwrap())?;
         out.push(u8::from(catalog.fallback));
+        out.push(u8::from(catalog.compile_only));
+        ensure!(
+            catalog.compile_only || catalog.extensions.is_empty(),
+            "SDK extensions must be compile-only"
+        );
+        if catalog.compile_only {
+            out.extend(u32::try_from(catalog.extensions.len())?.to_be_bytes());
+        }
+        for ext in catalog.extensions {
+            let donor_path = path.with_file_name(format!("{}.json", ext.provider));
+            let donor: schema::Catalog = serde_json::from_slice(
+                &fs::read(&donor_path).with_context(|| donor_path.display().to_string())?,
+            )?;
+            ensure!(
+                !donor.compile_only,
+                "an SDK extension needs a verified base"
+            );
+            let mut base = donor
+                .classes
+                .into_iter()
+                .find(|c| c.name == ext.name)
+                .with_context(|| format!("{} missing from {}", ext.name, ext.provider))?;
+            text(&mut out, &base.name)?;
+            let bytes = writer::class_bytes(&base)?;
+            out.extend(u32::try_from(bytes.len())?.to_be_bytes());
+            out.extend(bytes);
+            for field in ext.fields {
+                ensure!(
+                    !base.fields.iter().any(|f| f.name == field.name),
+                    "extension redeclares field {}.{}",
+                    base.name,
+                    field.name
+                );
+                base.fields.push(field);
+            }
+            for method in ext.methods {
+                ensure!(
+                    !base.methods.iter().any(|m| m.name == method.name
+                        && m.descriptor.split(')').next() == method.descriptor.split(')').next()),
+                    "extension redeclares {}.{}{}",
+                    base.name,
+                    method.name,
+                    method.descriptor
+                );
+                base.methods.push(method);
+            }
+            catalog.classes.push(base);
+        }
         catalog.classes.sort_by(|a, b| a.name.cmp(&b.name));
         out.extend(u32::try_from(catalog.classes.len())?.to_be_bytes());
         for class in catalog.classes {
