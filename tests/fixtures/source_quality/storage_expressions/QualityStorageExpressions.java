@@ -139,6 +139,32 @@ public class QualityStorageExpressions {
         return combine(old, currentArray[0]);
     }
 
+    static Object objectValue(Object value) { mark(13); return value; }
+
+    static String returnCastContinuation(Object value) {
+        Object saved = "old";
+        try {
+            saved = objectValue(value);
+            return (String) saved;
+        } catch (ClassCastException expected) {
+        }
+        return saved.toString();
+    }
+
+    static String returnCastRetry(Object value) {
+        Object saved = "old";
+        int attempt = 0;
+        while (attempt < 2) {
+            try {
+                if (attempt++ != 0) return saved.toString();
+                saved = objectValue(value);
+                return (String) saved;
+            } catch (ClassCastException expected) {
+            }
+        }
+        return "failed";
+    }
+
     static int returnedBeforeFinally(int value) {
         int result = value;
         try {
@@ -184,6 +210,13 @@ public class QualityStorageExpressions {
     static int conditionalOnlyUse(boolean selected, int value) {
         int result = mark(value);
         return selected ? result : 0;
+    }
+
+    static int conditionalOverwrite(boolean selected) {
+        int saved = mark(11);
+        consume(saved);
+        consume(selected ? (saved = 7) : 0);
+        return saved;
     }
 
     static int catchOnlyUse(int value) {

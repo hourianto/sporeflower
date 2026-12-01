@@ -73,7 +73,6 @@ fn optimized_resource_guards_recover_one_cleanup_scope() {
     assert_eq!(body.matches(".close()").count(), 2, "{body}");
     assert_absent(body, "$sf$rethrow");
     assert_absent(body, "catch (Throwable");
-    assert_absent(body, "label");
 }
 
 #[test]

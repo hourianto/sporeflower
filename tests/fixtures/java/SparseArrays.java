@@ -104,6 +104,22 @@ public class SparseArrays {
         return new int[] { mark(0), mark(0) };
     }
 
+    static int[] reversedEffects() {
+        int[] values = new int[4];
+        int first = mark(21);
+        int second = mark(22);
+        values[0] = second;
+        values[1] = first;
+        values[2] = -first;
+        values[3] = second;
+        return values;
+    }
+
+    static int[] orderedCaptures() {
+        int first, second;
+        return new int[] { first = mark(21), -first, second = mark(22), -second };
+    }
+
     public static void main(String[] args) {
         int[][] matrix = nested();
         System.out.println(matrix[0][0] + ":" + matrix[0][2] + ":" + matrix[1][9] + ":" + matrix[2] + ":" + matrix[3][3]);
@@ -128,6 +144,12 @@ public class SparseArrays {
         System.out.println(defaults.length + ":" + defaults[0] + ":" + defaults[100] + ":" + defaults[299]);
         System.out.println(compact[0][0] + ":" + compact[0][1] + ":" + compact[0][2] + ":" + compact[1][1] + ":" + dense()[7]);
         System.out.println(nulls()[2] + ":" + Float.floatToIntBits(zeroFloats()[1]) + ":" + effectfulZeros()[1] + ":" + trace);
+        trace = 0;
+        values = reversedEffects();
+        System.out.println(values[0] + ":" + values[1] + ":" + values[2] + ":" + values[3] + ":" + trace);
+        trace = 0;
+        values = orderedCaptures();
+        System.out.println(values[0] + ":" + values[1] + ":" + values[2] + ":" + values[3] + ":" + trace);
         // huge() is compiled on both sides, but intentionally never allocated.
     }
 }

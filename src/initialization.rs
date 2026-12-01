@@ -382,20 +382,14 @@ fn failed_constructor_sites(
     owner: ClassId,
     ir: &crate::ir::MethodIr,
 ) -> Vec<InitializationSite> {
-    use crate::ir::{ValueKind, ValueUse};
-    let mut pending = Vec::new();
-    for block in &ir.blocks {
-        for statement in &block.statements {
-            crate::ir::scheduled::for_each_statement_root(statement, |usage| pending.push(usage));
-        }
-        pending.extend(
-            block
-                .terminator
-                .operands()
-                .into_iter()
-                .map(ValueUse::Reference),
-        );
-    }
+    use crate::ir::{ValueKind, scheduled};
+    let scheduled = ir.blocks.iter().flat_map(|block| {
+        block
+            .statements
+            .iter()
+            .flat_map(|statement| scheduled::statement_values(ir, statement).operations())
+            .chain(scheduled::terminator_values(ir, &block.terminator).operations())
+    });
     let allocations: HashMap<_, _> = ir
         .values
         .iter()
@@ -409,9 +403,8 @@ fn failed_constructor_sites(
         .collect();
     let mut seen = BTreeSet::new();
     let mut sites = Vec::new();
-    while let Some(usage) = pending.pop() {
-        let id = usage.value();
-        if usage.local(ir).is_some() || !seen.insert(id) {
+    for id in scheduled {
+        if !seen.insert(id) {
             continue;
         }
         let value = &ir.values[id];
@@ -434,7 +427,6 @@ fn failed_constructor_sites(
                 statement_start: 0,
             });
         }
-        usage.for_each_child(ir, |operand| pending.push(operand));
     }
     sites
 }

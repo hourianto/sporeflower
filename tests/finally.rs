@@ -157,13 +157,18 @@ fn empty_cleanup_fragments_preserve_unknown_effects_and_callback_contracts() {
         sporeflower::ir::decompile_method(program.class(load.class), program.method(load)).unwrap(),
     );
     let tree = sporeflower::structure::structure(&ir).unwrap();
-    let protected = tree.body.iter().find_map(|statement| {
-        let Stmt::If { then_body, .. } = statement else {
-            return None;
-        };
-        then_body
+    // The null/empty guard may enclose the cleanup or return before it.
+    let protected = tree.body.iter().find_map(|statement| match statement {
+        Stmt::TryFinally { .. } => Some(statement),
+        Stmt::If {
+            then_body,
+            else_body,
+            ..
+        } => then_body
             .iter()
-            .find(|statement| matches!(statement, Stmt::TryFinally { .. }))
+            .chain(else_body)
+            .find(|statement| matches!(statement, Stmt::TryFinally { .. })),
+        _ => None,
     });
     assert!(protected.is_some(), "{tree:#?}");
     let names = NamePlan::build(&program, &Default::default()).unwrap();

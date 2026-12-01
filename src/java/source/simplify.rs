@@ -1,17 +1,17 @@
 //! Coordinate source-local substitution, choice folding and loop presentation.
-//! Shared evaluation facts and structured continuations constrain every rewrite.
+//! Substitute single-use bindings and direct returns without handler observers.
+//! Ordered evaluation effects keep movement within its original execution path.
 use super::bound::{Body, Simple, Statement};
 use super::evaluation::{
-    Cost, Effects, Evaluation, Operation, add_counts, cost, effects, immediate, statement_effects,
-    walk_body,
+    Cost, Effects, Evaluation, Operation, add_counts, children, cost, effects, immediate,
+    statement_effects, walk_body,
 };
-use super::lifetimes::{self, Flow, Live, Scope, flows, live_after};
 use super::normalize;
 use crate::{
     ir::LocalId,
     java::syntax::{Expr, Expression},
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 struct Substitute<'a> {
     local: LocalId,
@@ -53,23 +53,17 @@ pub(super) fn simplify(body: &mut Body, result: &super::bound::ValueType) {
     normalize::body(body, result);
     let mut uses = Effects::default();
     walk_body(body, &mut uses);
+    let mut observers = BTreeSet::new();
+    handler_observers(body, &uses, &mut observers, false);
     let mut accesses = BTreeMap::new();
     add_counts(&mut accesses, uses.occurrences());
-    inline_body(
-        body,
-        &Live::new(),
-        &Scope::default(),
-        &mut accesses,
-        result,
-        false,
-    );
+    inline_body(body, &mut accesses, &observers, result, false);
 }
 
 fn inline_body(
     body: &mut Body,
-    continuation: &Live,
-    scope: &Scope,
     accesses: &mut BTreeMap<LocalId, usize>,
+    observers: &BTreeSet<LocalId>,
     result: &super::bound::ValueType,
     preserve: bool,
 ) {
@@ -80,27 +74,29 @@ fn inline_body(
         .iter()
         .map(|statement| preserve || super::choices::owns_ladder(statement, result))
         .collect();
-    if body.iter().any(|statement| {
-        matches!(
-            statement,
-            Statement::If { .. }
-                | Statement::Loop { .. }
-                | Statement::Switch { .. }
-                | Statement::Block { .. }
-                | Statement::Try { .. }
-                | Statement::Synchronized { .. }
-        )
-    }) {
-        let after = live_after(&flows(body, scope), continuation);
-        for ((statement, after), owner) in body.iter_mut().zip(after).zip(&owners) {
-            let alternative = matches!(statement, Statement::If { .. });
-            lifetimes::nested_lifetimes(statement, &after, scope, |body, after, scope| {
-                inline_body(body, after, scope, accesses, result, alternative && *owner);
-            });
+    for (statement, owner) in body.iter_mut().zip(&owners) {
+        if let Statement::Loop { label, body, .. } = statement {
+            super::loops::prepare_body(body, label);
         }
+        let preserve = matches!(statement, Statement::If { .. }) && *owner;
+        children(statement, |body| {
+            inline_body(body, accesses, observers, result, preserve)
+        });
+    }
+    let mut original = Effects::default();
+    walk_body(body, &mut original);
+    if super::choices::place_defaults(body, result, observers) {
+        subtract_counts(accesses, original.occurrences());
+        let mut presented = Effects::default();
+        walk_body(body, &mut presented);
+        add_counts(accesses, presented.occurrences());
+        owners = body
+            .iter()
+            .map(|statement| preserve || super::choices::owns_ladder(statement, result))
+            .collect();
     }
     loop {
-        let mut changed = inline_bindings(body, &mut owners, continuation, scope, accesses);
+        let mut changed = inline_bindings(body, &mut owners, accesses, observers);
         changed |= present_choices(body, &mut owners, result, accesses);
         changed |= present_loops(body, &mut owners, result, accesses);
         if !changed {
@@ -112,9 +108,8 @@ fn inline_body(
 fn inline_bindings(
     body: &mut Body,
     owners: &mut Vec<bool>,
-    continuation: &Live,
-    scope: &Scope,
     accesses: &mut BTreeMap<LocalId, usize>,
+    observers: &BTreeSet<LocalId>,
 ) -> bool {
     if !body
         .windows(2)
@@ -123,18 +118,25 @@ fn inline_bindings(
         return false;
     }
     let mut changed = false;
-    let mut summaries = flows(body, scope);
-    let mut after = live_after(&summaries, continuation);
     let mut index = 0;
     while index + 1 < body.len() {
         if !inline_candidate(&body[index], &body[index + 1]) {
             index += 1;
             continue;
         }
-        let Statement::Simple(Simple::Assign { binding, value, .. }) = &body[index] else {
+        let (prefix, suffix) = body.split_at_mut(index + 1);
+        let Statement::Simple(Simple::Assign { binding, value, .. }) = &prefix[index] else {
             unreachable!("inline candidate is an assignment")
         };
         let local = binding.local;
+        // Coalescing can reuse this storage elsewhere. A straight-line kill
+        // or terminal consumer proves this particular definition dead too.
+        if accesses.get(&local) != Some(&2)
+            && (observers.contains(&local) || !confined_use(suffix, local))
+        {
+            index += 1;
+            continue;
+        }
         let mut replacement = binding.replacement(binding.assigned_value(value));
         let replacement_cost = cost(&mut replacement);
         if replacement_cost.nodes > 48 {
@@ -150,20 +152,11 @@ fn inline_bindings(
             replaced: false,
             fits: true,
         };
-        let mut consumer = None;
-        for (offset, statement) in body[index + 1..].iter_mut().enumerate() {
-            let next = index + offset + 1;
-            substitute.fits =
-                summaries[next].reads.get(&local) == Some(&1) && !after[next].contains(&local);
-            if substitute.fits {
-                let mut size = Cost::default();
-                immediate(statement, &mut size);
-                substitute.fits = replacement_cost.fits_into(&size);
-            }
+        for statement in &mut body[index + 1..] {
+            let mut size = Cost::default();
+            immediate(statement, &mut size);
+            substitute.fits = replacement_cost.fits_into(&size);
             immediate(statement, &mut substitute);
-            if substitute.replaced {
-                consumer = Some(next);
-            }
             if substitute.replaced
                 || !moving.commutes(&substitute.prefix)
                 || !matches!(statement, Statement::Simple(_))
@@ -173,19 +166,44 @@ fn inline_bindings(
                 break;
             }
         }
-        if let Some(consumer) = consumer {
-            summaries[consumer] = Flow::of(&mut body[consumer], scope);
+        if substitute.replaced {
             subtract_counts(accesses, [(local, 2)]);
             body.remove(index);
-            summaries.remove(index);
             owners.remove(index);
             changed = true;
-            after = live_after(&summaries, continuation);
         } else {
             index += 1;
         }
     }
     changed
+}
+
+fn confined_use(body: &mut [Statement], local: LocalId) -> bool {
+    let mut consumed = false;
+    for statement in body {
+        if !matches!(
+            statement,
+            Statement::Simple(_) | Statement::Return(_) | Statement::Throw(_)
+        ) {
+            return false;
+        }
+        let uses = statement_effects(statement);
+        let reads = uses.reads.get(&local).copied().unwrap_or(0);
+        if reads != 0 {
+            if consumed || reads != 1 || uses.writes.contains_key(&local) {
+                return false;
+            }
+            consumed = true;
+        } else if uses.writes.contains_key(&local) {
+            return consumed
+                && matches!(statement,
+                Statement::Simple(Simple::Assign { binding, .. }) if binding.local == local);
+        }
+        if matches!(statement, Statement::Return(_) | Statement::Throw(_)) {
+            return consumed;
+        }
+    }
+    false
 }
 
 fn inline_candidate(statement: &Statement, next: &Statement) -> bool {
@@ -196,20 +214,54 @@ fn inline_candidate(statement: &Statement, next: &Statement) -> bool {
         return true;
     }
     // Debug names explain values consumed by other calculations. Direct
-    // returns and monitor captures already have a clear source role.
+    // returns, direct copies and monitor captures already have a clear source role.
     let value = match next {
         Statement::Return(Some(value)) | Statement::Synchronized { monitor: value, .. } => value,
+        Statement::Simple(Simple::Assign {
+            value: super::bound::AssignmentValue::Value(value),
+            ..
+        }) => value,
         _ => return false,
     };
-    let mut value = value;
+    direct_local(value) == Some(binding.local)
+}
+
+fn direct_local(mut value: &Expr) -> Option<LocalId> {
     loop {
         match &value.kind {
-            Expression::Local { id, .. } => return *id == binding.local,
+            Expression::Local { id, .. } => return Some(*id),
             Expression::Group(inner)
             | Expression::Commented(inner, _)
             | Expression::Cast { value: inner, .. } => value = inner,
-            _ => return false,
+            _ => return None,
         }
+    }
+}
+
+/// Reads outside a protected body include its handlers, cleanup and every
+/// enclosing continuation. They may observe a store when a later operand
+/// throws, even when the handler itself is empty.
+fn handler_observers(
+    body: &mut Body,
+    uses: &Effects,
+    observers: &mut BTreeSet<LocalId>,
+    repeats: bool,
+) {
+    for statement in body {
+        if let Statement::Try { body, .. } = statement {
+            let mut protected = Effects::default();
+            walk_body(body, &mut protected);
+            observers.extend(uses.reads.iter().filter_map(|(&local, &count)| {
+                // An enclosing loop can reenter this same protected body after
+                // its handler completes, including reads before the store.
+                (repeats || count > protected.reads.get(&local).copied().unwrap_or(0))
+                    .then_some(local)
+            }));
+        }
+        let repeats = repeats || matches!(statement, Statement::Loop { .. });
+        children(statement, |nested| {
+            handler_observers(nested, uses, observers, repeats)
+        });
     }
 }
 
@@ -258,19 +310,20 @@ fn present_loops(
     result: &super::bound::ValueType,
     accesses: &mut BTreeMap<LocalId, usize>,
 ) -> bool {
-    let loop_accesses = accesses.clone();
     let mut output = Vec::new();
     let mut output_owners = Vec::new();
     let mut changed = false;
     for (mut statement, owner) in std::mem::take(body).into_iter().zip(std::mem::take(owners)) {
         let original = statement_effects(&mut statement);
-        subtract_counts(accesses, original.occurrences());
         if !super::completion::can_complete(&output) {
+            subtract_counts(accesses, original.occurrences());
             changed = true;
             continue;
         }
+        let presented = super::loops::present_statement(statement, accesses);
+        subtract_counts(accesses, original.occurrences());
         let mut statements = 0;
-        for mut statement in super::loops::present_statement(statement, &loop_accesses) {
+        for mut statement in presented {
             normalize::statement(&mut statement, result);
             let summary = statement_effects(&mut statement);
             statements += summary.statements;

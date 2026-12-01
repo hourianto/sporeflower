@@ -100,12 +100,23 @@ public class QualityStorageDriver {
             System.out.println(QualityStorageExpressions.nullableString(selected));
             System.out.println(QualityStorageExpressions.mirroredNullableString(selected));
             System.out.println(QualityStorageExpressions.retainedChoiceAfterEffect(selected));
+            checkHandlerValue("conditionalOverwrite", QualityStorageExpressions.conditionalOverwrite(selected),
+                selected ? 7 : 11);
             printState();
             for (int failure = -1; failure <= 9; failure++) effects(selected, failure);
         }
 
         handlerContinuations(-1);
         for (int failure = 1; failure <= 4; failure++) handlerContinuations(failure);
+
+        reset(99);
+        System.out.println(QualityStorageExpressions.returnCastContinuation("new"));
+        System.out.println(QualityStorageExpressions.returnCastContinuation(new Integer(17)));
+        System.out.println(QualityStorageExpressions.returnCastContinuation(null));
+        System.out.println(QualityStorageExpressions.returnCastRetry("new"));
+        System.out.println(QualityStorageExpressions.returnCastRetry(new Integer(17)));
+        System.out.println(QualityStorageExpressions.returnCastRetry(null));
+        printState();
 
         int[] values = { Integer.MIN_VALUE, -1, 0, 1, Integer.MAX_VALUE };
         for (int i = 0; i < values.length; i++) {

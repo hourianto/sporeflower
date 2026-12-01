@@ -1,29 +1,20 @@
 //! Immutable may-alias and publication analysis for local arrays and containers.
 //! Its indexes are built before domain inference and never absorb contextual facts.
-use super::super::flow::{Graph, NodeId, Op, Receiver, Sink};
+use super::super::flow::{Graph, NodeId, Op, Receiver};
 use super::{bindings::Bindings, shape::has_array};
 use crate::hash::HashSet;
 use crate::ir::{Literal, Member};
 use crate::mappings::Target;
 use std::collections::BTreeSet;
 
-#[derive(Clone, Default, PartialEq, Eq)]
-struct Origins {
-    allocations: BTreeSet<NodeId>,
-    external: bool,
-}
-impl Origins {
-    fn join(&mut self, other: &Self) {
-        self.allocations.extend(&other.allocations);
-        self.external |= other.external;
-    }
-}
+const ESCAPED: u8 = 1;
+const PUBLISHED: u8 = 2;
+const OPAQUE: u8 = 4;
 
 pub(super) struct Heap {
     stores: Vec<Vec<(NodeId, NodeId)>>,
     calls: Vec<Vec<NodeId>>,
-    escaped: HashSet<NodeId>,
-    opaque: HashSet<NodeId>,
+    publication: Vec<u8>,
     local: Vec<bool>,
     unpublished: Vec<bool>,
 }
@@ -31,190 +22,158 @@ pub(super) struct Heap {
 impl Heap {
     pub(super) fn analyze(graph: &Graph, bindings: &Bindings<'_, '_>) -> Self {
         let count = graph.nodes.len();
-        let mut origins = vec![Origins::default(); count];
-        let mut stores = vec![Vec::new(); count];
-        let mut escaped = HashSet::default();
-        let mut opaque = HashSet::default();
-        let mut published = HashSet::<NodeId>::default();
-        // Reference provenance includes Object casts and local array holders.
-        // It is a may-analysis: any unknown origin or published nested object
-        // remains visible rather than being hidden by a convenient alias.
-        let array_writes: Vec<_> = graph
-            .sinks
-            .iter()
-            .filter_map(|sink| match sink {
-                Sink::Store { array, value, .. } => Some((*array, *value)),
-                _ => None,
-            })
-            .collect();
+        // One inclusion graph represents values and array contents. The extra
+        // origin `count` is external uncertainty, never a local allocation.
+        let external = count;
+        let mut origins = vec![BTreeSet::new(); count * 2];
+        let mut sources = vec![BTreeSet::new(); count * 2];
+        let mut loads = Vec::new();
+        let mut writes = Vec::new();
         for (node, data) in graph.nodes.iter().enumerate() {
             if matches!(data.op, Op::Unknown) {
-                origins[node].external = true;
+                origins[node].insert(external);
+            }
+            if !data.ty.is_reference() {
+                continue;
+            }
+            match &data.op {
+                Op::Array { elements } => {
+                    origins[node].insert(node);
+                    sources[count + node].extend(elements);
+                }
+                Op::Call {
+                    method,
+                    receiver: Receiver::New,
+                    ..
+                } if is_container(&method.owner) => {
+                    origins[node].insert(node);
+                }
+                Op::Literal(Literal::Null) => {}
+                Op::Copy(value) | Op::Cast { value, .. } => {
+                    sources[node].insert(*value);
+                }
+                Op::Read {
+                    sources: inputs, ..
+                } => sources[node].extend(inputs),
+                Op::Select { yes, no, .. } => sources[node].extend([*yes, *no]),
+                Op::ArrayLoad { array, .. } => loads.push((node, *array)),
+                _ => {
+                    origins[node].insert(external);
+                }
+            }
+        }
+        for sink in graph.nodes.iter().map(|node| &node.op) {
+            if let Op::Store { array, value, .. } = sink {
+                writes.push((*array, *value));
             }
         }
         loop {
             let mut changed = false;
-            let mut contents = vec![Origins::default(); graph.nodes.len()];
-            for (node, data) in graph.nodes.iter().enumerate() {
-                if let Op::Array { elements } = &data.op {
-                    for &element in elements {
-                        contents[node].join(&origins[element]);
-                    }
+            for &(array, value) in &writes {
+                for &allocation in origins[array].range(..external) {
+                    changed |= sources[count + allocation].insert(value);
                 }
             }
-            for &(array, value) in &array_writes {
-                for &allocation in &origins[array].allocations {
-                    contents[allocation].join(&origins[value]);
+            for &(node, array) in &loads {
+                if origins[array].contains(&external) {
+                    changed |= origins[node].insert(external);
+                }
+                for &allocation in origins[array].range(..external) {
+                    changed |= sources[node].insert(count + allocation);
                 }
             }
-            for node in 0..graph.nodes.len() {
-                if !graph.nodes[node].ty.is_reference() {
-                    continue;
+            for node in 0..sources.len() {
+                for &source in &sources[node] {
+                    let incoming = origins[source].clone();
+                    let before = origins[node].len();
+                    origins[node].extend(incoming);
+                    changed |= origins[node].len() != before;
                 }
-                let mut incoming = Origins::default();
-                match &graph.nodes[node].op {
-                    Op::Array { .. } => {
-                        incoming.allocations.insert(node);
-                    }
-                    Op::Call {
-                        method,
-                        receiver: Receiver::New,
-                        ..
-                    } if is_container(&method.owner) => {
-                        incoming.allocations.insert(node);
-                    }
-                    Op::Literal(Literal::Null) => {}
-                    Op::Copy(value) | Op::Cast { value, .. } => incoming.join(&origins[*value]),
-                    Op::Read { sources, .. } => {
-                        for &source in sources {
-                            incoming.join(&origins[source]);
-                        }
-                    }
-                    Op::Select { yes, no, .. } => {
-                        incoming.join(&origins[*yes]);
-                        incoming.join(&origins[*no]);
-                    }
-                    Op::ArrayLoad { array, .. } => {
-                        incoming.external = origins[*array].external;
-                        for &allocation in &origins[*array].allocations {
-                            incoming.join(&contents[allocation]);
-                        }
-                    }
-                    _ => incoming.external = true,
-                }
-                let before = origins[node].clone();
-                origins[node].join(&incoming);
-                changed |= origins[node] != before;
             }
             if !changed {
                 break;
             }
         }
-        let mut contents: Vec<BTreeSet<NodeId>> = vec![BTreeSet::new(); graph.nodes.len()];
-        let mut published_contents = BTreeSet::<NodeId>::new();
-        for (node, data) in graph.nodes.iter().enumerate() {
-            if let Op::Array { elements } = &data.op {
-                for &element in elements {
-                    contents[node].extend(&origins[element].allocations);
-                }
+        let mut stores = vec![Vec::new(); count];
+        let mut publication = vec![0u8; count + 1];
+        let mut publish = |node: NodeId, flags| {
+            for &allocation in &origins[node] {
+                publication[allocation] |= flags;
             }
+        };
+        for data in &graph.nodes {
             if let Op::Call { method, args, .. } = &data.op {
-                // A contract describes element meanings, not all possible
-                // contents after another method observes this allocation.
-                for argument in args {
-                    published.extend(&origins[*argument].allocations);
+                for (index, &argument) in args.iter().enumerate() {
+                    let contract = bindings.method(method, Some(index));
+                    for &allocation in origins[argument].range(..external) {
+                        let array = matches!(graph.nodes[allocation].op, Op::Array { .. });
+                        let escapes = !(is_array_copy(method) && args.len() == 5)
+                            && if array {
+                                !has_array(&contract, &graph.nodes[argument].ty)
+                            } else {
+                                contract.container.is_none()
+                            };
+                        publish(allocation, PUBLISHED | if escapes { ESCAPED } else { 0 });
+                    }
                 }
                 if is_array_copy(method) && args.len() == 5 {
-                    opaque.extend(&origins[args[2]].allocations);
-                    published_contents.extend(&origins[args[0]].allocations);
-                } else {
-                    for (index, &argument) in args.iter().enumerate() {
-                        let contract = bindings.method(method, Some(index));
-                        for &allocation in &origins[argument].allocations {
-                            let array = matches!(graph.nodes[allocation].op, Op::Array { .. });
-                            if array && !has_array(&contract, &graph.nodes[argument].ty)
-                                || !array && contract.container.is_none()
-                            {
-                                escaped.insert(allocation);
-                            }
-                        }
+                    publish(args[2], OPAQUE);
+                    for &allocation in origins[args[0]].range(..external) {
+                        publish(count + allocation, ESCAPED);
                     }
                 }
             }
         }
-        for sink in &graph.sinks {
+        for sink in graph.nodes.iter().map(|node| &node.op) {
             match sink {
-                Sink::Store {
+                Op::Store {
                     array,
                     index,
                     value,
                 } => {
-                    if origins[*array].external {
-                        published.extend(&origins[*value].allocations);
-                    }
-                    for &allocation in &origins[*array].allocations {
+                    for &allocation in origins[*array].range(..external) {
                         stores[allocation].push((*index, *value));
-                        contents[allocation].extend(&origins[*value].allocations);
                     }
-                    // A bound outer array is handled later as a schema boundary.
-                    // Unannotated external holders cannot establish a local layout.
-                    if origins[*array].external
-                        && !explicit_array(graph, bindings, *array, &mut HashSet::default())
-                    {
-                        escaped.extend(&origins[*value].allocations);
+                    if origins[*array].contains(&external) {
+                        let bound =
+                            explicit_array(graph, bindings, *array, &mut HashSet::default());
+                        publish(*value, PUBLISHED | if bound { 0 } else { ESCAPED });
                     }
                 }
-                Sink::Field { field, value, .. } => {
-                    published.extend(&origins[*value].allocations);
+                Op::PutField { field, value, .. } => {
                     let contract = bindings.field(field);
-                    if !has_array(&contract, &graph.nodes[*value].ty)
-                        && contract.container.is_none()
-                    {
-                        escaped.extend(&origins[*value].allocations);
-                    }
+                    let escapes = !has_array(&contract, &graph.nodes[*value].ty)
+                        && contract.container.is_none();
+                    publish(*value, PUBLISHED | if escapes { ESCAPED } else { 0 });
                 }
-                Sink::Return(value) => published.extend(&origins[*value].allocations),
+                Op::Return(value) => publish(*value, PUBLISHED),
                 _ => {}
             }
         }
-        for allocation in published_contents {
-            escaped.extend(&contents[allocation]);
-        }
+        // Publication follows containment with the same inclusion relation;
+        // opacity belongs to the array modified by arraycopy, not its elements.
         loop {
-            let old = escaped.len();
-            let published_before = published.len();
-            for &holder in &escaped.clone() {
-                escaped.extend(&contents[holder]);
+            let mut changed = false;
+            for holder in 0..count {
+                for &child in &origins[count + holder] {
+                    let flags = publication[holder] & (ESCAPED | PUBLISHED);
+                    changed |= publication[child] & flags != flags;
+                    publication[child] |= flags;
+                }
             }
-            for &holder in &published.clone() {
-                published.extend(&contents[holder]);
-            }
-            if escaped.len() == old && published.len() == published_before {
+            if !changed {
                 break;
             }
         }
-        let local = origins
-            .iter()
-            .map(|origin| {
-                !origin.external
-                    && !origin.allocations.is_empty()
-                    && origin
-                        .allocations
-                        .iter()
-                        .all(|allocation| !escaped.contains(allocation))
-            })
-            .collect();
-        let unpublished = origins
-            .iter()
-            .map(|origin| {
-                !origin.external
-                    && !origin.allocations.is_empty()
-                    && origin
-                        .allocations
-                        .iter()
-                        .all(|allocation| !published.contains(allocation))
-            })
-            .collect();
+        let private = |node: NodeId, flag: u8| {
+            !origins[node].is_empty()
+                && !origins[node].contains(&external)
+                && origins[node]
+                    .iter()
+                    .all(|&allocation| publication[allocation] & flag == 0)
+        };
+        let local = (0..count).map(|node| private(node, ESCAPED)).collect();
+        let unpublished = (0..count).map(|node| private(node, PUBLISHED)).collect();
         let mut calls = vec![Vec::new(); count];
         for (caller, data) in graph.nodes.iter().enumerate() {
             if let Op::Call {
@@ -222,7 +181,7 @@ impl Heap {
                 ..
             } = &data.op
             {
-                for &allocation in &origins[*receiver].allocations {
+                for &allocation in origins[*receiver].range(..external) {
                     calls[allocation].push(caller);
                 }
             }
@@ -230,8 +189,7 @@ impl Heap {
         Self {
             stores,
             calls,
-            escaped,
-            opaque,
+            publication,
             local,
             unpublished,
         }
@@ -244,10 +202,10 @@ impl Heap {
         &self.calls[allocation]
     }
     pub(super) fn escaped(&self, allocation: NodeId) -> bool {
-        self.escaped.contains(&allocation)
+        self.publication[allocation] & ESCAPED != 0
     }
     pub(super) fn opaque(&self, allocation: NodeId) -> bool {
-        self.opaque.contains(&allocation)
+        self.publication[allocation] & OPAQUE != 0
     }
     pub(super) fn is_local(&self, node: NodeId) -> bool {
         self.local[node]

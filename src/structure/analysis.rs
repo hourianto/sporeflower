@@ -64,11 +64,11 @@ impl<'a> MethodAnalysis<'a> {
 }
 
 pub(super) struct Analysis {
+    pub dom: Dominators,
     pub successors: IdVec<BlockId, Vec<BlockId>>,
     pub predecessors: IdVec<BlockId, Vec<BlockId>>,
     pub handler_entries: IdVec<BlockId, bool>,
     pub reachable: IdVec<BlockId, bool>,
-    pub postdom: Dominators,
     pub loops: Vec<LoopRegion>,
     pub loop_at: IdVec<BlockId, Option<usize>>,
 }
@@ -226,26 +226,29 @@ impl Analysis {
             }
         }
         let mut result = Self {
+            dom,
             successors,
             predecessors,
             handler_entries,
             reachable,
-            postdom,
             loops,
             loop_at,
         };
         // Natural backedges omit one-shot exit work. Own that work up to the
-        // common continuation before either recovery strategy chooses a loop
-        // body; topological order alone cannot identify a loop's follow.
+        // common continuation. When every exit terminates independently, there
+        // is no real follow: those terminal arms still belong inside the loop.
+        // Topological order alone cannot identify this ownership.
         for index in 0..result.loops.len() {
             let lp = &result.loops[index];
             if lp.exits.len() < 2 {
                 continue;
             }
-            let Some(follow) = result.common_postdom(lp.exits.iter().copied()) else {
-                continue;
-            };
-            if lp.contains(follow) {
+            let guard = result.loop_guard(graph, index);
+            let follow = postdom
+                .common(lp.exits.iter().copied())
+                .filter(|&common| graph.blocks.contains_id(common))
+                .or(guard);
+            if follow.is_some_and(|follow| lp.contains(follow)) {
                 continue;
             }
             // The guard's normal continuation stays outside the loop even
@@ -254,18 +257,25 @@ impl Analysis {
             // successful exit. Keep both destinations as boundaries: lexical
             // recovery can express success as an outward break and exhaustion
             // as ordinary loop completion, without detaching the success work.
-            let guard = result.loop_guard(graph, index);
-            let Some(nodes) = result.exit_region(graph, index, false, |node| {
-                node == follow || Some(node) == guard
-            }) else {
-                continue;
-            };
-            if lp.parent.is_some_and(|parent| {
-                nodes
-                    .iter()
-                    .any(|&node| !result.loops[parent].contains(node))
-            }) {
-                continue;
+            let mut enclosing = Vec::new();
+            let mut parent = lp.parent;
+            while let Some(index) = parent {
+                let outer = &result.loops[index];
+                enclosing.push(outer.header);
+                enclosing.extend_from_slice(&outer.exits);
+                parent = outer.parent;
+            }
+            let nodes = result.exit_region(graph, index, |node| {
+                Some(node) == follow || Some(node) == guard || enclosing.contains(&node)
+            });
+            let parent = result.loops[index].parent;
+            for (other, child) in result.loops.iter_mut().enumerate() {
+                if other != index
+                    && child.parent == parent
+                    && nodes.binary_search(&child.header).is_ok()
+                {
+                    child.parent = Some(index);
+                }
             }
             result.loops[index].nodes.extend(nodes);
             result.loops[index].nodes.sort_unstable();
@@ -283,7 +293,7 @@ impl Analysis {
         result
     }
 
-    pub fn loop_guard(&self, graph: &FlowGraph, index: usize) -> Option<BlockId> {
+    pub(super) fn loop_guard(&self, graph: &FlowGraph, index: usize) -> Option<BlockId> {
         let lp = &self.loops[index];
         let exit = |block: BlockId| {
             let FlowEnd::Branch {
@@ -308,79 +318,121 @@ impl Analysis {
         })
     }
 
-    pub fn common_postdom(&self, entries: impl IntoIterator<Item = BlockId>) -> Option<BlockId> {
-        self.postdom
-            .common(entries)
-            .filter(|&common| self.successors.contains_id(common))
-    }
-
-    /// All exit paths share one ownership proof. Shared corridors belong once
-    /// to the loop, while incoming edges from another region reject absorption.
-    pub fn exit_region(
+    /// Own the maximal safe part of the exit corridors. An opaque or cyclic
+    /// exit stays outside without ejecting unrelated terminal arms. Every owned
+    /// node remains dominated by the header and has no outside incoming edge.
+    fn exit_region(
         &self,
         graph: &FlowGraph,
         index: usize,
-        allow_nested_loops: bool,
         boundary: impl Fn(BlockId) -> bool,
-    ) -> Option<Vec<BlockId>> {
+    ) -> Vec<BlockId> {
         let lp = &self.loops[index];
-        let mut color: IdVec<BlockId, _> = vec![0u8; graph.blocks.len()].into();
-        let mut nodes = Vec::new();
-        for &entry in &lp.exits {
-            if boundary(entry) || color[entry] == 2 {
+        // A subsequent natural loop can be part of a successful exit arm.
+        // Its backedges are certified already; admit or reject the whole loop
+        // and its nested children, never a fragment of its cyclic body.
+        let mut group: IdVec<BlockId, Option<usize>> = vec![None; graph.blocks.len()].into();
+        for (other, child) in self.loops.iter().enumerate() {
+            if other != index
+                && child.parent == lp.parent
+                && self.dom.dominates(lp.header, child.header)
+            {
+                for &node in &child.nodes {
+                    group[node] = Some(other);
+                }
+            }
+        }
+        let mut candidate: IdVec<BlockId, _> = vec![false; graph.blocks.len()].into();
+        let mut pending = lp.exits.clone();
+        while let Some(node) = pending.pop() {
+            if candidate[node]
+                || boundary(node)
+                || lp.contains(node)
+                || !self.dom.dominates(lp.header, node)
+                || self.handler_entries[node]
+                || self.loop_at[node].is_some() && group[node].is_none()
+                || lp
+                    .parent
+                    .is_some_and(|parent| !self.loops[parent].contains(node))
+                || graph.blocks[node].may_throw
+                    && graph.blocks[node].handlers != graph.blocks[lp.header].handlers
+                || matches!(
+                    graph.blocks[node].end,
+                    FlowEnd::Multi(_) | FlowEnd::Unreachable
+                )
+            {
                 continue;
             }
-            let mut pending = vec![(entry, 0)];
-            while let Some((node, next)) = pending.last_mut() {
-                if color[*node] == 0 {
-                    if lp.contains(*node)
-                        || self.handler_entries[*node]
-                        || graph.blocks[*node].may_throw
-                            && graph.blocks[*node].handlers != graph.blocks[lp.header].handlers
-                        || matches!(graph.blocks[*node].end, FlowEnd::Multi(_))
-                    {
-                        return None;
+            candidate[node] = true;
+            pending.extend(self.successors[node].iter().copied());
+        }
+        // Ignoring certified natural backedges leaves the forward DAG. Any
+        // remaining cycle and its downstream nodes stay outside this owner.
+        let mut incoming: IdVec<BlockId, usize> = self
+            .predecessors
+            .iter_enumerated()
+            .map(|(node, sources)| {
+                sources
+                    .iter()
+                    .filter(|&&source| candidate[source] && !self.dom.dominates(node, source))
+                    .count()
+            })
+            .collect();
+        let mut pending: Vec<_> = graph
+            .blocks
+            .ids()
+            .filter(|&node| candidate[node] && incoming[node] == 0)
+            .collect();
+        let mut acyclic: IdVec<BlockId, _> = vec![false; graph.blocks.len()].into();
+        while let Some(node) = pending.pop() {
+            acyclic[node] = true;
+            for &target in &self.successors[node] {
+                if candidate[target] && !self.dom.dominates(target, node) {
+                    incoming[target] -= 1;
+                    if incoming[target] == 0 {
+                        pending.push(target);
                     }
-                    color[*node] = 1;
-                    nodes.push(*node);
-                    if self.successors[*node].is_empty()
-                        && !matches!(graph.blocks[*node].end, FlowEnd::Return | FlowEnd::Throw)
-                    {
-                        return None;
-                    }
-                }
-                if let Some(&target) = self.successors[*node].get(*next) {
-                    *next += 1;
-                    if boundary(target) {
-                        continue;
-                    }
-                    if color[target] == 1 {
-                        if allow_nested_loops
-                            && self.loop_at[target]
-                                .is_some_and(|inner| self.loops[inner].contains(*node))
-                        {
-                            continue;
-                        }
-                        return None;
-                    }
-                    if color[target] == 0 {
-                        pending.push((target, 0));
-                    }
-                } else {
-                    color[*node] = 2;
-                    pending.pop();
                 }
             }
         }
-        if nodes.iter().any(|&node| {
-            self.predecessors[node]
-                .iter()
-                .any(|&source| self.reachable[source] && !lp.contains(source) && color[source] != 2)
-        }) {
-            return None;
+        candidate = acyclic;
+        let mut pending: Vec<_> = graph
+            .blocks
+            .ids()
+            .filter(|&node| {
+                candidate[node]
+                    && self.predecessors[node].iter().any(|&source| {
+                        self.reachable[source] && !lp.contains(source) && !candidate[source]
+                    })
+            })
+            .collect();
+        for (other, child) in self.loops.iter().enumerate() {
+            if group[child.header] == Some(other)
+                && child.nodes.iter().any(|&node| !candidate[node])
+            {
+                pending.extend(child.nodes.iter().copied().filter(|&node| candidate[node]));
+            }
         }
-        nodes.sort_unstable();
-        Some(nodes)
+        while let Some(node) = pending.pop() {
+            if std::mem::replace(&mut candidate[node], false) {
+                if let Some(other) = group[node] {
+                    pending.extend(
+                        self.loops[other]
+                            .nodes
+                            .iter()
+                            .copied()
+                            .filter(|&node| candidate[node]),
+                    );
+                }
+                pending.extend(
+                    self.successors[node]
+                        .iter()
+                        .copied()
+                        .filter(|&target| candidate[target]),
+                );
+            }
+        }
+        graph.blocks.ids().filter(|&node| candidate[node]).collect()
     }
 }
 

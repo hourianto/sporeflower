@@ -74,8 +74,14 @@ fn local_accesses_include_alternative_captures_but_stop_at_materialized_reads() 
 
     // Both arms can write, but neither assignment is definite after the select.
     // Capture RHSs evaluate their definitions rather than reading locals 0/2.
+    let mut accesses = BTreeSet::new();
+    collect_accesses(
+        &ir,
+        scheduled::values(&ir, ValueUse::Reference(V5)),
+        &mut accesses,
+    );
     assert_eq!(
-        value_accesses(&ir, ValueUse::Reference(V5)),
+        accesses,
         BTreeSet::from([0, 1, 3, 4].map(LocalId::from_index))
     );
     assert_eq!(
@@ -83,7 +89,8 @@ fn local_accesses_include_alternative_captures_but_stop_at_materialized_reads() 
         BTreeSet::from([1, 3].map(LocalId::from_index))
     );
     let (mut reads, mut defined) = (BTreeSet::new(), BTreeSet::new());
-    expression_effects(&ir, ValueUse::Reference(V5), &mut reads, &mut defined);
+    local_effects::expression(&ir, ValueUse::Reference(V5))
+        .reads_before_writes(&mut reads, &mut defined);
     assert_eq!(reads, BTreeSet::from([0, 4].map(LocalId::from_index)));
     assert!(defined.is_empty());
 
@@ -92,10 +99,9 @@ fn local_accesses_include_alternative_captures_but_stop_at_materialized_reads() 
         local: L2,
         value: ValueUse::Reference(V5),
     };
-    assert_eq!(
-        statement_accesses(&ir, &copy),
-        BTreeSet::from([2, 5].map(LocalId::from_index))
-    );
+    let mut accesses = BTreeSet::new();
+    collect_statement_accesses(&ir, &copy, &mut accesses);
+    assert_eq!(accesses, BTreeSet::from([2, 5].map(LocalId::from_index)));
     assert_eq!(
         statement_assignments(&ir, &copy),
         BTreeSet::from([2].map(LocalId::from_index))
@@ -134,11 +140,9 @@ fn local_accesses_include_alternative_captures_but_stop_at_materialized_reads() 
     let old = ir.values.next_id();
     ir.values.push(Value {
         local: None,
-        kind: ValueKind::LocalUpdate {
+        kind: ValueKind::InlineAssign {
             local: L4,
             value: next,
-            increment: true,
-            postfix: true,
         },
         ty: JvmType::Int,
         pc: 1,
@@ -151,7 +155,7 @@ fn local_accesses_include_alternative_captures_but_stop_at_materialized_reads() 
     assert_eq!(
         writes,
         [(L4, ValueUse::Definition(next))],
-        "the committed RHS is distinct from the yielded old value"
+        "an inline assignment evaluates its RHS definition"
     );
     assert_eq!(
         value_reads(&ir, ValueUse::Reference(old)),

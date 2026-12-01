@@ -104,6 +104,51 @@ public class QualityChoices {
         return result + input;
     }
 
+    static int branchDefault(boolean first, boolean second) {
+        int result;
+        if (first) result = 1;
+        else if (!second) result = 4;
+        else result = 8;
+        observe(result);
+        return result;
+    }
+
+    static int conditionalDefault(boolean first, boolean second, int input) {
+        int result;
+        if (first) result = 1;
+        else if (second) result = 2;
+        else result = (input < 0 ? 3 : 4) + 5;
+        observe(result);
+        return result + input;
+    }
+
+    static String caughtName(int input) {
+        String result;
+        try { result = checked(input) ? "ready" : "waiting"; }
+        catch (Throwable failure) { result = null; }
+        observe(result == null ? -1 : result.length());
+        return result;
+    }
+
+    static int catchAfterAssignment(int input) {
+        int result;
+        try {
+            result = input;
+            checked(input);
+        } catch (Throwable failure) { result = -17; }
+        return result;
+    }
+
+    static int observedBranchDefault(boolean first, int input) {
+        int result = 23;
+        try {
+            if (first) result = 1;
+            else if (checked(input)) result = 8;
+            else result = 4;
+        } catch (Throwable failure) { observe(result); }
+        return result;
+    }
+
     static int resetChoice(boolean first, boolean second, int input) {
         int result;
         if (first) {
@@ -246,6 +291,11 @@ public class QualityChoices {
                 System.out.println(changedSelector(input, 3));
                 System.out.println(caughtDefault(first, second, input));
                 System.out.println(changedDefault(first, second, input));
+                System.out.println(branchDefault(first, second));
+                System.out.println(conditionalDefault(first, second, input));
+                System.out.println(caughtName(input));
+                System.out.println(catchAfterAssignment(input));
+                System.out.println(observedBranchDefault(first, input));
                 System.out.println(resetChoice(first, second, input));
                 System.out.println(widenedDefault(first, second, (byte) input));
                 System.out.println(literalDefault(first, second, input));

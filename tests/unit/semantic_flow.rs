@@ -3,6 +3,70 @@ use crate::cfg::HandlerEdge;
 use crate::index::test_ids::{B0, B1, B2, L0, L1};
 use crate::ir::{IrBlock, Terminator};
 
+#[derive(Debug)]
+enum Event {
+    Observe(NodeId),
+    Write(LocalId, NodeId),
+    Throw,
+    Index(NodeId),
+    Choice {
+        left: NodeId,
+        right: NodeId,
+        op: CompareOp,
+        yes: Vec<Event>,
+        no: Vec<Event>,
+    },
+}
+struct TestBlock {
+    events: Vec<Event>,
+    inputs: Vec<NodeId>,
+}
+fn plan(graph: &mut Graph, blocks: Vec<TestBlock>) -> IdVec<BlockId, Block> {
+    fn events(graph: &mut Graph, input: Vec<Event>) -> Vec<NodeId> {
+        input
+            .into_iter()
+            .map(|event| {
+                let op = match event {
+                    Event::Observe(node) => return node,
+                    Event::Write(local, value) => Op::Write(local, value),
+                    Event::Throw => Op::Throw,
+                    Event::Index(value) => Op::Index(value),
+                    Event::Choice {
+                        left,
+                        right,
+                        op,
+                        yes,
+                        no,
+                    } => Op::Choose {
+                        left,
+                        right,
+                        op,
+                        yes: events(graph, yes),
+                        no: events(graph, no),
+                    },
+                };
+                graph.add(
+                    None,
+                    true,
+                    Site {
+                        block: B0,
+                        statement: 0,
+                    },
+                    JvmType::Void,
+                    op,
+                )
+            })
+            .collect()
+    }
+    blocks
+        .into_iter()
+        .map(|block| Block {
+            events: events(graph, block.events),
+            inputs: block.inputs,
+        })
+        .collect()
+}
+
 fn method(block_count: usize) -> MethodIr {
     MethodIr {
         entry: B0,
@@ -26,7 +90,6 @@ fn method(block_count: usize) -> MethodIr {
 fn graph(operations: impl IntoIterator<Item = Op>) -> Graph {
     let mut graph = Graph {
         nodes: Vec::new(),
-        sinks: Vec::new(),
         parameters: BTreeMap::new(),
     };
     for op in operations {
@@ -64,7 +127,7 @@ fn guard(node: NodeId) -> Guard {
 }
 
 #[test]
-fn postfix_capture_and_later_storage_read_keep_their_own_types_and_definitions() {
+fn assignment_and_later_storage_read_keep_their_own_types_and_definitions() {
     let mut ir = method(1);
     ir.locals.push(ir::Local {
         name_hint: None,
@@ -91,43 +154,31 @@ fn postfix_capture_and_later_storage_read_keep_their_own_types_and_definitions()
         Some(L0),
     );
     let rhs = value(ValueKind::Literal(Literal::Int(128)), None);
-    let update = value(
-        ValueKind::LocalUpdate {
-            local: L0,
-            value: rhs,
-            increment: true,
-            postfix: true,
-        },
-        Some(L0),
-    );
     ir.parameters.push(parameter);
-    ir.blocks[B0].statements.push(ir::Statement::Eval(update));
-    ir.blocks[B0].terminator = Terminator::Return(Some(update));
+    ir.blocks[B0].statements.push(ir::Statement::Assign {
+        local: L0,
+        value: ValueUse::Definition(rhs),
+    });
+    ir.blocks[B0].terminator = Terminator::Return(Some(parameter));
     let graph = Graph::build(&ir);
-    let reads: Vec<_> = graph
+    assert!(graph.nodes.iter().any(|node| node.value == Some(rhs)
+        && node.ty == JvmType::Int
+        && matches!(node.op, Op::Literal(_))));
+    let read = graph
         .nodes
         .iter()
-        .filter_map(|node| {
-            let Op::Read { sources, .. } = &node.op else {
-                return None;
-            };
-            (node.value == Some(update)).then(|| {
-                (
-                    node.ty.clone(),
-                    sources
-                        .iter()
-                        .map(|source| graph.nodes[*source].value)
-                        .collect::<Vec<_>>(),
-                )
-            })
-        })
-        .collect();
+        .find(|node| node.value == Some(parameter) && matches!(node.op, Op::Read { .. }))
+        .unwrap();
+    assert_eq!(read.ty, JvmType::Byte);
+    let Op::Read { sources, .. } = &read.op else {
+        unreachable!()
+    };
     assert_eq!(
-        reads,
-        [
-            (JvmType::Int, vec![Some(parameter)]),
-            (JvmType::Byte, vec![Some(rhs)]),
-        ]
+        sources
+            .iter()
+            .map(|source| graph.nodes[*source].value)
+            .collect::<Vec<_>>(),
+        [Some(rhs)]
     );
 }
 
@@ -160,22 +211,24 @@ fn guard_joins_keep_only_common_facts_and_stabilize() {
 #[test]
 fn successful_index_bounds_do_not_reach_the_access_exception_handler() {
     let mut graph = graph([Op::Parameter(0), read(), read(), read()]);
-    let blocks = vec![
-        Block {
-            events: vec![
-                Event::Observe(1),
-                Event::Throw,
-                Event::Index(1),
-                Event::Observe(2),
-            ],
-            exit: Exit::End,
-        },
-        Block {
-            events: vec![Event::Observe(3)],
-            exit: Exit::End,
-        },
-    ]
-    .into();
+    let blocks = plan(
+        &mut graph,
+        vec![
+            TestBlock {
+                events: vec![
+                    Event::Observe(1),
+                    Event::Throw,
+                    Event::Index(1),
+                    Event::Observe(2),
+                ],
+                inputs: Vec::new(),
+            },
+            TestBlock {
+                events: vec![Event::Observe(3)],
+                inputs: Vec::new(),
+            },
+        ],
+    );
     let mut ir = method(2);
     ir.blocks[B0].handlers.push(HandlerEdge {
         target: B1,
@@ -201,33 +254,35 @@ fn protected_choices_capture_each_throw_before_later_writes() {
                 .map(|number| Op::Literal(Literal::Int(number)))
                 .chain([read(), read(), Op::Parameter(0)]),
         );
-        let blocks = vec![
-            Block {
-                events: vec![
-                    Event::Throw,
-                    Event::Choice {
-                        left: 7,
-                        right: 0,
-                        op: CompareOp::Eq,
-                        yes: vec![Event::Write(L0, 1), Event::Throw, Event::Write(L0, 2)],
-                        no: vec![Event::Choice {
+        let blocks = plan(
+            &mut graph,
+            vec![
+                TestBlock {
+                    events: vec![
+                        Event::Throw,
+                        Event::Choice {
                             left: 7,
-                            right: 1,
+                            right: 0,
                             op: CompareOp::Eq,
-                            yes: vec![Event::Write(L0, 3), Event::Throw, Event::Write(L0, 4)],
-                            no: vec![Event::Write(L0, 4)],
-                        }],
-                    },
-                    Event::Observe(5),
-                ],
-                exit: Exit::End,
-            },
-            Block {
-                events: vec![Event::Observe(6)],
-                exit: Exit::End,
-            },
-        ]
-        .into();
+                            yes: vec![Event::Write(L0, 1), Event::Throw, Event::Write(L0, 2)],
+                            no: vec![Event::Choice {
+                                left: 7,
+                                right: 1,
+                                op: CompareOp::Eq,
+                                yes: vec![Event::Write(L0, 3), Event::Throw, Event::Write(L0, 4)],
+                                no: vec![Event::Write(L0, 4)],
+                            }],
+                        },
+                        Event::Observe(5),
+                    ],
+                    inputs: Vec::new(),
+                },
+                TestBlock {
+                    events: vec![Event::Observe(6)],
+                    inputs: Vec::new(),
+                },
+            ],
+        );
         let mut ir = method(2);
         if protected {
             ir.blocks[B0].handlers.push(HandlerEdge {
@@ -276,33 +331,35 @@ fn writes_invalidate_choice_guards_before_later_throws() {
         read(),
         read(),
     ]);
-    let blocks = vec![
-        Block {
-            events: vec![
-                Event::Observe(2),
-                Event::Choice {
-                    left: 2,
-                    right: 0,
-                    op: CompareOp::Eq,
-                    yes: vec![
-                        Event::Observe(3),
-                        Event::Throw,
-                        Event::Write(L0, 0),
-                        Event::Observe(4),
-                        Event::Throw,
-                    ],
-                    no: vec![Event::Observe(5), Event::Throw],
-                },
-                Event::Observe(6),
-            ],
-            exit: Exit::End,
-        },
-        Block {
-            events: vec![Event::Observe(7)],
-            exit: Exit::End,
-        },
-    ]
-    .into();
+    let blocks = plan(
+        &mut graph,
+        vec![
+            TestBlock {
+                events: vec![
+                    Event::Observe(2),
+                    Event::Choice {
+                        left: 2,
+                        right: 0,
+                        op: CompareOp::Eq,
+                        yes: vec![
+                            Event::Observe(3),
+                            Event::Throw,
+                            Event::Write(L0, 0),
+                            Event::Observe(4),
+                            Event::Throw,
+                        ],
+                        no: vec![Event::Observe(5), Event::Throw],
+                    },
+                    Event::Observe(6),
+                ],
+                inputs: Vec::new(),
+            },
+            TestBlock {
+                events: vec![Event::Observe(7)],
+                inputs: Vec::new(),
+            },
+        ],
+    );
     let mut ir = method(2);
     ir.blocks[B0].handlers.push(HandlerEdge {
         target: B1,
@@ -339,28 +396,34 @@ fn loop_reads_use_complete_definitions_and_keep_only_body_guards() {
         read(),
         read(),
     ]);
-    let blocks = vec![
-        Block {
-            events: vec![Event::Observe(3)],
-            exit: Exit::Branch {
-                left: 3,
-                right: 0,
-                op: CompareOp::Eq,
-                yes: B1,
-                no: B2,
+    let blocks = plan(
+        &mut graph,
+        vec![
+            TestBlock {
+                events: vec![Event::Observe(3)],
+                inputs: vec![3, 0],
             },
+            TestBlock {
+                events: vec![Event::Observe(4), Event::Write(L0, 2)],
+                inputs: Vec::new(),
+            },
+            TestBlock {
+                events: vec![Event::Observe(5)],
+                inputs: Vec::new(),
+            },
+        ],
+    );
+    let mut ir = method(3);
+    ir.blocks[B0].terminator = Terminator::Branch {
+        condition: ir::Condition {
+            left: ValueId::from_index(0),
+            right: ValueId::from_index(0),
+            op: CompareOp::Eq,
         },
-        Block {
-            events: vec![Event::Observe(4), Event::Write(L0, 2)],
-            exit: Exit::Goto(B0),
-        },
-        Block {
-            events: vec![Event::Observe(5)],
-            exit: Exit::End,
-        },
-    ]
-    .into();
-    let ir = method(3);
+        then_target: B1,
+        else_target: B2,
+    };
+    ir.blocks[B1].terminator = Terminator::Goto(B0);
     graph.solve(
         &ir,
         &blocks,
@@ -388,26 +451,30 @@ fn shared_switch_targets_merge_guards_and_revisited_definitions() {
         read(),
         read(),
     ]);
-    let blocks = vec![
-        Block {
-            events: vec![Event::Observe(2)],
-            exit: Exit::Switch {
-                value: 2,
-                cases: vec![(0, B1), (1, B1)],
-                default: B2,
+    let blocks = plan(
+        &mut graph,
+        vec![
+            TestBlock {
+                events: vec![Event::Observe(2)],
+                inputs: vec![2],
             },
-        },
-        Block {
-            events: vec![Event::Observe(3), Event::Write(L0, 0)],
-            exit: Exit::Goto(B0),
-        },
-        Block {
-            events: vec![Event::Observe(4)],
-            exit: Exit::End,
-        },
-    ]
-    .into();
-    let ir = method(3);
+            TestBlock {
+                events: vec![Event::Observe(3), Event::Write(L0, 0)],
+                inputs: Vec::new(),
+            },
+            TestBlock {
+                events: vec![Event::Observe(4)],
+                inputs: Vec::new(),
+            },
+        ],
+    );
+    let mut ir = method(3);
+    ir.blocks[B0].terminator = Terminator::Switch {
+        value: ValueId::from_index(0),
+        cases: vec![(0, B1), (1, B1)],
+        default: B2,
+    };
+    ir.blocks[B1].terminator = Terminator::Goto(B0);
     graph.solve(
         &ir,
         &blocks,

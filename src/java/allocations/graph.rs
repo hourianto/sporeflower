@@ -176,173 +176,57 @@ pub(super) fn select(
     })
 }
 
-/// Immutable region transfer through the initialization boundary. Call arguments
-/// are a tail after this sink, outside every owned handler, so their effects can
-/// compose with the summary without another graph scan or dataflow solve.
-#[derive(Clone)]
-pub(super) struct Facts {
-    pub inputs: BTreeSet<LocalId>,
-    pub written: BTreeSet<LocalId>,
-    pub definite: BTreeSet<LocalId>,
-}
-
-impl Facts {
-    pub fn with_arguments(&self, ir: &MethodIr, arguments: &[ValueId]) -> Self {
-        let mut result = self.clone();
-        for &value in arguments {
-            expression_effects(
-                ir,
-                ValueUse::Reference(value),
-                &mut result.inputs,
-                &mut result.definite,
-            );
-            result
-                .written
-                .extend(value_assignments(ir, ValueUse::Reference(value)));
-        }
-        result
-    }
-}
-
-pub(super) fn facts(ir: &MethodIr, shape: &Shape) -> Facts {
-    debug_assert!(!shape.handlers.contains_key(&shape.end));
-    let blocks: Vec<_> = shape.spans.keys().copied().collect();
-    let indices: HashMap<_, _> = blocks
-        .iter()
-        .enumerate()
-        .map(|(index, &block)| (block, index))
-        .collect();
-    let mut used = Vec::new();
-    let mut defined = Vec::new();
-    let mut exceptional_defined = Vec::new();
-    let mut written = BTreeSet::new();
-    let mut successors = vec![Vec::new(); blocks.len()];
-    let mut predecessors = vec![Vec::new(); blocks.len()];
+/// The selected blocks are the sole graph projection used by local ownership
+/// and rebinding. Their IDs still refer to the caller until Rebinder compacts it.
+pub(super) fn project(ir: &MethodIr, shape: &Shape) -> BTreeMap<BlockId, IrBlock> {
     let caught: BTreeSet<_> = shape
         .handlers
         .values()
         .flatten()
-        .map(|handler| handler.target)
+        .map(|edge| edge.target)
         .collect();
-    for (index, &block) in blocks.iter().enumerate() {
-        let mut reads = BTreeSet::new();
-        let mut defs = BTreeSet::new();
-        if caught.contains(&block)
-            && let Some(local) = ir.blocks[block]
-                .caught_exception
-                .and_then(|value| ir.values[value].local)
-        {
-            // A catch parameter is assigned by exceptional entry, not captured
-            // from the caller. It remains a real local in the helper.
-            defs.insert(local);
-            written.insert(local);
-        }
-        let mut before_throw: Option<BTreeSet<LocalId>> = None;
-        for statement in &ir.blocks[block].statements[shape.spans[&block].clone()] {
-            if statement_throws(ir, statement) {
-                intersect_throw_defs(&mut before_throw, &defs);
-            }
-            statement_effects(ir, statement, &mut reads, &mut defs);
-            written.extend(statement_assignments(ir, statement));
-        }
-        if block != shape.end {
-            let roots = ir.blocks[block].terminator.operands();
-            if matches!(ir.blocks[block].terminator, Terminator::Throw { .. })
-                || roots
-                    .iter()
-                    .any(|&value| scheduled::value_may_throw(ir, ValueUse::Reference(value)))
-            {
-                intersect_throw_defs(&mut before_throw, &defs);
-            }
-            for value in roots {
-                expression_effects(ir, ValueUse::Reference(value), &mut reads, &mut defs);
-                written.extend(value_assignments(ir, ValueUse::Reference(value)));
-            }
-            for target in ir.blocks[block].terminator.successors() {
-                let target = indices[&target];
-                successors[index].push((target, false));
-                predecessors[target].push((index, false));
-            }
-        }
-        for handler in
-            crate::cfg::dispatch::effective(shape.handlers.get(&block).map_or(&[], Vec::as_slice))
-        {
-            let target = indices[&handler.target];
-            successors[index].push((target, true));
-            predecessors[target].push((index, true));
-        }
-        used.push(reads);
-        exceptional_defined.push(before_throw.unwrap_or_else(|| defs.clone()));
-        defined.push(defs);
-    }
-    let mut live = used.clone();
-    loop {
-        let mut changed = false;
-        for block in (0..blocks.len()).rev() {
-            let mut next = used[block].clone();
-            for &(target, exceptional) in &successors[block] {
-                let defs = if exceptional {
-                    &exceptional_defined[block]
-                } else {
-                    &defined[block]
-                };
-                next.extend(live[target].difference(defs).copied());
-            }
-            if next != live[block] {
-                live[block] = next;
-                changed = true;
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
-    let entry = indices[&shape.entry];
-    let mut incoming = vec![written.clone(); blocks.len()];
-    incoming[entry].clear();
-    loop {
-        let mut changed = false;
-        for block in 0..blocks.len() {
-            let mut next = if block == entry {
-                BTreeSet::new()
-            } else {
-                written.clone()
-            };
-            if block != entry {
-                for &(source, exceptional) in &predecessors[block] {
-                    let defs = if exceptional {
-                        &exceptional_defined[source]
+    shape
+        .spans
+        .iter()
+        .map(|(&id, span)| {
+            let block = &ir.blocks[id];
+            (
+                id,
+                IrBlock {
+                    pc: block.pc,
+                    caught_exception: caught
+                        .contains(&id)
+                        .then_some(block.caught_exception)
+                        .flatten(),
+                    statements: block.statements[span.clone()].to_vec(),
+                    terminator: if id == shape.end {
+                        Terminator::Return(None)
                     } else {
-                        &defined[source]
-                    };
-                    let output: BTreeSet<_> = incoming[source].union(defs).copied().collect();
-                    next = next.intersection(&output).copied().collect();
-                }
-            }
-            if next != incoming[block] {
-                incoming[block] = next;
-                changed = true;
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
-    Facts {
-        inputs: live[entry].clone(),
-        written,
-        definite: incoming[indices[&shape.end]]
-            .union(&defined[indices[&shape.end]])
-            .copied()
-            .collect(),
-    }
+                        block.terminator.clone()
+                    },
+                    handlers: shape.handlers.get(&id).cloned().unwrap_or_default(),
+                },
+            )
+        })
+        .collect()
 }
 
-fn intersect_throw_defs(common: &mut Option<BTreeSet<LocalId>>, defined: &BTreeSet<LocalId>) {
-    *common = Some(common.as_ref().map_or_else(
-        || defined.clone(),
-        |common| common.intersection(defined).copied().collect(),
-    ));
+pub(super) fn written(ir: &MethodIr, blocks: &BTreeMap<BlockId, IrBlock>) -> BTreeSet<LocalId> {
+    let mut written = BTreeSet::new();
+    for block in blocks.values() {
+        written.extend(
+            block
+                .caught_exception
+                .and_then(|value| ir.values[value].local),
+        );
+        for statement in &block.statements {
+            written.extend(statement_assignments(ir, statement));
+        }
+        for value in block.terminator.operands() {
+            written.extend(value_assignments(ir, ValueUse::Reference(value)));
+        }
+    }
+    written
 }
 
 /// Replace the region with its explicit NEW/helper at the original entry.

@@ -4,9 +4,9 @@
 //! describe current local contents. A write removes its destination from its
 //! previous content class; the other snapshots still agree. Exceptional entries
 //! meet snapshots at throwing operations, before their result stores commit.
-//! Tracking policies select facts, never different join/write rules.
+//! Queries and redundant-store removal share the same sparse content analysis.
 use super::*;
-use crate::hash::{HashMap, HashSet};
+use crate::hash::HashMap;
 use crate::index::IdVec;
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -68,13 +68,6 @@ struct Completion {
     exceptional: Option<Rc<Facts>>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Tracking {
-    All,
-    RepeatedCopies,
-    RepeatedStores,
-}
-
 /// Facts refer to the exact scheduled statement positions used to build them.
 /// Build a new analysis after mutating the graph or its statement lists.
 pub(crate) struct AvailableCopies {
@@ -98,7 +91,7 @@ impl AssignmentContents {
 
 impl AvailableCopies {
     pub(crate) fn analyze(ir: &MethodIr) -> Self {
-        analyze(ir, Tracking::All)
+        analyze(ir)
     }
 
     /// `before == statements.len()` queries the state before the terminator.
@@ -199,13 +192,6 @@ pub(super) fn has_assignment_contents(ir: &MethodIr, statement: &Statement) -> b
     assignment_rhs(ir, statement).is_some()
 }
 
-pub(super) fn is_literal_store(ir: &MethodIr, statement: &Statement) -> bool {
-    matches!(
-        assignment_rhs(ir, statement),
-        Some(AssignmentRhs::Literal(_))
-    )
-}
-
 fn assignment_rhs(ir: &MethodIr, statement: &Statement) -> Option<AssignmentRhs> {
     if let Some((_, source)) = copy(ir, statement, false) {
         return Some(AssignmentRhs::Copy(source));
@@ -223,154 +209,78 @@ fn assignment_rhs(ir: &MethodIr, statement: &Statement) -> Option<AssignmentRhs>
     Some(AssignmentRhs::Literal(literal))
 }
 
-fn analyze(ir: &MethodIr, tracking: Tracking) -> AvailableCopies {
-    // Removal tracks repeated assignments, avoiding accumulated facts for dead
-    // temporaries. Read-equivalence queries keep every identity assignment.
-    let mut counts = HashMap::default();
+fn analyze(ir: &MethodIr) -> AvailableCopies {
     let mut literals = HashMap::default();
-    let mut literal_assignments = HashMap::default();
-    let mut non_null_locals = HashSet::default();
-    let mut non_null_edges = HashMap::default();
-    for (block_id, block) in ir.blocks.iter_enumerated() {
-        if tracking == Tracking::All
-            && let Some((target, local)) = non_null_edge(ir, &block.terminator)
-        {
-            non_null_edges.insert((block_id, target), local);
-            non_null_locals.insert(local);
-        }
-        for (index, statement) in block.statements.iter().enumerate() {
-            if tracking == Tracking::All {
-                non_null_locals.extend(non_null_assignment(ir, statement));
-                non_null_locals.extend(acquired_local(ir, statement));
-            }
-            if let Some(pair) = copy(ir, statement, tracking == Tracking::All) {
-                *counts.entry(pair).or_insert(0usize) += 1;
-            } else if tracking != Tracking::RepeatedCopies
-                && let Some((destination, literal)) = literal_assignment(ir, statement)
-                && (tracking == Tracking::All
-                    || !matches!(literal, LiteralKey::String(_) | LiteralKey::Class(_)))
-            {
-                let id = literals.len();
-                let identity = match literal {
-                    LiteralKey::Null => Content::Null,
-                    LiteralKey::String(_) | LiteralKey::Class(_) => Content::ReferenceLiteral(id),
-                    _ => Content::Literal(id),
-                };
-                let literal = *literals.entry(literal).or_insert(identity);
-                literal_assignments.insert((block_id, index), (destination, literal));
-            }
-        }
-    }
-    let candidates: HashSet<_> = counts
-        .into_iter()
-        .filter_map(|(pair, count)| (tracking == Tracking::All || count > 1).then_some(pair))
-        .collect();
-    if tracking == Tracking::RepeatedStores {
-        let mut counts = HashMap::default();
-        for &pair in literal_assignments.values() {
-            *counts.entry(pair).or_insert(0usize) += 1;
-        }
-        literal_assignments.retain(|_, pair| counts[pair] > 1);
-    }
-    if candidates.is_empty() && literal_assignments.is_empty() && non_null_locals.is_empty() {
-        return AvailableCopies {
-            entries: IdVec::new(),
-            actions: IdVec::new(),
-            literals,
-        };
-    }
-    let mut watched: HashSet<_> = candidates
-        .iter()
-        .flat_map(|&(destination, source)| [destination, source])
-        .collect();
-    watched.extend(
-        literal_assignments
-            .values()
-            .map(|&(destination, _)| destination),
-    );
-    watched.extend(non_null_locals);
-    // Captures are uncommon. Ordinary repeated-copy elimination need not build
-    // expression trees just to discover that no expression can write a local.
     let inline_writes = ir
         .values
         .iter()
         .any(|value| value.kind.local_write().is_some());
-    let expression_writes = |value, writes: &mut Vec<_>| {
-        super::local_effects::expression(ir, value).writes(&mut |local| {
-            if watched.contains(&local) {
-                writes.push(local);
-            }
-        });
-    };
     let actions: IdVec<BlockId, Vec<_>> = ir
         .blocks
-        .iter_enumerated()
-        .map(|(block_id, block)| {
-            let mut actions = vec![];
+        .iter()
+        .map(|block| {
+            let mut actions = Vec::new();
             for (index, statement) in block.statements.iter().enumerate() {
-                if let Some((destination, source)) = copy(ir, statement, tracking == Tracking::All)
-                    .filter(|pair| candidates.contains(pair))
-                {
-                    actions.push(Action {
-                        local: destination,
-                        kind: ActionKind::Copy(source),
-                        statement: index,
-                    });
-                    continue;
-                }
-                if let Some(&(destination, literal)) = literal_assignments.get(&(block_id, index)) {
-                    actions.push(Action {
-                        local: destination,
-                        kind: ActionKind::Literal(literal),
-                        statement: index,
-                    });
-                    continue;
-                }
-                if tracking == Tracking::All
-                    && let Some(local) = acquired_local(ir, statement)
-                {
+                let assigned = if let Some((destination, source)) = copy(ir, statement, true) {
+                    Some((destination, ActionKind::Copy(source)))
+                } else if let Some((destination, literal)) = literal_assignment(ir, statement) {
+                    let id = literals.len();
+                    let identity = match literal {
+                        LiteralKey::Null => Content::Null,
+                        LiteralKey::String(_) | LiteralKey::Class(_) => {
+                            Content::ReferenceLiteral(id)
+                        }
+                        _ => Content::Literal(id),
+                    };
+                    Some((
+                        destination,
+                        ActionKind::Literal(*literals.entry(literal).or_insert(identity)),
+                    ))
+                } else {
+                    acquired_local(ir, statement).map(|local| (local, ActionKind::Acquired))
+                };
+                if let Some((local, kind)) = assigned {
                     actions.push(Action {
                         local,
                         statement: index,
-                        kind: ActionKind::Acquired,
+                        kind,
                     });
                     continue;
                 }
-                let mut writes = vec![];
                 if inline_writes {
                     super::scheduled::for_each_statement_root(statement, |root| {
-                        expression_writes(root, &mut writes)
+                        super::local_effects::expression(ir, root).writes(&mut |local| {
+                            actions.push(Action {
+                                local,
+                                statement: index,
+                                kind: ActionKind::Kill { non_null: false },
+                            });
+                        });
                     });
                 }
-                if let Statement::Assign { local, .. } = statement
-                    && watched.contains(local)
-                {
-                    writes.push(*local);
+                if let Statement::Assign { local, .. } = statement {
+                    actions.push(Action {
+                        local: *local,
+                        statement: index,
+                        kind: ActionKind::Kill {
+                            non_null: non_null_assignment(ir, statement) == Some(*local),
+                        },
+                    });
                 }
-                writes.sort_unstable();
-                writes.dedup();
-                actions.extend(writes.into_iter().map(|local| Action {
-                    local,
-                    statement: index,
-                    kind: ActionKind::Kill {
-                        non_null: tracking == Tracking::All
-                            && non_null_assignment(ir, statement) == Some(local),
-                    },
-                }));
             }
-            let mut writes = vec![];
             if inline_writes {
                 for value in block.terminator.operands() {
-                    expression_writes(super::ValueUse::Reference(value), &mut writes);
+                    super::local_effects::expression(ir, ValueUse::Reference(value)).writes(
+                        &mut |local| {
+                            actions.push(Action {
+                                local,
+                                statement: block.statements.len(),
+                                kind: ActionKind::Kill { non_null: false },
+                            });
+                        },
+                    );
                 }
             }
-            writes.sort_unstable();
-            writes.dedup();
-            actions.extend(writes.into_iter().map(|local| Action {
-                local,
-                statement: block.statements.len(),
-                kind: ActionKind::Kill { non_null: false },
-            }));
             actions
         })
         .collect();
@@ -383,7 +293,9 @@ fn analyze(ir: &MethodIr, tracking: Tracking) -> AvailableCopies {
             predecessors[target].push(Predecessor {
                 block: source,
                 exceptional: false,
-                non_null: non_null_edges.get(&(source, target)).copied(),
+                non_null: non_null_edge(ir, &block.terminator)
+                    .filter(|&(edge, _)| edge == target)
+                    .map(|(_, local)| local),
             });
         }
         for handler in crate::cfg::dispatch::effective(&block.handlers) {
@@ -427,8 +339,7 @@ fn analyze(ir: &MethodIr, tracking: Tracking) -> AvailableCopies {
         })
         .collect();
     let mut seed = Facts::default();
-    if tracking == Tracking::All
-        && let Some(&receiver) = ir.parameters.first().filter(|&&value| ir.is_this(value))
+    if let Some(&receiver) = ir.parameters.first().filter(|&&value| ir.is_this(value))
         && let Some(local) = ir.values[receiver].local
     {
         seed.insert(local, Content::NonNull(local));
@@ -516,33 +427,35 @@ fn analyze(ir: &MethodIr, tracking: Tracking) -> AvailableCopies {
 }
 
 pub(super) fn eliminate(raw: &mut super::lift::RawIr) {
-    eliminate_tracked(raw, Tracking::RepeatedCopies);
+    eliminate_repeated(raw, false);
 }
 
 pub(super) fn eliminate_after_coalescing(raw: &mut super::lift::RawIr) {
-    eliminate_tracked(raw, Tracking::RepeatedStores);
+    eliminate_repeated(raw, true);
 }
 
-fn eliminate_tracked(raw: &mut super::lift::RawIr, tracking: Tracking) {
-    let analysis = analyze(&raw.ir, tracking);
+fn eliminate_repeated(raw: &mut super::lift::RawIr, literals: bool) {
+    let analysis = AvailableCopies::analyze(&raw.ir);
     for (block, actions) in analysis.actions.iter_enumerated() {
         let Some(mut facts) = analysis.entries[block].clone() else {
             continue;
         };
-        let mut removed = vec![];
+        let mut removed = Vec::new();
         for &action in actions {
+            let statement = raw.ir.blocks[block].statements.get(action.statement);
+            let removable = statement.is_some_and(|statement| {
+                copy(&raw.ir, statement, false).is_some()
+                    || literals && assignment_rhs(&raw.ir, statement).is_some()
+            });
             let repeated = match action.kind {
                 ActionKind::Copy(source) => Some(content(&facts, source)),
                 ActionKind::Literal(literal) => Some(literal),
                 ActionKind::Kill { .. } | ActionKind::Acquired => None,
             };
-            if repeated == Some(content(&facts, action.local)) {
+            if removable && repeated == Some(content(&facts, action.local)) {
                 removed.push(action.statement);
             }
             transfer(&mut facts, action);
-        }
-        if removed.is_empty() {
-            continue;
         }
         raw.retain_statements(block, |index| removed.binary_search(&index).is_err());
     }

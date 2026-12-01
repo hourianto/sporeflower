@@ -1,7 +1,9 @@
 //! Compose uniquely entered decision regions before recovering their bodies.
 //! A child such as `b && c` must expose its two outcomes before its parent can
 //! recognize `a || (b && c)`; looking only at adjacent raw branches misses it.
-use super::{Analysis, BlockId, Builder, FlowEnd, FlowGraph, Predicate, Stmt};
+use super::analysis::Analysis;
+use super::{BlockId, FlowEnd, FlowGraph, Predicate, Stmt};
+use crate::index::IdVec;
 
 pub(in crate::structure) struct Decisions {
     pub graph: FlowGraph,
@@ -15,15 +17,15 @@ impl Decisions {
     /// A later enclosing lexical fallback must not split their predicates back
     /// into raw bytecode branches and discard the recovered body boundary.
     pub fn project(graph: &FlowGraph, analysis: &Analysis) -> Option<Self> {
-        let mut planner = Planner::new(Builder::new(graph, analysis));
+        let mut planner = Planner::new(graph, analysis);
         let mut result = None;
         let mut predicates: crate::index::IdVec<BlockId, _> = vec![None; graph.blocks.len()].into();
         let mut pending = vec![graph.entry];
         while let Some(head) = pending.pop() {
-            if planner.builder.visited[head] {
+            if planner.visited[head] {
                 continue;
             }
-            planner.builder.mark(head);
+            planner.visited[head] = true;
             let FlowEnd::Branch {
                 then_target,
                 else_target,
@@ -47,7 +49,7 @@ impl Decisions {
                 else_target: plan.no,
             };
             for node in plan.heads.into_iter().skip(1) {
-                planner.builder.mark(node);
+                planner.visited[node] = true;
                 projected.blocks[head].may_throw |= graph.blocks[node].may_throw;
                 projected.blocks[node].end = FlowEnd::Unreachable;
                 projected.blocks[node].handlers.clear();
@@ -125,19 +127,21 @@ struct Frame {
 }
 
 struct Planner<'a> {
-    builder: Builder<'a>,
+    graph: &'a FlowGraph,
+    analysis: &'a Analysis,
+    visited: IdVec<BlockId, bool>,
     states: crate::index::IdVec<BlockId, State>,
     #[cfg(test)]
     expanded: usize,
 }
 
 impl<'a> Planner<'a> {
-    fn new(builder: Builder<'a>) -> Self {
-        let states = (0..builder.graph.blocks.len())
-            .map(|_| State::Unseen)
-            .collect();
+    fn new(graph: &'a FlowGraph, analysis: &'a Analysis) -> Self {
+        let states = (0..graph.blocks.len()).map(|_| State::Unseen).collect();
         Self {
-            builder,
+            graph,
+            analysis,
+            visited: vec![false; graph.blocks.len()].into(),
             states,
             #[cfg(test)]
             expanded: 0,
@@ -308,21 +312,20 @@ impl<'a> Planner<'a> {
         } else {
             (plan.no, plan.yes)
         };
-        let builder = &self.builder;
-        let block = &builder.graph.blocks[candidate];
+        let block = &self.graph.blocks[candidate];
         if !block.statements_empty
-            || builder.visited[candidate]
-            || builder.analysis.handler_entries[candidate]
-            || builder.analysis.loop_at[candidate].is_some()
-            || block.handlers != builder.graph.blocks[plan.heads[0]].handlers
+            || self.visited[candidate]
+            || self.analysis.handler_entries[candidate]
+            || self.analysis.loop_at[candidate].is_some()
+            || block.handlers != self.graph.blocks[plan.heads[0]].handlers
             || plan.heads.contains(&candidate)
         {
             return None;
         }
-        let mut incoming = builder.analysis.predecessors[candidate]
+        let mut incoming = self.analysis.predecessors[candidate]
             .iter()
             .copied()
-            .filter(|&source| builder.analysis.reachable[source]);
+            .filter(|&source| self.analysis.reachable[source]);
         if !incoming
             .next()
             .is_some_and(|source| plan.heads.contains(&source))
@@ -342,5 +345,4 @@ impl<'a> Planner<'a> {
 }
 
 #[cfg(test)]
-#[path = "condition_tests.rs"]
 mod tests;

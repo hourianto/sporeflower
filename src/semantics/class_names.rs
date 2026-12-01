@@ -5,7 +5,7 @@ pub(crate) use consumers::Consumers;
 
 use super::{
     Analysis, ClassNameDecision, ClassNameDestination as Boundary, ClassNameGroup, ClassNameInput,
-    flow::{Graph, NodeId, Op, Sink},
+    flow::{Graph, NodeId, Op},
 };
 use crate::hash::HashSet;
 use crate::{
@@ -128,9 +128,9 @@ pub(super) fn plan<'a>(
         }
     }
     let mut non_scalar = Vec::new();
-    for sink in &graph.sinks {
+    for sink in graph.nodes.iter().map(|node| &node.op) {
         let (value, boundary) = match sink {
-            Sink::Field { field, value, pc }
+            Op::PutField { field, value, pc }
                 if program
                     .resolve_field(&field.owner, &field.name, &field.descriptor)
                     .and_then(|field| mappings.contract(Target::Field(field)))
@@ -142,14 +142,14 @@ pub(super) fn plan<'a>(
                     .map(|offset| Boundary::Field { offset });
                 (*value, boundary)
             }
-            Sink::Return(value)
+            Op::Return(value)
                 if mappings
                     .contract(Target::Return(member))
                     .is_some_and(|contract| contract.class_name) =>
             {
                 (*value, None)
             }
-            Sink::Store { array, value, .. } if class_name_array(*array, *value) => (*value, None),
+            Op::Store { array, value, .. } if class_name_array(*array, *value) => (*value, None),
             _ => continue,
         };
         if !graph.nodes[value].reachable {
@@ -171,8 +171,8 @@ pub(super) fn plan<'a>(
                 &mut HashSet::default(),
             );
             let destination = match sink {
-                Sink::Return(_) => Boundary::Return,
-                Sink::Store { .. } => Boundary::ArrayStore,
+                Op::Return(_) => Boundary::Return,
+                Op::Store { .. } => Boundary::ArrayStore,
                 _ => Boundary::NonScalarField,
             };
             non_scalar.push((destination, (names, complete)));

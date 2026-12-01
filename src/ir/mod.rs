@@ -128,7 +128,7 @@ pub enum CompareKind {
     DoubleGreater,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PhiInput {
     pub block: BlockId,
     /// Exception edges leave immediately before this instruction, not at block end.
@@ -136,7 +136,7 @@ pub struct PhiInput {
     pub value: ValueId,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum UpdateTarget {
     Field {
         field: Member,
@@ -149,7 +149,7 @@ pub enum UpdateTarget {
     },
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ValueKind {
     /// Explicit class-initialization boundary retained at an original NEW.
     /// The immutable source plan supplies a trigger only for an owned class.
@@ -162,14 +162,11 @@ pub enum ValueKind {
         local: LocalId,
         value: ValueId,
     },
-    /// Commit the RHS to local storage while yielding its previous value for
-    /// postfix syntax, or its committed value for prefix syntax. The RHS keeps
-    /// the update's definition separate from the old expression result.
+    /// Commit a unit update while yielding the saved pre-update value.
     LocalUpdate {
         local: LocalId,
         value: ValueId,
         increment: bool,
-        postfix: bool,
     },
     Select {
         condition: Condition,
@@ -273,7 +270,7 @@ pub struct Value {
     pub block: BlockId,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Statement {
     Assign {
         local: LocalId,
@@ -306,7 +303,7 @@ pub enum Statement {
     },
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Condition {
     pub op: CompareOp,
     pub left: ValueId,
@@ -416,9 +413,6 @@ pub struct InitializationSite {
     pub statement_start: usize,
 }
 
-/// A query for a method's certified normal integer result.
-pub type NormalIntReturn<'a> = &'a dyn Fn(&Member) -> Option<i32>;
-
 /// A query for known reference widening conversions.
 pub type ReferenceAssignable<'a> = &'a dyn Fn(&JvmType, &JvmType) -> bool;
 
@@ -445,13 +439,11 @@ impl SourcePasses {
 }
 
 /// Optional original-program facts supplied before physical-local scheduling.
-/// A normal result never implies that evaluating its call is effect-free.
 #[derive(Default)]
 pub struct MethodContext<'a> {
     /// Retain original control decisions, slot bindings and discarded computations for inspection.
     pub preserve_bytecode: bool,
     pub initialization_sites: &'a [InitializationSite],
-    pub normal_int_return: Option<NormalIntReturn<'a>>,
     /// Known reference widening conversions, including external API hierarchy.
     /// Unknown relationships retain conservative types and explicit conversions.
     pub reference_assignable: Option<ReferenceAssignable<'a>>,
@@ -472,7 +464,6 @@ pub(crate) use available_copies::AvailableCopies;
 pub(crate) mod boolean_producers;
 mod coalesce;
 mod debug_names;
-mod defaults;
 mod evaluation;
 pub(crate) mod execution;
 mod expressions;
@@ -526,6 +517,16 @@ pub fn lift(
     .map(|(ir, _)| ir)
 }
 
+/// Original SSA values for analyses that do not need Java storage or rewrites.
+pub(crate) fn lift_values(
+    class: &ClassFile,
+    method: &Method,
+    instructions: &[Instruction],
+    cfg: &ControlFlowGraph,
+) -> Result<MethodIr> {
+    lift::lift(class, method, instructions, cfg, false).map(|raw| raw.ir)
+}
+
 fn lift_planned(
     class: &ClassFile,
     method: &Method,
@@ -539,15 +540,7 @@ fn lift_planned(
     // the read with a compound expression. Dead branches remove their triggers
     // together with the original instruction during feasibility simplification.
     initialization::insert_triggers(&mut raw, context.initialization_sites, instructions, cfg)?;
-    // Java requires a static initializer to appear capable of completing
-    // normally. Its call guards can be that source-level completion witness
-    // even when every actual invocation chooses the throwing path.
-    let normal_return = if method.name == "<clinit>" {
-        None
-    } else {
-        context.normal_int_return
-    };
-    let folded_decisions = feasible::simplify(&mut raw, instructions, cfg, normal_return);
+    let folded_decisions = feasible::simplify(&mut raw, instructions, cfg);
     let redundant_field_reads = if raw.passes.simplify_bindings {
         redundant_reads::eliminate(&mut raw, class, context.field_access_flags)
     } else {

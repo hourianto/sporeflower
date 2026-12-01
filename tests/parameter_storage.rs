@@ -12,15 +12,12 @@ use std::{
 fn parameter_versions_preserve_original_values_and_exception_commits() {
     roundtrip("ParameterStorage", |text| {
         let cases = method(text, "cases");
-        assert!(
-            cases.contains("return ParameterStorage.step(40, 0);"),
-            "{cases}"
-        );
+        assert!(cases.contains("ParameterStorage.step(40, 0)"), "{cases}");
         assert!(!cases.contains("= p0;"), "{cases}");
         assert!(cases.contains("return p0;"), "{cases}");
         let reference = method(text, "reference");
         assert!(
-            reference.contains("p1 = new ByteArrayInputStream("),
+            reference.contains("new ByteArrayInputStream("),
             "{reference}"
         );
         assert!(!reference.contains("(InputStream)"), "{reference}");

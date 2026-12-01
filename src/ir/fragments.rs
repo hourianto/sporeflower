@@ -27,6 +27,50 @@ pub(crate) struct Rebinder<'a> {
 }
 
 impl<'a> Rebinder<'a> {
+    pub fn selected(
+        source: &'a MethodIr,
+        entry: BlockId,
+        blocks: &std::collections::BTreeMap<BlockId, IrBlock>,
+        return_type: crate::classfile::JvmType,
+    ) -> (Self, MethodIr) {
+        let map: HashMap<_, _> = blocks
+            .keys()
+            .enumerate()
+            .map(|(index, &id)| (id, BlockId::from_index(index)))
+            .collect();
+        let entry = map[&entry];
+        let mut copy = Self::new(source, entry);
+        copy.blocks = map;
+        let ir = MethodIr {
+            entry,
+            values: Default::default(),
+            blocks: Default::default(),
+            locals: Default::default(),
+            parameters: Vec::new(),
+            return_type,
+            initialization_sites: Vec::new(),
+        };
+        (copy, ir)
+    }
+
+    /// Storage bindings must be supplied before any selected body is copied.
+    pub fn copy_blocks(
+        &mut self,
+        target: &mut MethodIr,
+        blocks: &std::collections::BTreeMap<BlockId, IrBlock>,
+    ) -> Result<()> {
+        for block in blocks.values() {
+            if let Some(caught) = block.caught_exception {
+                self.bind_catch(target, caught)?;
+            }
+        }
+        for (&id, block) in blocks {
+            let block = self.block(target, id, block)?;
+            target.blocks.push(block);
+        }
+        Ok(())
+    }
+
     pub fn new(source: &'a MethodIr, origin: BlockId) -> Self {
         Self {
             source,

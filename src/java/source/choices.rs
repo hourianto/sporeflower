@@ -1,86 +1,253 @@
-//! Source choices have one presentation owner over complete bound expressions.
-//! During lowering, default initialization also needs scheduled identities and
-//! handler observations; it does not choose expressions or statement polarity.
-use super::{Body, Statement, bound, evaluation};
-use crate::ir::{LocalId, MethodIr};
-use crate::java::syntax::{
-    Expr, Expression as BoundExpression, Operator, Prefix, SourceLeaf as Baseline,
-};
-use bound::{AssignmentValue, Simple};
-use std::{
-    cell::OnceCell,
-    collections::{BTreeMap, BTreeSet},
-};
-
+//! Form compact choices from complete bound expressions.
+use super::{bound, evaluation};
+use crate::java::syntax::{Expr, Expression as BoundExpression, Operator, Prefix};
 const MAX_CHOICE_DEPTH: usize = 3;
 const MAX_RETURN_CHOICE_NODES: usize = 24;
 
-/// Default preparation examines a complete decision tree once. Handler
-/// observations include failed analysis, avoiding repeated whole-method proofs.
-pub(super) struct Defaults {
-    handler_observers: OnceCell<Option<BTreeSet<LocalId>>>,
+/// Present a complete storage decision as an initializer and guarded overrides.
+/// Only local, nonthrowing defaults move; exceptional observers keep the old
+/// store timing whenever evaluating the decision can fail.
+pub(super) fn place_defaults(
+    body: &mut bound::Body,
+    result: &bound::ValueType,
+    observers: &std::collections::BTreeSet<crate::ir::LocalId>,
+) -> bool {
+    let mut output = Vec::new();
+    let mut changed = false;
+    for mut statement in std::mem::take(body) {
+        if let bound::Statement::Block {
+            label: Some(label),
+            body,
+        } = &mut statement
+        {
+            changed |= place_exit_default(body, label, observers);
+        }
+        let summary = evaluation::statement_effects(&mut statement);
+        let candidate = owns_ladder(&statement, result)
+            .then(|| ladder_default(&statement))
+            .flatten();
+        if let Some((local, value)) = candidate
+            // Pruning uses a partial equivalence test, not general expression
+            // equality. Select only defaults that it can recognize again.
+            && super::normalize::same_value(&value, &value)
+            && !summary.reads.contains_key(&local)
+            && (!summary.throws || !observers.contains(&local))
+            && let Some(writes) = assignment_tree(&statement, local)
+            && summary.writes.get(&local) == Some(&writes)
+            && evaluation::effects(&mut value.clone()).discardable()
+            && evaluation::effects(&mut value.clone()).commutes(&summary)
+        {
+            let mut initializer = None;
+            prune_default(&mut statement, local, &value, &mut initializer);
+            output.push(initializer.expect("selected default belongs to the assignment tree"));
+            changed = true;
+        } else if let bound::Statement::Try {
+            body,
+            catches,
+            cleanup,
+        } = &mut statement
+            && cleanup.is_none()
+            && catches.len() == 1
+            && catches[0].catch_type == "java/lang/Throwable"
+            && let [bound::Statement::Simple(bound::Simple::Assign { binding, .. })] =
+                body.as_slice()
+            && let [
+                bound::Statement::Simple(bound::Simple::Assign {
+                    binding: fallback,
+                    value: bound::AssignmentValue::Value(value),
+                    ..
+                }),
+            ] = catches[0].body.as_slice()
+            && binding.local == fallback.local
+            && !summary.reads.contains_key(&binding.local)
+            && summary.writes.get(&binding.local) == Some(&2)
+            && evaluation::effects(&mut value.clone()).discardable()
+            && evaluation::effects(&mut value.clone()).commutes(&summary)
+        {
+            // The sole store commits only after its RHS succeeds. Every failure
+            // reaches this catch before anything else can observe the local.
+            output.push(catches[0].body.pop().unwrap());
+            changed = true;
+        }
+        output.push(statement);
+    }
+    *body = output;
+    changed
 }
 
-impl Defaults {
-    pub(super) fn new() -> Self {
-        Self {
-            handler_observers: OnceCell::new(),
-        }
+/// A default belongs before a decision when every override immediately leaves
+/// that decision and the old destination is never observed while deciding.
+/// Keep placement inside its guarding branch, whose condition may read the old
+/// value, and preserve exceptional observers just as for assignment ladders.
+fn place_exit_default(
+    body: &mut bound::Body,
+    exit: &str,
+    observers: &std::collections::BTreeSet<crate::ir::LocalId>,
+) -> bool {
+    let mut changed = false;
+    if let Some(bound::Statement::If { yes, no, .. }) = body.last_mut() {
+        changed |= place_exit_default(yes, exit, observers);
+        changed |= place_exit_default(no, exit, observers);
     }
+    let Some((last, prefix)) = body.split_last_mut() else {
+        return changed;
+    };
+    let bound::Statement::Simple(bound::Simple::Assign {
+        binding,
+        value: bound::AssignmentValue::Value(value),
+        declaration: false,
+    }) = last
+    else {
+        return changed;
+    };
+    let local = binding.local;
+    let moving = evaluation::effects(value);
+    let mut crossed = evaluation::Effects::default();
+    evaluation::walk_body(prefix, &mut crossed);
+    if prefix.is_empty()
+        || crossed.reads.contains_key(&local)
+        || crossed.throws && observers.contains(&local)
+        || !moving.discardable()
+        || !moving.commutes(&crossed)
+        || !closed_overrides(prefix, local, exit, &[])
+            .is_some_and(|writes| writes != 0 && crossed.writes.get(&local) == Some(&writes))
+    {
+        return changed;
+    }
+    let default = body.pop().unwrap();
+    body.insert(0, default);
+    true
+}
 
-    fn handler_observers(&self, ir: &MethodIr) -> Option<&BTreeSet<LocalId>> {
-        self.handler_observers
-            .get_or_init(|| {
-                let handlers: BTreeSet<_> = ir
-                    .blocks
+fn closed_overrides(
+    body: &[bound::Statement],
+    local: crate::ir::LocalId,
+    exit: &str,
+    owners: &[(Option<String>, bool)],
+) -> Option<usize> {
+    use bound::{Simple, Statement};
+    let mut writes = 0;
+    let mut index = 0;
+    while index < body.len() {
+        let statement = &body[index];
+        if matches!(statement, Statement::Simple(Simple::Assign { binding, .. }) if binding.local == local)
+            && matches!(body.get(index + 1), Some(Statement::Break(Some(target))) if target == exit)
+        {
+            writes += 1;
+            index += 2;
+            continue;
+        }
+        match statement {
+            Statement::Break(target) if !owners.iter().any(|(owner, _)| owner == target) => {
+                return None;
+            }
+            Statement::Continue(target)
+                if !owners
                     .iter()
-                    .flat_map(|block| block.handlers.iter().map(|handler| handler.target))
-                    .collect();
-                if handlers.is_empty() {
-                    return Some(BTreeSet::new());
-                }
-                let live = crate::ir::scheduled_liveness::LocalLiveness::analyze(ir).ok()?;
-                Some(
-                    handlers
-                        .into_iter()
-                        .flat_map(|handler| live.at_handler(ir, handler))
-                        .collect(),
-                )
-            })
-            .as_ref()
-    }
-
-    pub(super) fn append(
-        &self,
-        body: &mut Body,
-        mut statement: Statement,
-        binder: &super::bind::Binder<'_, '_, '_>,
-    ) {
-        let expr = binder.expr;
-        match default_binding(expr.ir, &statement, self) {
-            DefaultPlan::Initialize(destination, baseline, value) => {
-                body.push(Statement::Simple(binder.assignment(
-                    destination,
-                    value,
-                    false,
-                )));
-                statement = prune(statement, baseline);
+                    .any(|(owner, looping)| *looping && owner == target) =>
+            {
+                return None;
             }
-            DefaultPlan::Separate => {
-                // Lowering defers immediate If arms so one complete decision
-                // can own its default. An enclosing branch with other work is
-                // a scope containing independent decisions, not their owner.
-                if let Statement::If { yes, no, .. } = &mut statement {
-                    for arm in [yes, no] {
-                        for child in std::mem::take(arm) {
-                            self.append(arm, child, binder);
-                        }
-                    }
+            Statement::If { yes, no, .. } => {
+                writes += closed_overrides(yes, local, exit, owners)?;
+                writes += closed_overrides(no, local, exit, owners)?;
+            }
+            Statement::Loop { label, body, .. } | Statement::Block { label, body } => {
+                let mut nested = owners.to_vec();
+                let looping = matches!(statement, Statement::Loop { .. });
+                nested.extend(label.clone().map(|label| (Some(label), looping)));
+                if looping {
+                    nested.push((None, true));
+                }
+                writes += closed_overrides(body, local, exit, &nested)?;
+            }
+            Statement::Switch { label, cases, .. } => {
+                let mut nested = owners.to_vec();
+                nested.extend([(label.clone(), false), (None, false)]);
+                for case in cases {
+                    writes += closed_overrides(&case.body, local, exit, &nested)?;
                 }
             }
-            DefaultPlan::Retain => (),
+            Statement::Try { .. } | Statement::Synchronized { .. } => return None,
+            _ => (),
         }
-        body.push(statement);
+        index += 1;
+    }
+    Some(writes)
+}
+
+fn assignment_tree(statement: &bound::Statement, local: crate::ir::LocalId) -> Option<usize> {
+    match statement {
+        bound::Statement::If { yes, no, .. } if yes.len() == 1 && no.len() == 1 => {
+            Some(assignment_tree(&yes[0], local)? + assignment_tree(&no[0], local)?)
+        }
+        bound::Statement::Simple(bound::Simple::Assign {
+            binding,
+            value: bound::AssignmentValue::Value(_),
+            declaration: false,
+        }) if binding.local == local => Some(1),
+        _ => None,
+    }
+}
+
+fn ladder_default(statement: &bound::Statement) -> Option<(crate::ir::LocalId, Expr)> {
+    match statement {
+        bound::Statement::If { condition, yes, no } if yes.len() == 1 && no.len() == 1 => {
+            // In the final diamond, a negated test normally selects the default:
+            // `if (!enabled) default; else override` becomes a positive guard.
+            let branch = if matches!(condition.kind, BoundExpression::Prefix(Prefix::Not, _))
+                && matches!(yes[0], bound::Statement::Simple(_))
+            {
+                &yes[0]
+            } else {
+                &no[0]
+            };
+            ladder_default(branch)
+        }
+        bound::Statement::Simple(bound::Simple::Assign {
+            binding,
+            value: bound::AssignmentValue::Value(value),
+            ..
+        }) => Some((binding.local, value.clone())),
+        _ => None,
+    }
+}
+
+fn prune_default(
+    statement: &mut bound::Statement,
+    local: crate::ir::LocalId,
+    value: &Expr,
+    initializer: &mut Option<bound::Statement>,
+) {
+    let bound::Statement::If { condition, yes, no } = statement else {
+        return;
+    };
+    for body in [&mut *yes, &mut *no] {
+        if matches!(body.as_slice(), [bound::Statement::Simple(bound::Simple::Assign {
+            binding, value: bound::AssignmentValue::Value(other), ..
+        })] if binding.local == local && super::normalize::same_value(value, other))
+        {
+            let assignment = body.pop();
+            if initializer.is_none() {
+                *initializer = assignment;
+            }
+        } else {
+            for child in &mut *body {
+                prune_default(child, local, value, initializer);
+            }
+            body.retain_mut(|child| match child {
+                bound::Statement::If { condition, yes, no } => {
+                    !yes.is_empty()
+                        || !no.is_empty()
+                        || !evaluation::effects(condition).discardable()
+                }
+                _ => true,
+            });
+        }
+    }
+    if yes.is_empty() && !no.is_empty() {
+        *condition = condition.clone().negated_test();
+        std::mem::swap(yes, no);
     }
 }
 
@@ -339,145 +506,4 @@ fn prefer_inverse(condition: &Expr) -> bool {
         }
     }
     negative[1] < negative[0]
-}
-
-fn baseline(expression: &Expr) -> Option<Baseline> {
-    match expression.kind {
-        BoundExpression::Local { id, .. } => Some(Baseline::Local(id)),
-        _ => expression.facts.details.as_ref()?.origin,
-    }
-}
-
-/// A complete assignment decision is analyzed once, even when its mutation or
-/// handler proof rejects factoring. Only surrounding scopes expose independent
-/// child decisions; retrying parts of a rejected tree would change its owner.
-enum DefaultPlan {
-    Separate,
-    Retain,
-    Initialize(LocalId, Baseline, Expr),
-}
-
-fn default_binding(ir: &MethodIr, statement: &Statement, planner: &Defaults) -> DefaultPlan {
-    if !matches!(statement, Statement::If { .. }) {
-        return DefaultPlan::Separate;
-    }
-    let mut destination = None;
-    let mut leaves = Vec::new();
-    let mut conditions = Vec::new();
-    let mut initializers = Vec::new();
-    let mut pending = vec![(std::slice::from_ref(statement), 0, false)];
-    while let Some((body, depth, initialized)) = pending.pop() {
-        // Pruning the accepted tree below is recursive. Very deep or wide
-        // bytecode decisions retain their original statements.
-        if depth > 64 || leaves.len() + conditions.len() > 4096 {
-            return DefaultPlan::Retain;
-        }
-        let Some((statement, rest)) = body.split_first() else {
-            if !initialized {
-                return DefaultPlan::Separate;
-            }
-            continue;
-        };
-        match statement {
-            Statement::If { condition, yes, no } if rest.is_empty() => {
-                conditions.push(condition);
-                pending.extend([
-                    (yes.as_slice(), depth + 1, initialized),
-                    (no.as_slice(), depth + 1, initialized),
-                ]);
-            }
-            Statement::Simple(Simple::Assign {
-                binding,
-                value: AssignmentValue::Value(value),
-                declaration: false,
-            }) => {
-                if destination.is_some_and(|previous| previous != binding.local) {
-                    return DefaultPlan::Separate;
-                }
-                destination = Some(binding.local);
-                if !rest.is_empty() {
-                    initializers.push(value);
-                }
-                leaves.push(value);
-                pending.push((rest, depth + 1, true));
-            }
-            _ => return DefaultPlan::Separate,
-        }
-    }
-    let Some(destination) = destination else {
-        return DefaultPlan::Separate;
-    };
-    let mut baselines = BTreeMap::<Baseline, (usize, &Expr)>::new();
-    for value in &leaves {
-        if let Some(source) = baseline(value)
-            && source != Baseline::Local(destination)
-        {
-            baselines.entry(source).or_insert((0, *value)).0 += 1;
-        }
-    }
-    let Some((&default, &(_, value))) = baselines.iter().find(|(_, (count, _))| *count >= 2) else {
-        return DefaultPlan::Retain;
-    };
-    // An arbitrary earlier assignment followed by a reset to baseline must
-    // keep both writes in order. Only a baseline initializer can move out.
-    if initializers
-        .iter()
-        .any(|value| baseline(value) != Some(default))
-        || leaves.iter().all(|value| baseline(value) == Some(default))
-        || leaves
-            .iter()
-            .any(|value| depends_or_mutates(value, destination))
-        || conditions
-            .iter()
-            .any(|value| depends_or_mutates(value, destination))
-    {
-        return DefaultPlan::Retain;
-    }
-    // Initializing the result earlier must not change a catch's view if a
-    // condition or an arm throws before its original result assignment.
-    if planner
-        .handler_observers(ir)
-        .is_none_or(|locals| locals.contains(&destination))
-    {
-        return DefaultPlan::Retain;
-    }
-    DefaultPlan::Initialize(destination, default, value.clone())
-}
-
-fn prune(statement: Statement, default: Baseline) -> Statement {
-    fn arm(body: Body, default: Baseline) -> Body {
-        body.into_iter().filter_map(|statement| {
-            (!matches!(&statement, Statement::Simple(Simple::Assign { value: AssignmentValue::Value(value), .. }) if baseline( value) == Some(default)))
-                .then(|| prune(statement, default))
-        }).collect()
-    }
-    let (mut condition, mut yes, mut no) = match statement {
-        Statement::If { condition, yes, no } => (condition, arm(yes, default), arm(no, default)),
-        other => return other,
-    };
-    if yes.is_empty() && !no.is_empty() {
-        condition = condition.negated_test();
-        std::mem::swap(&mut yes, &mut no);
-    }
-    // The enclosing condition continues to own evaluation of a nested guard.
-    // Conjunction retains the original short circuit.
-    if no.is_empty() && matches!(yes.as_slice(), [Statement::If { no, .. }] if no.is_empty()) {
-        let Statement::If {
-            condition: next,
-            yes: nested,
-            ..
-        } = yes.pop().unwrap()
-        else {
-            unreachable!()
-        };
-        condition = Expr::logical(true, vec![condition, next]);
-        yes = nested;
-    }
-    Statement::If { condition, yes, no }
-}
-
-fn depends_or_mutates(value: &Expr, local: LocalId) -> bool {
-    let mut value = value.clone();
-    evaluation::expression_mutates(&mut value)
-        || evaluation::effects(&mut value).reads.contains_key(&local)
 }

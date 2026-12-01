@@ -277,8 +277,12 @@ fn cyclic_record_residues_respect_arithmetic_and_narrowing_wrap_widths() {
             8,
             Some(1),
         ),
-        (JvmType::Int, JvmType::Byte, 1, 512, 512, None),
-        (JvmType::Int, JvmType::Short, 1, 131072, 131072, None),
+        // These complete storage-width multiples leave the sole value intact.
+        (JvmType::Int, JvmType::Byte, 1, 512, 512, Some(1)),
+        (JvmType::Int, JvmType::Short, 1, 131072, 131072, Some(1)),
+        // A half-width step really does change the larger-stride residue.
+        (JvmType::Int, JvmType::Byte, 1, 128, 512, None),
+        (JvmType::Int, JvmType::Short, 1, 32768, 131072, None),
         (
             JvmType::Int,
             JvmType::Int,
@@ -327,7 +331,7 @@ fn cyclic_record_residues_respect_arithmetic_and_narrowing_wrap_widths() {
             ),
         ]);
         assert_eq!(
-            residue(&Queries::new(&graph), 2, stride, &mut HashSet::default()),
+            residue(&Queries::new(&graph), 2, stride),
             expected,
             "{ty:?} to {storage:?}, start {start}, step {step}, stride {stride}"
         );
@@ -347,10 +351,7 @@ fn cyclic_record_residues_need_an_independent_seed() {
         ),
         binary(BinaryOp::Add, 1, 0),
     ]);
-    assert_eq!(
-        residue(&Queries::new(&graph), 1, 8, &mut HashSet::default()),
-        None
-    );
+    assert_eq!(residue(&Queries::new(&graph), 1, 8), None);
 }
 
 #[test]
@@ -628,5 +629,230 @@ fn array_length_strict_bound_allows_an_int_counter() {
             .iter()
             .enumerate()
             .any(|(node, _)| induction(&graph, node).is_some())
+    );
+}
+
+#[test]
+fn late_producers_do_not_seed_casts_or_masks_with_unknown_ranges() {
+    for mask in [-1, -2] {
+        let graph = test_graph(vec![
+            (
+                JvmType::Byte,
+                Op::Cast {
+                    value: 1,
+                    ty: JvmType::Byte,
+                },
+            ),
+            (JvmType::Int, Op::Copy(2)),
+            (
+                JvmType::Int,
+                Op::Read {
+                    local: LocalId::from_index(0),
+                    sources: BTreeSet::from([5]),
+                },
+            ),
+            (JvmType::Int, Op::Parameter(0)),
+            int(15),
+            binary(BinaryOp::And, 3, 4),
+            int(mask),
+            binary(BinaryOp::And, 0, 6),
+        ]);
+        let queries = Queries::new(&graph);
+        assert_eq!(queries.range(0), Range { min: 0, max: 15 });
+        assert_eq!(queries.range(7).min, 0);
+    }
+}
+
+#[test]
+fn finite_byte_recurrences_validate_every_inferred_bound_and_residue() {
+    for start in [-128, -1, 0, 1, 127] {
+        for step in [-257, -128, -3, -1, 0, 1, 3, 128, 257, 512] {
+            let graph = test_graph(vec![
+                int(start),
+                int(step),
+                (
+                    JvmType::Int,
+                    Op::Read {
+                        local: LocalId::from_index(0),
+                        sources: BTreeSet::from([0, 4]),
+                    },
+                ),
+                binary(BinaryOp::Add, 2, 1),
+                (
+                    JvmType::Byte,
+                    Op::Cast {
+                        value: 3,
+                        ty: JvmType::Byte,
+                    },
+                ),
+            ]);
+            let queries = Queries::new(&graph);
+            let bound = queries.range(2);
+            let residues: Vec<_> = [2, 3, 8, 255, 256, 512]
+                .into_iter()
+                .filter_map(|stride| residue(&queries, 2, stride).map(|value| (stride, value)))
+                .collect();
+            let mut reached = BTreeSet::new();
+            let mut value = start;
+            while reached.insert(value) {
+                assert!(
+                    bound.min <= i64::from(value) && i64::from(value) <= bound.max,
+                    "{start} + {step}: {value} outside {bound:?}"
+                );
+                for &(stride, expected) in &residues {
+                    assert_eq!(
+                        i64::from(value).rem_euclid(stride),
+                        expected,
+                        "{start} + {step}: {value}, stride {stride}"
+                    );
+                }
+                value = (value + step) as i8 as i32;
+            }
+        }
+    }
+}
+
+#[test]
+fn congruence_claims_match_concrete_overflow_shifts_and_mixed_width_casts() {
+    let mut claims_checked = 0;
+    for long in [false, true] {
+        let ty = if long { JvmType::Long } else { JvmType::Int };
+        let literal = |value: i64| {
+            if long {
+                (JvmType::Long, Op::Literal(Literal::Long(value)))
+            } else {
+                int(value as i32)
+            }
+        };
+        for residue_class in 0..8 {
+            // Exhaust the byte domain, plus the signed runtime overflow edges.
+            let mut inputs: Vec<i64> = (-128i64..128)
+                .filter(|value| value.rem_euclid(8) == residue_class)
+                .collect();
+            let (min, max) = if long {
+                (i64::MIN, i64::MAX)
+            } else {
+                (i64::from(i32::MIN), i64::from(i32::MAX))
+            };
+            inputs.extend([min + residue_class, max - (7 - residue_class)]);
+            for op in [
+                BinaryOp::Add,
+                BinaryOp::Sub,
+                BinaryOp::Mul,
+                BinaryOp::Shl,
+                BinaryOp::Shr,
+                BinaryOp::Ushr,
+                BinaryOp::And,
+            ] {
+                for factor in [-65537i64, -1, 0, 3, 8, 31, 32, 63, 64, i64::MAX] {
+                    let shift = matches!(op, BinaryOp::Shl | BinaryOp::Shr | BinaryOp::Ushr);
+                    let mut ops: Vec<_> = inputs.iter().map(|&value| literal(value)).collect();
+                    let read = ops.len();
+                    ops.push((
+                        ty.clone(),
+                        Op::Read {
+                            local: LocalId::from_index(0),
+                            sources: (0..read).collect(),
+                        },
+                    ));
+                    let rhs = ops.len();
+                    ops.push(if shift {
+                        int(factor as i32)
+                    } else {
+                        literal(factor)
+                    });
+                    let result = ops.len();
+                    ops.push((
+                        ty.clone(),
+                        Op::Binary {
+                            op,
+                            left: read,
+                            right: rhs,
+                        },
+                    ));
+                    let mut checked = vec![(result, ty.clone())];
+                    for target in [
+                        JvmType::Byte,
+                        JvmType::Short,
+                        JvmType::Char,
+                        JvmType::Int,
+                        JvmType::Long,
+                    ] {
+                        checked.push((ops.len(), target.clone()));
+                        ops.push((
+                            target.clone(),
+                            Op::Cast {
+                                value: result,
+                                ty: target,
+                            },
+                        ));
+                    }
+                    let graph = test_graph(ops);
+                    let queries = Queries::new(&graph);
+                    for (node, target) in checked {
+                        let bound = queries.range(node);
+                        let claims: Vec<_> = [2, 3, 8, 255, 256, 512, 65536]
+                            .into_iter()
+                            .filter_map(|stride| {
+                                residue(&queries, node, stride).map(|expected| (stride, expected))
+                            })
+                            .collect();
+                        for &value in &inputs {
+                            let actual = if long {
+                                match op {
+                                    BinaryOp::Add => value.wrapping_add(factor),
+                                    BinaryOp::Sub => value.wrapping_sub(factor),
+                                    BinaryOp::Mul => value.wrapping_mul(factor),
+                                    BinaryOp::Shl => value.wrapping_shl(factor as u32),
+                                    BinaryOp::Shr => value.wrapping_shr(factor as u32),
+                                    BinaryOp::Ushr => {
+                                        (value as u64).wrapping_shr(factor as u32) as i64
+                                    }
+                                    BinaryOp::And => value & factor,
+                                    _ => unreachable!(),
+                                }
+                            } else {
+                                let (value, factor) = (value as i32, factor as i32);
+                                i64::from(match op {
+                                    BinaryOp::Add => value.wrapping_add(factor),
+                                    BinaryOp::Sub => value.wrapping_sub(factor),
+                                    BinaryOp::Mul => value.wrapping_mul(factor),
+                                    BinaryOp::Shl => value.wrapping_shl(factor as u32),
+                                    BinaryOp::Shr => value.wrapping_shr(factor as u32),
+                                    BinaryOp::Ushr => {
+                                        (value as u32).wrapping_shr(factor as u32) as i32
+                                    }
+                                    BinaryOp::And => value & factor,
+                                    _ => unreachable!(),
+                                })
+                            };
+                            let actual = match target {
+                                JvmType::Byte => i64::from(actual as i8),
+                                JvmType::Short => i64::from(actual as i16),
+                                JvmType::Char => i64::from(actual as u16),
+                                JvmType::Int => i64::from(actual as i32),
+                                _ => actual,
+                            };
+                            assert!(
+                                bound.min <= actual && actual <= bound.max,
+                                "{ty:?} {op:?} {factor}, input {value}, cast {target:?}: {actual} outside {bound:?}"
+                            );
+                            for &(stride, expected) in &claims {
+                                claims_checked += 1;
+                                assert_eq!(
+                                    actual.rem_euclid(stride),
+                                    expected,
+                                    "{ty:?} {op:?} {factor}, input {value}, cast {target:?}, stride {stride}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        claims_checked > 10_000,
+        "only {claims_checked} nontrivial residue checks"
     );
 }

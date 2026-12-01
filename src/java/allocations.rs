@@ -4,16 +4,16 @@
 use super::body::CodeWriter;
 use super::context::{BodyKind, BodyOptions, EmissionContext};
 use super::local_flow::{
-    expression_effects, statement_assignments, statement_effects, statement_reads,
-    value_assignments, value_reads,
+    active_locals_in, statement_assignments, statement_reads, value_assignments, value_reads,
 };
 use super::types::TypeNames;
 use crate::Result;
 use crate::classfile::{JvmType, MethodDescriptor};
-use crate::hash::{HashMap, HashSet};
-use crate::index::{BlockId, IdVec, LocalId};
+use crate::hash::HashSet;
+use crate::index::{BlockId, LocalId};
 use crate::ir::fragments::Rebinder;
 use crate::ir::scheduled::{ValueUse, for_each_statement_root};
+use crate::ir::scheduled_liveness::LocalLiveness;
 use crate::ir::{
     InvokeKind, IrBlock, Local, Member, MethodIr, Statement, Terminator, Value, ValueId, ValueKind,
 };
@@ -74,11 +74,10 @@ struct Selection {
     value: ValueId,
     arguments: Vec<ValueId>,
     parameters: Vec<JvmType>,
-    end: usize,
     shape: graph::Shape,
+    blocks: BTreeMap<BlockId, IrBlock>,
     inputs: BTreeSet<LocalId>,
-    written: BTreeSet<LocalId>,
-    definite: BTreeSet<LocalId>,
+    locals: BTreeSet<LocalId>,
     exports: BTreeSet<LocalId>,
 }
 
@@ -218,24 +217,18 @@ pub(super) fn lower(
         // A literal or unchanged local needs no transport. Put the region in
         // its one dependent/effectful argument when the other arguments can
         // remain at the call site; use a carrier only for genuinely shared work.
-        let region_facts = graph::facts(ir, &shape);
+        let blocks = graph::project(ir, &shape);
+        let mut written = graph::written(ir, &blocks);
         let dependent: Vec<_> = arguments
             .iter()
             .enumerate()
             .filter_map(|(index, &argument)| {
                 (ValueUse::Reference(argument).is_observable(ir)
-                    || !value_reads(ir, ValueUse::Reference(argument))
-                        .is_disjoint(&region_facts.written))
+                    || !value_reads(ir, ValueUse::Reference(argument)).is_disjoint(&written))
                 .then_some(index)
             })
             .collect();
         let pivot = (dependent.len() <= 1).then(|| dependent.first().copied().unwrap_or(0));
-        let mut facts = region_facts.with_arguments(
-            ir,
-            pivot.map_or(arguments.as_slice(), |index| {
-                std::slice::from_ref(&arguments[index])
-            }),
-        );
         let mut outside = outside_reads(ir, &shape, value);
         if let Some(pivot) = pivot {
             for (index, &argument) in arguments.iter().enumerate() {
@@ -249,48 +242,57 @@ pub(super) fn lower(
                 outside.extend(statement_reads(ir, statement));
             }
         }
-        let exports: BTreeSet<_> = facts.written.intersection(&outside).copied().collect();
-        if pivot.is_none() || !exports.is_empty() {
-            if pivot.is_some() {
-                facts = region_facts.with_arguments(ir, arguments);
-            }
-            let exports = facts.written.intersection(&outside).copied().collect();
-            let selection = Selection {
-                site: site.clone(),
-                value,
-                arguments: arguments.clone(),
-                parameters: signature.parameters,
-                end,
-                shape,
-                inputs: facts.inputs,
-                written: facts.written,
-                definite: facts.definite,
-                exports,
-            };
+        for &argument in arguments {
+            written.extend(value_assignments(ir, ValueUse::Reference(argument)));
+        }
+        let exports: BTreeSet<_> = written.intersection(&outside).copied().collect();
+        let pivot = pivot.filter(|_| exports.is_empty());
+        let mut locals = active_locals_in(ir, blocks.values());
+        for &argument in pivot.map_or(arguments.as_slice(), |index| {
+            std::slice::from_ref(&arguments[index])
+        }) {
+            locals.extend(value_reads(ir, ValueUse::Reference(argument)));
+            locals.extend(value_assignments(ir, ValueUse::Reference(argument)));
+        }
+        // Full-method liveness includes argument evaluation, conditional exports
+        // and owned catches. Intersecting the selected storage excludes unrelated
+        // caller values, replacing the former private must-definition solver.
+        let liveness = LocalLiveness::analyze(ir)?;
+        let live = liveness.before_statement(ir, site.block, start)?;
+        let inputs = locals.intersection(&live).copied().collect();
+        let selection = Selection {
+            site: site.clone(),
+            value,
+            arguments: arguments.clone(),
+            parameters: signature.parameters,
+            shape,
+            blocks,
+            inputs,
+            locals,
+            exports,
+        };
+        let Some(pivot) = pivot else {
             helpers.0.push(state::lower(
                 &context,
                 ir,
                 selection,
+                &liveness,
                 &mut handler_prefixes,
             )?);
             continue;
-        }
-        let pivot = pivot.unwrap();
-        let argument = arguments[pivot];
-        let return_type = signature.parameters[pivot].clone();
-        let all_locals: BTreeSet<_> = facts.inputs.union(&facts.written).copied().collect();
+        };
+        let argument = selection.arguments[pivot];
+        let return_type = selection.parameters[pivot].clone();
         let name = helper_name(program, types, member, site.pc);
         let mut region = Region::new(
             ir,
-            &facts.inputs,
-            &all_locals,
+            &selection,
             return_type.clone(),
             types.units.capture(member.class).is_some(),
         )?;
-        region.prepare_shape(&shape);
-        region.clone_blocks(&shape)?;
+        region.clone_blocks(&selection.blocks)?;
         let returned = region.value(ValueUse::Reference(argument))?;
-        region.ir.blocks[region.copy.blocks[&shape.end]].terminator =
+        region.ir.blocks[region.copy.blocks[&selection.shape.end]].terminator =
             Terminator::Return(Some(returned));
         let (helper, call) = region.finish(&context, name, String::new(), None)?;
         helpers.0.push(helper);
@@ -305,7 +307,7 @@ pub(super) fn lower(
             unreachable!()
         };
         args[pivot] = call;
-        graph::place(ir, &shape, value);
+        graph::place(ir, &selection.shape, value);
     }
     for (handler, mut prefix) in handler_prefixes {
         prefix.append(&mut ir.blocks[handler].statements);
@@ -395,6 +397,9 @@ fn outside_reads(ir: &MethodIr, shape: &graph::Shape, moved_new: ValueId) -> BTr
         if usage.value() == moved_new || !seen.insert(usage) {
             return;
         }
+        if let ValueKind::LocalUpdate { local, .. } = ir.values[usage.value()].kind {
+            reads.insert(local);
+        }
         usage.for_each_child(ir, |child| visit(ir, child, moved_new, reads, seen));
     }
     let mut reads = BTreeSet::new();
@@ -436,36 +441,34 @@ struct Region<'a> {
     copy: Rebinder<'a>,
     captured: Vec<LocalId>,
     instance: bool,
-    boundary: Option<(BlockId, u32)>,
+    boundary: (BlockId, u32),
 }
 
 impl<'a> Region<'a> {
     fn new(
         original: &'a MethodIr,
-        inputs: &BTreeSet<LocalId>,
-        locals: &BTreeSet<LocalId>,
+        selection: &Selection,
         return_type: JvmType,
         force_instance: bool,
     ) -> Result<Self> {
+        let inputs = &selection.inputs;
         let instance = force_instance || inputs.iter().any(|&local| original.locals[local].is_this);
+        let (copy, ir) = Rebinder::selected(
+            original,
+            selection.shape.entry,
+            &selection.blocks,
+            return_type,
+        );
         let mut result = Self {
             original,
-            ir: MethodIr {
-                entry: BlockId::from_index(0),
-                values: IdVec::new(),
-                blocks: IdVec::new(),
-                locals: IdVec::new(),
-                parameters: vec![],
-                return_type,
-                initialization_sites: vec![],
-            },
-            copy: Rebinder::new(original, BlockId::from_index(0)),
+            ir,
+            copy,
             captured: vec![],
             instance,
-            boundary: None,
+            boundary: (selection.shape.entry, selection.shape.allocation_pc),
         };
         let mut slot = if instance { 1 } else { 0 };
-        for &source in locals {
+        for &source in selection.locals.union(inputs) {
             let original = &original.locals[source];
             let is_this = original.is_this && inputs.contains(&source);
             let parameter = inputs.contains(&source) && !is_this;
@@ -608,14 +611,13 @@ impl<'a> Region<'a> {
     }
 
     fn validate(&self, usage: ValueUse) -> Result<()> {
-        if let Some((block, pc)) = self.boundary {
-            for value in crate::ir::scheduled::values(self.original, usage).operations() {
-                let value = &self.original.values[value];
-                ensure!(
-                    !(value.block == block && value.pc < pc && value.may_throw()),
-                    "argument region has an observable input evaluated before NEW"
-                );
-            }
+        let (block, pc) = self.boundary;
+        for value in crate::ir::scheduled::values(self.original, usage).operations() {
+            let value = &self.original.values[value];
+            ensure!(
+                !(value.block == block && value.pc < pc && value.may_throw()),
+                "argument region has an observable input evaluated before NEW"
+            );
         }
         Ok(())
     }
@@ -625,45 +627,8 @@ impl<'a> Region<'a> {
         self.copy.value(&mut self.ir, usage)
     }
 
-    fn prepare_shape(&mut self, shape: &graph::Shape) {
-        self.copy.blocks = shape
-            .spans
-            .keys()
-            .enumerate()
-            .map(|(index, &block)| (block, BlockId::from_index(index)))
-            .collect();
-        self.ir.entry = self.copy.blocks[&shape.entry];
-        self.boundary = Some((shape.entry, shape.allocation_pc));
-    }
-
-    fn clone_blocks(&mut self, shape: &graph::Shape) -> Result<()> {
-        let caught: BTreeSet<_> = shape
-            .handlers
-            .values()
-            .flatten()
-            .map(|handler| handler.target)
-            .collect();
-        for &source in &caught {
-            let original = self.original.blocks[source]
-                .caught_exception
-                .context("owned argument handler has no caught value")?;
-            self.copy.bind_catch(&mut self.ir, original)?;
-        }
-        for (&source, span) in &shape.spans {
-            let body = IrBlock {
-                caught_exception: caught
-                    .contains(&source)
-                    .then_some(self.original.blocks[source].caught_exception)
-                    .flatten(),
-                pc: self.original.blocks[source].pc,
-                statements: self.original.blocks[source].statements[span.clone()].to_vec(),
-                terminator: if source == shape.end {
-                    Terminator::Return(None)
-                } else {
-                    self.original.blocks[source].terminator.clone()
-                },
-                handlers: shape.handlers.get(&source).cloned().unwrap_or_default(),
-            };
+    fn clone_blocks(&mut self, blocks: &BTreeMap<BlockId, IrBlock>) -> Result<()> {
+        for body in blocks.values() {
             for statement in &body.statements {
                 let mut roots = Vec::new();
                 for_each_statement_root(statement, |root| roots.push(root));
@@ -674,10 +639,8 @@ impl<'a> Region<'a> {
             for value in body.terminator.operands() {
                 self.validate(ValueUse::Reference(value))?;
             }
-            let copied = self.copy.block(&mut self.ir, source, &body)?;
-            self.ir.blocks.push(copied);
         }
-        Ok(())
+        self.copy.copy_blocks(&mut self.ir, blocks)
     }
 }
 

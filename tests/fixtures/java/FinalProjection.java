@@ -22,6 +22,10 @@ class FinalUpdate {
     FinalUpdate(String ignored) { FinalProjection.note(value--); FinalProjection.note(value); }
     FinalUpdate(long ignored) { FinalProjection.note(--value); FinalProjection.note(value); }
 }
+class FinalEarlyRead {
+    int value;
+    FinalEarlyRead() { FinalProjection.note(value); value = 6; }
+}
 class FinalOther {
     int value;
     FinalOther() { value = 5; }
@@ -42,6 +46,7 @@ public class FinalProjection {
         System.out.println(new FinalMetadata(0).value);
         System.out.println(new FinalMetadata(8).value);
         System.out.println(trace);
+        System.out.println(new FinalEarlyRead().value);
         trace = "";
         System.out.println(new FinalUpdate().value);
         System.out.println(new FinalUpdate(false).value);

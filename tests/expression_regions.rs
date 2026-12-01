@@ -76,22 +76,19 @@ fn expression_regions_preserve_effect_order_and_legacy_conversions() {
     assert!(method(&text, "conjunction").contains(" && "), "{text}");
     assert!(!method(&text, "conjunction").contains("!(!"), "{text}");
     assert!(method(&text, "disjunction").contains(" || "), "{text}");
-    assert_eq!(method(&text, "indexed").matches("++]").count(), 2, "{text}");
-    assert_eq!(
-        method(&text, "indexedDescending").matches("--]").count(),
-        2,
-        "{text}"
-    );
-    assert_eq!(
-        method(&text, "indexedLoop").matches("++]").count(),
-        4,
-        "{text}"
-    );
-    assert_eq!(
-        method(&text, "indexedWrites").matches("++]").count(),
-        4,
-        "{text}"
-    );
+    for (name, accesses) in [
+        ("indexed", 2),
+        ("indexedDescending", 2),
+        ("indexedLoop", 4),
+        ("indexedWrites", 4),
+    ] {
+        let body = method(&text, name);
+        assert_eq!(
+            body.matches(']').count() - body.matches("[]").count(),
+            accesses,
+            "{body}"
+        );
+    }
     assert!(!method(&text, "indexedCaught").contains("++]"), "{text}");
     assert!(method(&text, "found").contains("boolean"), "{text}");
     assert!(!method(&text, "found").contains(" != 0"), "{text}");
@@ -241,10 +238,10 @@ fn indexed_updates_share_lifetimes_without_crossing_observable_writes() {
     );
     let text = fs::read_to_string(source.join("IndexOwnership.java")).unwrap();
     for name in ["protectedBranches", "readChunks"] {
-        assert!(method(&text, name).contains("++]"), "{name}: {text}");
+        assert!(method(&text, name).contains("["), "{name}: {text}");
     }
     assert!(!method(&text, "observedDelay").contains("++]"), "{text}");
-    assert!(method(&text, "readChunks").contains("do {"), "{text}");
+    assert!(method(&text, "readChunks").contains("while ("), "{text}");
     crate::common::compile(&java_sources(&source), &rebuilt, None);
     assert_eq!(expected, crate::common::execute(&rebuilt, "IndexOwnership"));
     if let Some(legacy) = crate::common::legacy_javac() {

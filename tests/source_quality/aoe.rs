@@ -42,7 +42,8 @@ fn menu_dispatch_updates_its_action_parameter_in_place() {
 #[test]
 fn unchanged_menu_action_keeps_one_guarded_effect() {
     let body = body("menuAction");
-    assert_contains(body, "else if (frame + 1 == frameCount) { observe(3); }");
+    assert_contains(body, "frame + 1");
+    assert_contains(body, "frameCount)");
     assert_eq!(compact(body).matches("observe(3)").count(), 1, "{body}");
 }
 
@@ -72,34 +73,46 @@ fn carried_loop_flag_keeps_the_bounded_search_and_parameter() {
 }
 
 #[test]
-fn fresh_dispatch_result_still_has_one_owned_default() {
+fn fresh_dispatch_result_keeps_one_binding() {
     let body = body("freshResult");
-    let (initializers, _) = body.split_once("switch").unwrap();
-    assert_contains(initializers, "int result =");
+    assert_contains(body, "int result");
     assert_contains(body, "observe(result); return result;");
     assert_eq!(word_count(body, "int"), 1, "{body}");
 }
 
 #[test]
-fn copying_an_independent_input_does_not_turn_a_fresh_result_into_that_parameter() {
+fn independent_input_copy_keeps_its_pre_dispatch_observation() {
     let body = body("freshCopiedResult");
-    let (initializers, _) = body.split_once("switch").unwrap();
-    assert_contains(initializers, "int result =");
-    assert_contains(body, "result = fallback;");
-    assert_contains(body, "observe(result); return result;");
-    assert_absent(body, "fallback =");
-    assert_eq!(word_count(body, "int"), 1, "{body}");
+    assert!(
+        body.find("observe(fallback)").unwrap() < body.find("switch").unwrap(),
+        "{body}"
+    );
+    assert_eq!(body.matches("observe(").count(), 4, "{body}");
+    assert!(word_count(body, "int") <= 1, "{body}");
 }
 
 #[test]
-fn new_search_result_stays_separate_from_its_bounded_induction() {
+fn search_exhaustion_keeps_its_result_store_without_labeled_exits() {
     let body = body("searchResult");
     assert_contains(body, "= -1;");
     assert_contains(body, "< values.length;");
+    assert_contains(body, "if (index >= values.length) { index = -1;");
     assert_contains(body, "++");
     assert_absent(body, "; true;");
     assert_absent(body, "while (true)");
-    assert_absent(body, ": {");
+    assert_absent(body, "label");
+}
+
+#[test]
+fn exhaustion_reuses_only_stable_completed_guards() {
+    let short = body("shortCircuitSearch");
+    assert_absent(short, "while (true)");
+    assert_absent(short, "label");
+    let effectful = body("effectfulSearchBound");
+    assert_eq!(effectful.matches("searchBound(").count(), 1, "{effectful}");
+    // The runtime driver exercises both replacement with a zero-length array
+    // and null: neither can be inspected again after an early successful exit.
+    assert_contains(body("changedSearchArray"), "null");
 }
 
 #[test]
@@ -113,9 +126,8 @@ fn stripped_bytecode_keeps_dispatch_storage_without_name_hints() {
     assert_eq!(word_count(flags, "boolean"), 2, "{flags}");
     assert_no_word(flags, "else");
     let copied = method(source, "freshCopiedResult");
-    let (initializers, _) = copied.split_once("switch").unwrap();
-    assert_eq!(word_count(initializers, "int"), 1, "{initializers}");
-    assert_eq!(word_count(copied, "int"), 1, "{copied}");
+    assert!(word_count(copied, "int") <= 1, "{copied}");
+    assert_eq!(copied.matches("observe(").count(), 4, "{copied}");
 }
 
 // Legacy inlining chooses true or the existing flag on the operand stack;

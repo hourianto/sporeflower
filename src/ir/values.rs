@@ -16,6 +16,12 @@ impl Literal {
     }
 }
 
+impl PartialEq for Literal {
+    fn eq(&self, other: &Self) -> bool {
+        self.same_constant(other)
+    }
+}
+
 impl MethodIr {
     /// Reachable scheduled blocks, including effective exceptional successors.
     pub(crate) fn reachable_blocks(&self) -> std::collections::BTreeSet<BlockId> {
@@ -116,8 +122,7 @@ impl MethodIr {
 }
 
 impl ValueKind {
-    /// Embedded local writes share their storage effect, independently of
-    /// whether the expression yields the committed RHS or the previous value.
+    /// Storage written by an embedded assignment expression.
     pub(crate) fn local_write(&self) -> Option<(LocalId, ValueId)> {
         match self {
             Self::InlineAssign { local, value } | Self::LocalUpdate { local, value, .. } => {

@@ -334,6 +334,19 @@ public class LoopPresentation {
         return sum;
     }
 
+    static int mutatedSearch(int[] values, int wanted, boolean replaceArray) {
+        int index;
+        for (index = 0; true; index++) {
+            if (index >= values.length) { index = -1; break; }
+            if (effect(values[index]) == wanted) {
+                if (replaceArray) values = null;
+                else index = values.length;
+                break;
+            }
+        }
+        return effect(index) + (values == null ? 100 : values.length);
+    }
+
     static int observedExhaustion(int[] values, int wanted) {
         int result = -7;
         try {
@@ -404,10 +417,13 @@ public class LoopPresentation {
             System.out.println(boundedCounterReturn(new int[] {2, 3}, limit));
             trace = 0;
             System.out.println(effectfulSearch(new int[] {1, 3}, limit) + ":" + observedExhaustion(new int[] {1, 3}, limit) + ":" + trace);
+            System.out.println(mutatedSearch(new int[] {1, 3}, limit, false) + ":" + mutatedSearch(new int[] {1, 3}, limit, true) + ":" + trace);
             System.out.println(persistentMatch(new int[][] {{1, 1}, {3, 3}, {2, 3}}, limit) + ":" + trace);
         }
         System.out.println(repeatedSearch(new int[] {1, 3}) + ":" + repeatedSearch(new int[0]) + ":" + trace);
         System.out.println(effectfulSearch(new int[0], 0) + ":" + observedExhaustion(null, 0) + ":" + trace);
+        try { effectfulSearch(null, 0); }
+        catch (NullPointerException expected) { System.out.println("null-search:" + trace); }
         System.out.println(wrappingCountdown(-2147483648) + ":" + trace);
         System.out.println(protectedCountdown(2, null) + ":" + trace);
         System.out.println(boundedIndex(new int[0], 0) + ":" + boundedFlag(new int[0], 0) + ":" + cleanupObservedSearch(null, 0, false) + ":" + trace);

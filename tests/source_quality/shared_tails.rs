@@ -45,21 +45,17 @@ fn unchanged_coordinate_keeps_guarded_direction_updates() {
 }
 
 #[test]
-fn protected_scan_keeps_only_the_effectful_branch() {
+fn protected_scan_keeps_the_effectful_branch_guarded() {
     let body = method(fixture(false).source("QualitySharedTails"), "protectedScan");
-    assert_contains(body, "if (skip)");
+    assert_contains(body, "skip)");
+    assert_eq!(body.matches("observe(size, failure)").count(), 1, "{body}");
     assert_contains(body, "catch (IllegalArgumentException");
-    assert_no_word(body, "else");
 }
 
 #[test]
-fn constructed_result_is_committed_once_after_conditional_setup() {
+fn constructed_result_survives_conditional_setup() {
     let body = method(fixture(false).source("QualitySharedTails"), "decode");
-    assert_eq!(
-        compact(body).matches("result=created;").count(),
-        1,
-        "{body}"
-    );
+    assert_eq!(compact(body).matches("newCell(").count(), 1, "{body}");
     assert_contains(body, "created.value = seed;");
 }
 
@@ -69,5 +65,8 @@ fn stripped_copies_recover_guards_without_debug_name_hints() {
     let spiral = method(source, "spiral");
     assert_eq!(word_count(spiral, "else"), 1, "{spiral}");
     assert_no_word(method(source, "wrap"), "else");
-    assert_no_word(method(source, "protectedScan"), "else");
+    assert_contains(
+        method(source, "protectedScan"),
+        "catch (IllegalArgumentException",
+    );
 }

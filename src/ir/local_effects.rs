@@ -112,9 +112,11 @@ impl Fold for Effects {
 
     fn value(&mut self, operation: Operation<'_, ()>, events: &mut Vec<Effect>) {
         match operation {
-            Operation::Read(_, local) => events.push(Effect::Read(local)),
+            Operation::Read(_, local) | Operation::Previous(_, local) => {
+                events.push(Effect::Read(local))
+            }
             Operation::Target(..) => self.effect(Boundary::Throw, events),
-            Operation::Previous(..) | Operation::Cycle(_) | Operation::Producer(..) => {}
+            Operation::Cycle(_) | Operation::Producer(..) => {}
         }
     }
 

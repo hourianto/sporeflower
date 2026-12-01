@@ -3,9 +3,8 @@
 //! can wait on them. Only compact per-method summaries survive a scan.
 use super::{ClassId, InvocationTargets, MemberId, Program};
 use crate::{
-    classfile::ClassFile, hash::HashMap, initialization::InitializationPlan,
-    ir::boolean_producers::Summary as Booleans, semantics::class_names::Consumers,
-    throws::ThrowsPlan,
+    hash::HashMap, initialization::InitializationPlan, ir::boolean_producers::Summary as Booleans,
+    semantics::class_names::Consumers, throws::ThrowsPlan,
 };
 use std::sync::{Arc, OnceLock, RwLock};
 
@@ -42,25 +41,11 @@ impl MethodScans {
 pub(super) struct Analyses {
     pub(super) invocation_targets: RwLock<HashMap<(ClassId, MemberId), Arc<InvocationTargets>>>,
     pub(super) constructor_receivers: RwLock<HashMap<MemberId, bool>>,
-    pub(super) normal_int_returns: Vec<Vec<OnceLock<Option<i32>>>>,
     booleans: OnceLock<Booleans>,
     class_names: OnceLock<Consumers>,
     throws: OnceLock<ThrowsPlan>,
-    effect_provenance: bool,
     initialization: OnceLock<InitializationPlan>,
     inspection: OnceLock<InitializationPlan>,
-}
-
-impl Analyses {
-    pub(super) fn new(own: &[ClassFile]) -> Self {
-        Self {
-            normal_int_returns: own
-                .iter()
-                .map(|class| class.methods.iter().map(|_| OnceLock::new()).collect())
-                .collect(),
-            ..Self::default()
-        }
-    }
 }
 
 /// Build outside the lock. A Rayon worker can pick up another task that needs
@@ -82,19 +67,6 @@ impl Program<'_> {
         self.analyses
             .class_names
             .get_or_init(|| Consumers::build(self))
-    }
-
-    /// Record representative causes for checked-exception facts, queryable with
-    /// [`ThrowsPlan::explain_effect`]. A previously built plan is invalidated.
-    pub fn enable_effect_provenance(&mut self) {
-        if !self.analyses.effect_provenance {
-            self.analyses.effect_provenance = true;
-            self.analyses.throws.take();
-        }
-    }
-
-    pub(crate) fn records_effect_provenance(&self) -> bool {
-        self.analyses.effect_provenance
     }
 
     pub fn throws_plan(&self) -> &ThrowsPlan {

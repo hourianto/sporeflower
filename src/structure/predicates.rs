@@ -179,7 +179,9 @@ fn normalize_statement(ir: &MethodIr, statement: Stmt) -> Vec<Stmt> {
             continuation.insert(0, statement);
             continuation
         }
-        Stmt::Label { region, body } => super::stackify::simplify_label(region, body),
+        Stmt::Label { region, body } => {
+            super::stackify::simplify_label_with_ir(region, body, Some(ir))
+        }
         Stmt::Switch {
             region,
             head,
@@ -385,7 +387,8 @@ fn append(result: &mut Vec<Stmt>, statements: Vec<Stmt>) {
         // prefer the direct exit and expose the nested decisions.
         if !super::can_complete(&else_body)
             && (super::can_complete(&then_body)
-                || direct_exit(&else_body) && !direct_exit(&then_body))
+                || direct_exit(&else_body)
+                    && (!direct_exit(&then_body) || else_body.len() < then_body.len()))
         {
             condition = condition.negated();
             std::mem::swap(&mut then_body, &mut else_body);

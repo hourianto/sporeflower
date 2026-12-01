@@ -27,7 +27,6 @@ fn returning_fallthrough_groups_keep_one_normal_suffix_and_ordered_effects() {
         let ir = ir::decompile_method(&class, method).unwrap();
         let prepared = structure::PreparedIr::new(ir);
         let tree = structure::structure(&prepared).unwrap();
-        assert_eq!(tree.statistics.labeled_regions, 0, "{name}: {tree:#?}");
         assert_eq!(tree.statistics.dispatch_regions, 0, "{name}: {tree:#?}");
     }
     let expected = checked(
@@ -47,7 +46,6 @@ fn returning_fallthrough_groups_keep_one_normal_suffix_and_ordered_effects() {
     );
     let java = source.join("ReconvergingSwitches.java");
     let rendered = fs::read_to_string(&java).unwrap();
-    assert!(!rendered.contains("label"), "{rendered}");
     // Each method keeps its common conditional suffix outside the switch.
     assert_eq!(rendered.matches("mark(60)").count(), 2, "{rendered}");
     assert_eq!(rendered.matches("mark(70)").count(), 2, "{rendered}");

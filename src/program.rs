@@ -173,7 +173,7 @@ impl<'a> Program<'a> {
             descendants: vec![Vec::new(); classes.len()],
             hierarchy_complete: vec![false; classes.len()],
             scope,
-            analyses: Analyses::new(own),
+            analyses: Analyses::default(),
             classes,
             input: None,
             own_count: own.len(),
@@ -356,7 +356,6 @@ impl<'a> Program<'a> {
             &crate::ir::MethodContext {
                 initialization_sites,
                 preserve_bytecode,
-                normal_int_return: Some(&|method| self.normal_int_return(method)),
                 reference_assignable: Some(&|from, to| self.assignable(from, to)),
                 field_access_flags: Some(&|field| {
                     self.resolve_field(&field.owner, &field.name, &field.descriptor)
@@ -364,17 +363,6 @@ impl<'a> Program<'a> {
                 }),
             },
         )
-    }
-    /// A normal-result fact for an exact static application call. This says
-    /// nothing about purity, termination, initialization or exceptional effects.
-    pub fn normal_int_return(&self, method: &crate::ir::Member) -> Option<i32> {
-        let target = self.resolve_method(&method.owner, &method.name, &method.descriptor)?;
-        if !self.is_own(target.class) || self.method(target).access_flags & STATIC == 0 {
-            return None;
-        }
-        *self.analyses.normal_int_returns[target.class][target.index].get_or_init(|| {
-            crate::normal_returns::constant_int(self.class(target.class), self.method(target))
-        })
     }
     /// Original return producers cover exact calls and the supplied application's
     /// virtual implementations. External declarations alone do not prove bits.

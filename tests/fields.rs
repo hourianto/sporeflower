@@ -8,7 +8,7 @@ use sporeflower::{
 use std::{fs, process::Command};
 
 #[test]
-fn final_field_publication_converges_without_moving_rhs_or_observable_reads() {
+fn final_field_publications_keep_rhs_and_observable_read_order() {
     let dir = tempfile::tempdir().unwrap();
     let original = dir.path().join("original");
     let rebuilt = dir.path().join("rebuilt");
@@ -92,7 +92,7 @@ fn final_field_publication_converges_without_moving_rhs_or_observable_reads() {
         String::from_utf8_lossy(&expected)
     );
     let class = ClassFile::parse(&fs::read(rebuilt.join("FinalJoin.class")).unwrap()).unwrap();
-    assert_ne!(
+    assert_eq!(
         class
             .fields
             .iter()

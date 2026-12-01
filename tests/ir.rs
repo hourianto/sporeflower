@@ -56,18 +56,25 @@ fn execute(ir: &MethodIr, args: &[i32]) -> i32 {
         match &ir.values[id].kind {
             ValueKind::Literal(Literal::Int(number)) => *number,
             ValueKind::Alias(id) => read(*id),
+            ValueKind::InlineAssign { local, value: rhs } => {
+                let result = value(ir, locals, *rhs, true);
+                locals[*local] = result;
+                result
+            }
             ValueKind::LocalUpdate {
                 local,
+                value: rhs,
                 increment,
-                postfix,
-                ..
             } => {
-                // Execute the source storage operation, independently of the
-                // original arithmetic graph retained for IR analysis.
-                let old = locals[*local];
-                let next = old.wrapping_add(if *increment { 1 } else { -1 });
-                locals[*local] = next;
-                if *postfix { old } else { next }
+                let previous = locals[*local];
+                let result = value(ir, locals, *rhs, true);
+                assert_eq!(
+                    result,
+                    previous.wrapping_add(if *increment { 1 } else { -1 }),
+                    "the scheduled update must match its postfix Java operation"
+                );
+                locals[*local] = result;
+                previous
             }
             ValueKind::Select {
                 condition,

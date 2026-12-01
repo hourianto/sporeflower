@@ -172,6 +172,349 @@ fn simple_loop(transfer: Stmt) -> Stmt {
 }
 
 #[test]
+fn exhaustion_suffix_stays_outside_the_loop() {
+    for (failure, success) in [(0, 1), (1, 0)] {
+        for suffix in [
+            vec![Stmt::Basic(B300)],
+            vec![Stmt::TryFinally {
+                body: vec![Stmt::Basic(B300)],
+                cleanup: vec![Stmt::Basic(B301)],
+                handler: B302,
+            }],
+        ] {
+            let mut body = vec![Stmt::Loop {
+                region: 3,
+                header: B4,
+                continuation: Some(B200),
+                body: vec![
+                    guard(failure, Stmt::Break { target: 3 }),
+                    Stmt::Basic(B100),
+                    guard(success, Stmt::Break { target: 7 }),
+                ],
+            }];
+            body.extend(suffix);
+            let original = vec![Stmt::Label {
+                region: 7,
+                body: body.clone(),
+            }];
+            let recovered = super::super::stackify::simplify_label(7, body);
+            assert!(
+                super::super::tree::walk(&recovered)
+                    .any(|statement| matches!(statement, Stmt::Label { .. }))
+            );
+            assert_eq!(
+                super::super::tree::walk(&recovered)
+                    .filter(|statement| matches!(statement, Stmt::Basic(B300)))
+                    .count(),
+                1
+            );
+            equivalent(&original, &recovered);
+        }
+    }
+}
+
+#[test]
+fn a_single_forward_exit_owns_its_tail_without_crossing_cleanup() {
+    for protected in [false, true] {
+        let exit = guard(0, Stmt::Break { target: 3 });
+        let exit = if protected {
+            Stmt::TryFinally {
+                body: vec![exit],
+                cleanup: vec![Stmt::Basic(B102)],
+                handler: B20,
+            }
+        } else {
+            exit
+        };
+        let mut body = vec![
+            Stmt::Label {
+                region: 3,
+                body: vec![
+                    Stmt::Basic(B100),
+                    exit,
+                    Stmt::Basic(B101),
+                    Stmt::Break { target: 7 },
+                ],
+            },
+            Stmt::Basic(B300),
+        ];
+        let original = vec![Stmt::Label {
+            region: 7,
+            body: body.clone(),
+        }];
+        body = super::super::stackify::simplify(body);
+        let recovered = super::super::stackify::simplify_label(7, body);
+        assert_eq!(
+            super::super::tree::walk(&recovered)
+                .any(|statement| matches!(statement, Stmt::Label { .. })),
+            protected
+        );
+        equivalent(&original, &recovered);
+    }
+}
+
+#[test]
+fn a_forward_labels_normal_completion_keeps_the_shared_suffix() {
+    let mut body = vec![
+        Stmt::Label {
+            region: 3,
+            body: vec![guard(0, Stmt::Break { target: 3 }), Stmt::Basic(B100)],
+        },
+        Stmt::Basic(B300),
+    ];
+    let original = body.clone();
+    body = super::super::stackify::simplify(body);
+    assert!(matches!(body.last(), Some(Stmt::Basic(B300))));
+    equivalent(&original, &body);
+}
+
+#[test]
+fn small_conditional_tails_repeat_only_on_mutually_exclusive_paths() {
+    for large in [false, true] {
+        let ir = MethodIr {
+            entry: B0,
+            values: vec![crate::ir::Value {
+                local: None,
+                kind: crate::ir::ValueKind::Call {
+                    kind: crate::ir::InvokeKind::Static,
+                    method: crate::ir::Member {
+                        owner: "Trace".into(),
+                        name: "effect".into(),
+                        descriptor: "()V".into(),
+                    },
+                    receiver: None,
+                    args: vec![],
+                },
+                ty: JvmType::Void,
+                pc: 4,
+                block: B4,
+            }]
+            .into(),
+            blocks: (0..5)
+                .map(|index| crate::ir::IrBlock {
+                    caught_exception: None,
+                    pc: index,
+                    statements: if index == 4 {
+                        vec![
+                            crate::ir::Statement::Eval(crate::index::ValueId::from_index(0));
+                            if large { 20 } else { 1 }
+                        ]
+                    } else {
+                        vec![]
+                    },
+                    terminator: crate::ir::Terminator::Goto(B0),
+                    handlers: vec![],
+                })
+                .collect(),
+            locals: vec![].into(),
+            parameters: vec![],
+            return_type: JvmType::Void,
+            initialization_sites: vec![],
+        };
+        for inner in [1, 4] {
+            let body = vec![
+                guard(0, guard(inner, Stmt::Break { target: 7 })),
+                Stmt::Basic(B4),
+            ];
+            let original = vec![Stmt::Label {
+                region: 7,
+                body: body.clone(),
+            }];
+            let recovered = super::super::stackify::simplify_label_with_ir(7, body, Some(&ir));
+            assert_eq!(
+                super::super::tree::walk(&recovered)
+                    .any(|statement| matches!(statement, Stmt::Label { .. })),
+                large
+            );
+            equivalent(&original, &recovered);
+        }
+    }
+}
+
+#[test]
+fn search_results_preserve_assignments_on_every_exit() {
+    use crate::index::{BlockId, LocalId, ValueId};
+    use crate::ir::{IrBlock, Literal, Local, Statement, Terminator, Value, ValueKind, ValueUse};
+    fn run(ir: &MethodIr, body: &[Stmt], choice: usize, values: &mut [i32; 2]) -> Option<usize> {
+        for statement in body {
+            let exit = match statement {
+                Stmt::Basic(block) => {
+                    for statement in &ir.blocks[*block].statements {
+                        let Statement::Assign { local, value } = statement else {
+                            unreachable!()
+                        };
+                        let ValueKind::Literal(Literal::Int(value)) = ir.values[value.value()].kind
+                        else {
+                            unreachable!()
+                        };
+                        values[local.index()] = value;
+                    }
+                    None
+                }
+                Stmt::If {
+                    condition: Predicate::Atom { head, .. },
+                    then_body,
+                    else_body,
+                } => run(
+                    ir,
+                    if choice == if *head == B4 { 2 } else { 0 } {
+                        then_body
+                    } else {
+                        else_body
+                    },
+                    choice,
+                    values,
+                ),
+                Stmt::Loop { region, body, .. } | Stmt::Label { region, body } => {
+                    run(ir, body, choice, values).filter(|target| target != region)
+                }
+                Stmt::Break { target } => Some(*target),
+                Stmt::Continue { header } => Some(100 + header.index()),
+                _ => unreachable!(),
+            };
+            if exit.is_some() {
+                return exit;
+            }
+        }
+        None
+    }
+    let assign = |local, value| Statement::Assign {
+        local: LocalId::from_index(local),
+        value: ValueUse::Definition(ValueId::from_index(value)),
+    };
+    for complete in [false, true] {
+        let ir = MethodIr {
+            entry: B0,
+            values: [3, 4, 0]
+                .into_iter()
+                .map(|value| Value {
+                    local: None,
+                    kind: ValueKind::Literal(Literal::Int(value)),
+                    ty: JvmType::Int,
+                    pc: 0,
+                    block: B0,
+                })
+                .collect(),
+            blocks: (0..5)
+                .map(|index| IrBlock {
+                    caught_exception: None,
+                    pc: index,
+                    statements: match index {
+                        1 => {
+                            if complete {
+                                vec![assign(0, 0), assign(1, 1)]
+                            } else {
+                                vec![assign(0, 0)]
+                            }
+                        }
+                        2 => {
+                            if complete {
+                                vec![assign(0, 1), assign(1, 0)]
+                            } else {
+                                vec![assign(1, 0)]
+                            }
+                        }
+                        3 => vec![assign(0, 2), assign(1, 2)],
+                        _ => vec![],
+                    },
+                    terminator: Terminator::Goto(B0),
+                    handlers: vec![],
+                })
+                .collect(),
+            locals: ["left", "right"]
+                .into_iter()
+                .map(|name| Local {
+                    name_hint: None,
+                    name: name.into(),
+                    ty: JvmType::Int,
+                    parameter: None,
+                    is_this: false,
+                    needs_default: false,
+                })
+                .collect(),
+            parameters: vec![],
+            return_type: JvmType::Void,
+            initialization_sites: vec![],
+        };
+        let mut body = vec![
+            Stmt::Loop {
+                region: 3,
+                header: B0,
+                continuation: None,
+                body: vec![
+                    guard(4, Stmt::Break { target: 3 }),
+                    Stmt::If {
+                        condition: Predicate::Atom {
+                            head: B0,
+                            negated: false,
+                        },
+                        then_body: vec![
+                            Stmt::Basic(BlockId::from_index(1)),
+                            Stmt::Break { target: 7 },
+                        ],
+                        else_body: vec![
+                            Stmt::Basic(BlockId::from_index(2)),
+                            Stmt::Break { target: 7 },
+                        ],
+                    },
+                ],
+            },
+            Stmt::Basic(BlockId::from_index(3)),
+        ];
+        let original = vec![Stmt::Label {
+            region: 7,
+            body: body.clone(),
+        }];
+        body = normalize(&ir, body);
+        assert!(matches!(body.first(), Some(Stmt::Loop { .. })));
+        for choice in 0..3 {
+            let mut before = [10, 20];
+            let mut after = before;
+            run(&ir, &original, choice, &mut before);
+            run(
+                &ir,
+                &[Stmt::Label {
+                    region: 7,
+                    body: body.clone(),
+                }],
+                choice,
+                &mut after,
+            );
+            assert_eq!(after, before, "choice={choice}, complete={complete}");
+        }
+        for outward in [Stmt::Break { target: 9 }, Stmt::Continue { header: B8 }] {
+            let Stmt::Label { body: initial, .. } = &original[0] else {
+                unreachable!()
+            };
+            let mut candidate = initial.clone();
+            let Stmt::Loop { body: inner, .. } = &mut candidate[0] else {
+                unreachable!()
+            };
+            inner.insert(0, guard(0, outward));
+            let before_body = vec![Stmt::Label {
+                region: 7,
+                body: candidate.clone(),
+            }];
+            candidate = normalize(&ir, candidate);
+            assert!(matches!(candidate.first(), Some(Stmt::Loop { .. })));
+            let after_body = vec![Stmt::Label {
+                region: 7,
+                body: candidate,
+            }];
+            for choice in 0..3 {
+                let mut before = [10, 20];
+                let mut after = before;
+                assert_eq!(
+                    run(&ir, &before_body, choice, &mut before),
+                    run(&ir, &after_body, choice, &mut after)
+                );
+                assert_eq!(after, before);
+            }
+        }
+    }
+}
+
+#[test]
 fn outward_guards_preserve_updates_and_return_evaluation_under_cleanup() {
     let original = simple_loop(Stmt::Return(B300));
     let recovered = fold(original.clone());

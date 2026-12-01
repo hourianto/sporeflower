@@ -5,9 +5,7 @@
 //! dispatch. Catch-local provenance is retained: catching an unchecked exception
 //! as Throwable does not create a checked Throwable effect.
 mod frames;
-mod provenance;
 mod scan;
-pub use provenance::{EffectSite, EffectStep, InferredEffect};
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "../../tests/unit/throws_parallel.rs"]
@@ -46,7 +44,6 @@ pub struct ThrowsPlan {
     diagnostics: HashMap<MemberId, String>,
     throws: HashMap<MemberId, BTreeMap<u32, ThrowFact>>,
     instruction_throws: HashMap<MemberId, BTreeMap<u32, ThrowFact>>,
-    provenance: Option<provenance::Provenance>,
 }
 
 #[derive(Clone, Default)]
@@ -64,15 +61,6 @@ struct MethodEffects {
 }
 
 impl ThrowsPlan {
-    /// A representative first-arrival chain, from an originating operation to
-    /// this method's fact. Query restrictions separately from unknown presence.
-    /// Returns an empty chain when [`Program::enable_effect_provenance`] was not
-    /// called before building this plan, or the requested fact was not inferred.
-    pub fn explain_effect(&self, member: MemberId, effect: &InferredEffect) -> Vec<EffectStep> {
-        self.provenance
-            .as_ref()
-            .map_or_else(Vec::new, |provenance| provenance.explain(member, effect))
-    }
     pub fn declared(&self, member: MemberId) -> &[String] {
         &self.methods[member.class][member.index].declared
     }
@@ -172,7 +160,6 @@ struct Node {
     edges: Vec<Edge>,
     kind: NodeKind,
     rethrow: Option<Rethrow>,
-    provenance: Option<Box<provenance::NodeProvenance>>,
 }
 
 struct Rethrow {
@@ -189,7 +176,7 @@ enum NodeKind {
 }
 
 impl Node {
-    fn new(kind: NodeKind, member: MemberId, site: EffectSite, record_provenance: bool) -> Self {
+    fn new(kind: NodeKind) -> Self {
         Self {
             declared: BTreeSet::new(),
             hidden: BTreeSet::new(),
@@ -197,8 +184,6 @@ impl Node {
             edges: Vec::new(),
             kind,
             rethrow: None,
-            provenance: record_provenance
-                .then(|| Box::new(provenance::NodeProvenance::new(member, site))),
         }
     }
 }
@@ -351,8 +336,6 @@ struct Engine<'a, 'b> {
     runtime_targets: HashMap<(String, MemberId), Vec<NodeId>>,
     throws: HashMap<MemberId, Vec<ThrowSite>>,
     reflection: HashMap<MemberId, BTreeMap<u32, NodeId>>,
-    provenance: Option<provenance::Provenance>,
-    incoming: Option<(NodeId, Effect)>,
 }
 
 impl<'a, 'b> Engine<'a, 'b> {
@@ -361,19 +344,12 @@ impl<'a, 'b> Engine<'a, 'b> {
         let mut methods: Vec<Vec<_>> = program
             .classes()
             .iter()
-            .enumerate()
-            .map(|(class, definition)| {
+            .map(|definition| {
                 definition
                     .methods
                     .iter()
-                    .enumerate()
-                    .map(|(index, _)| MethodNode {
-                        node: nodes.push(Node::new(
-                            NodeKind::Method,
-                            MemberId { class, index },
-                            EffectSite::Declaration,
-                            program.records_effect_provenance(),
-                        )),
+                    .map(|_| MethodNode {
+                        node: nodes.push(Node::new(NodeKind::Method)),
                         bounds: BTreeSet::new(),
                     })
                     .collect()
@@ -454,10 +430,6 @@ impl<'a, 'b> Engine<'a, 'b> {
             runtime_targets: HashMap::default(),
             throws: HashMap::default(),
             reflection: HashMap::default(),
-            provenance: program
-                .records_effect_provenance()
-                .then(provenance::Provenance::default),
-            incoming: None,
         }
     }
 
@@ -467,77 +439,14 @@ impl<'a, 'b> Engine<'a, 'b> {
     fn method_node(&self, member: MemberId) -> NodeId {
         self.methods[member.class][member.index].node
     }
-    fn cause(&self, node: NodeId, fact: &InferredEffect) -> Option<usize> {
-        self.nodes[node]
-            .provenance
-            .as_ref()?
-            .causes
-            .get(fact)
-            .copied()
-    }
-    fn record(
-        &mut self,
-        node: NodeId,
-        fact: impl FnOnce() -> InferredEffect,
-        parent: Option<usize>,
-    ) {
-        if self.provenance.is_none() {
-            return;
-        }
-        let fact = fact();
-        let source = parent.or_else(|| {
-            self.incoming.as_ref().and_then(|(source, effect)| {
-                let key = match effect {
-                    Effect::Declared(ty) => InferredEffect::Declared(ty.clone()),
-                    Effect::Hidden(ty) => InferredEffect::Hidden(ty.clone()),
-                    Effect::Unknown(unknown) => match &fact {
-                        InferredEffect::MayInstantiationException => {
-                            InferredEffect::MayInstantiationException
-                        }
-                        InferredEffect::MayIllegalAccessException => {
-                            InferredEffect::MayIllegalAccessException
-                        }
-                        InferredEffect::Declared(_) if unknown.0 & Unknown::INSTANTIATION != 0 => {
-                            InferredEffect::MayInstantiationException
-                        }
-                        InferredEffect::Declared(_) if unknown.0 & Unknown::ACCESS != 0 => {
-                            InferredEffect::MayIllegalAccessException
-                        }
-                        _ => InferredEffect::Unknown,
-                    },
-                };
-                self.cause(*source, &key)
-            })
-        });
-        let target = self.nodes[node].provenance.as_mut().unwrap();
-        let provenance = self.provenance.as_mut().unwrap();
-        let trace = provenance.record(
-            EffectStep {
-                member: target.member,
-                site: target.site,
-                effect: fact.clone(),
-            },
-            source,
-        );
-        target.causes.insert(fact.clone(), trace);
-        let member = target.member;
-        if matches!(self.nodes[node].kind, NodeKind::Method) {
-            provenance.method(member, fact, trace);
-        }
-    }
     fn add(&mut self, node: NodeId, thrown: &str) {
-        self.add_with_cause(node, thrown, None);
-    }
-    fn add_with_cause(&mut self, node: NodeId, thrown: &str, cause: Option<usize>) {
         if is_checked(self.program, thrown) && self.nodes[node].declared.insert(thrown.to_owned()) {
-            self.record(node, || InferredEffect::Declared(thrown.to_owned()), cause);
             self.pending
                 .push_back((node, Effect::Declared(thrown.to_owned())));
         }
     }
     fn add_hidden(&mut self, node: NodeId, thrown: &str) {
         if is_checked(self.program, thrown) && self.nodes[node].hidden.insert(thrown.to_owned()) {
-            self.record(node, || InferredEffect::Hidden(thrown.to_owned()), None);
             self.pending
                 .push_back((node, Effect::Hidden(thrown.to_owned())));
         }
@@ -546,20 +455,7 @@ impl<'a, 'b> Engine<'a, 'b> {
         self.add_unknown_remainder(node, Unknown::ALL);
     }
     fn add_unknown_remainder(&mut self, node: NodeId, incoming: Unknown) {
-        let previous = self.nodes[node].unknown;
         if self.nodes[node].unknown.join(incoming) {
-            for (bit, fact) in [
-                (Unknown::PRESENT, InferredEffect::Unknown),
-                (
-                    Unknown::INSTANTIATION,
-                    InferredEffect::MayInstantiationException,
-                ),
-                (Unknown::ACCESS, InferredEffect::MayIllegalAccessException),
-            ] {
-                if incoming.0 & bit != 0 && previous.0 & bit == 0 {
-                    self.record(node, || fact, None);
-                }
-            }
             self.pending
                 .push_back((node, Effect::Unknown(self.nodes[node].unknown)));
             // Same-object rethrows preserve the runtime remainder. A source
@@ -571,10 +467,7 @@ impl<'a, 'b> Engine<'a, 'b> {
                 && !rethrow.implicit
             {
                 let source_type = rethrow.source_type.clone();
-                let cause = self
-                    .cause(node, &InferredEffect::MayInstantiationException)
-                    .or_else(|| self.cause(node, &InferredEffect::MayIllegalAccessException));
-                self.add_with_cause(node, &source_type, cause);
+                self.add(node, &source_type);
             }
         }
     }
@@ -644,21 +537,11 @@ impl<'a, 'b> Engine<'a, 'b> {
         if let Some(&node) = self.handler_nodes.get(&(caller, block)) {
             return node;
         }
-        let node = self.nodes.push(Node::new(
-            NodeKind::Handler,
-            caller,
-            EffectSite::HandlerBlock(block.index()),
-            self.provenance.is_some(),
-        ));
+        let node = self.nodes.push(Node::new(NodeKind::Handler));
         self.handler_nodes.insert((caller, block), node);
         node
     }
-    fn event(
-        &mut self,
-        caller: MemberId,
-        site: EffectSite,
-        handlers: Vec<crate::cfg::HandlerEdge>,
-    ) -> NodeId {
+    fn event(&mut self, caller: MemberId, handlers: Vec<crate::cfg::HandlerEdge>) -> NodeId {
         let handlers = handlers
             .into_iter()
             .map(|handler| Handler {
@@ -675,12 +558,7 @@ impl<'a, 'b> Engine<'a, 'b> {
             self.scopes.push(scope);
             id
         };
-        self.nodes.push(Node::new(
-            NodeKind::Event(scope_id),
-            caller,
-            site,
-            self.provenance.is_some(),
-        ))
+        self.nodes.push(Node::new(NodeKind::Event(scope_id)))
     }
     fn add_effect(&mut self, node: NodeId, effect: Effect) {
         match effect {
@@ -792,7 +670,7 @@ impl<'a, 'b> Engine<'a, 'b> {
                 self.nodes[node].kind = NodeKind::Cleanup;
             }
             for call in summary.calls {
-                let event = self.event(member, EffectSite::Call(call.pc), call.handlers);
+                let event = self.event(member, call.handlers);
                 let Some(target) = call.target else {
                     self.add_unknown(event);
                     continue;
@@ -883,11 +761,7 @@ impl<'a, 'b> Engine<'a, 'b> {
                 }
             }
             for site in summary.throws {
-                let event = self.event(
-                    member,
-                    EffectSite::Throw(site.instruction_pc),
-                    site.handlers,
-                );
+                let event = self.event(member, site.handlers);
                 let caught = site
                     .value
                     .origins
@@ -941,7 +815,6 @@ impl<'a, 'b> Engine<'a, 'b> {
             }
         }
         while let Some((node, effect)) = self.pending.pop_front() {
-            self.incoming = self.provenance.as_ref().map(|_| (node, effect.clone()));
             let transfers: Vec<_> = self.nodes[node]
                 .edges
                 .iter()
@@ -1103,7 +976,6 @@ impl<'a, 'b> Engine<'a, 'b> {
                 .collect(),
             throws,
             instruction_throws,
-            provenance: self.provenance,
         }
     }
 }

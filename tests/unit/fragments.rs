@@ -141,7 +141,7 @@ fn copied_definition_evaluates_once_while_assignments_to_other_storage_read_it()
 }
 
 #[test]
-fn postfix_copy_rebinds_its_old_read_and_committed_definition_separately() {
+fn inline_assignment_rebinds_its_read_and_committed_definition_separately() {
     let mut source = method();
     let stored = local(&mut source);
     let old = value(&mut source, call(), Some(stored));
@@ -157,11 +157,9 @@ fn postfix_copy_rebinds_its_old_read_and_committed_definition_separately() {
     );
     let update = value(
         &mut source,
-        ValueKind::LocalUpdate {
+        ValueKind::InlineAssign {
             local: stored,
             value: committed,
-            increment: true,
-            postfix: true,
         },
         None,
     );
@@ -172,13 +170,7 @@ fn postfix_copy_rebinds_its_old_read_and_committed_definition_separately() {
     let copied = copy
         .value(&mut target, ValueUse::Reference(update))
         .unwrap();
-    let ValueKind::LocalUpdate {
-        local,
-        value: rhs,
-        postfix: true,
-        ..
-    } = target.values[copied].kind
-    else {
+    let ValueKind::InlineAssign { local, value: rhs } = target.values[copied].kind else {
         panic!()
     };
     assert_eq!(local, L1);

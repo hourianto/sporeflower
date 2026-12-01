@@ -26,7 +26,7 @@ fn value_exits_preserve_catch_cleanup_monitor_and_loop_observations() {
             .find(|method| method.name == name)
             .unwrap();
         let ir = sporeflower::ir::decompile_method(&class, method).unwrap();
-        let (value, definition) = ir
+        let (value, _) = ir
             .values
             .iter_enumerated()
             .find(|(_, value)| {
@@ -36,9 +36,9 @@ fn value_exits_preserve_catch_cleanup_monitor_and_loop_observations() {
                 )
             })
             .unwrap();
-        assert!(ir.blocks[definition.block].statements.iter().any(|statement|
+        assert!(ir.blocks.iter().flat_map(|block| &block.statements).any(|statement|
             matches!(statement, sporeflower::ir::Statement::Assign { value: assigned, .. } if assigned.value() == value)
-        ), "{name}: the original true store must retain its definition before cleanup");
+        ), "{name}: the true result must reach its storage");
     }
     let run = |classes: &Path| {
         checked(
@@ -61,16 +61,16 @@ fn value_exits_preserve_catch_cleanup_monitor_and_loop_observations() {
     let java = source.join("ValueContinuations.java");
     let rendered = fs::read_to_string(&java).unwrap();
     assert!(!rendered.contains("$dispatch"), "{rendered}");
-    for (method, labels) in [("caughtResult", 0), ("monitoredResult", 0), ("search", 1)] {
+    for method in ["caughtResult", "monitoredResult", "search"] {
         let start = rendered
             .find(&format!("public static int {method}("))
             .unwrap();
         let end = rendered[start..].find("\n    }").unwrap() + start;
-        assert!(
-            rendered[start..end].matches(": {").count() <= labels,
-            "{}",
-            &rendered[start..end]
-        );
+        let body = &rendered[start..end];
+        assert_eq!(body.matches("finally").count(), 1, "{body}");
+        if method == "monitoredResult" {
+            assert!(body.contains("synchronized ("), "{body}");
+        }
     }
     let start = rendered.find("public static int nestedRows(").unwrap();
     let end = rendered[start..].find("\n    }").unwrap() + start;

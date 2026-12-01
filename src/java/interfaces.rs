@@ -7,12 +7,12 @@ use super::{
     special::SpecialPlan,
 };
 use crate::hash::HashSet;
-use crate::index::{BlockId, IdVec, LocalId};
+use crate::index::LocalId;
 use crate::structure::PreparedIr;
 use crate::{
     Result,
     classfile::JvmType,
-    ir::{IrBlock, Literal, MethodIr, Terminator, ValueId, ValueKind, ValueUse},
+    ir::{Literal, MethodIr, ValueId, ValueKind},
     program::{MemberId, Program},
 };
 use std::collections::BTreeSet;
@@ -51,120 +51,74 @@ impl InterfacePlan {
                 class: owner,
                 index,
             });
-        let (prepared, helpers) = if let Some(member) = member {
-            let prepared = super::prepare::PreparedBody::new(&cx, linkage, member, &[])?;
-            (prepared.ir, prepared.helpers)
-        } else {
-            (
-                PreparedIr::new(MethodIr {
-                    initialization_sites: vec![],
-                    entry: BlockId::from_index(0),
-                    values: IdVec::new(),
-                    blocks: vec![IrBlock {
-                        caught_exception: None,
-                        pc: 0,
-                        statements: Vec::new(),
-                        terminator: Terminator::Return(None),
-                        handlers: Vec::new(),
-                    }]
-                    .into(),
-                    locals: IdVec::new(),
-                    parameters: Vec::new(),
-                    return_type: JvmType::Void,
-                }),
-                super::allocations::AllocationHelpers::default(),
-            )
-        };
-        let ir = prepared.ir();
-        let segments = graph::segments(program, owner, ir)?;
-        let assigned: HashSet<_> = segments
-            .iter()
-            .filter_map(|segment| segment.field)
-            .collect();
-
-        let mut segment_count: IdVec<LocalId, usize> = vec![0; ir.locals.len()].into();
-        let mut segment_locals = Vec::new();
-        for segment in &segments {
-            let mut locals = BTreeSet::new();
-            for (_, block) in &segment.blocks {
-                if let Some(caught) = block.caught_exception {
-                    locals.extend(ir.values[caught].local);
-                }
-                for statement in &block.statements {
-                    locals.extend(super::local_flow::statement_reads(ir, statement));
-                    locals.extend(super::local_flow::statement_assignments(ir, statement));
-                }
-                for value in block.terminator.operands() {
-                    locals.extend(super::local_flow::value_reads(
-                        ir,
-                        ValueUse::Reference(value),
-                    ));
-                    locals.extend(super::local_flow::value_assignments(
-                        ir,
-                        ValueUse::Reference(value),
-                    ));
-                }
-            }
-            for &local in &locals {
-                segment_count[local] += 1;
-            }
-            segment_locals.push(locals);
-        }
         let mut out = CodeWriter::new(1);
         out.open(format!("final class {helper_name} {{"));
-        for (local, _) in segment_count
-            .iter_enumerated()
-            .filter(|(_, count)| **count > 1)
-        {
+        let mut fallback = false;
+        let mut helper_used = false;
+        let prepared = member
+            .map(|member| -> Result<_> {
+                let body = super::prepare::PreparedBody::new(&cx, linkage, member, &[])?;
+                let allocation = body.helpers.render(&cx, member)?;
+                fallback |= allocation.fallback;
+                helper_used |= !allocation.text.is_empty();
+                out.text.push_str(&allocation.text);
+                Ok(body.ir)
+            })
+            .transpose()?;
+        let publications = prepared.as_ref().map_or_else(
+            || Ok(Vec::new()),
+            |prepared| graph::publications(program, owner, prepared.ir()),
+        )?;
+        let assigned: HashSet<_> = publications.iter().filter_map(|part| part.field).collect();
+        let mut shared = BTreeSet::new();
+        for part in &publications {
+            let locals: Vec<_> = part.locals.iter().copied().collect();
+            shared.extend(
+                super::local_flow::live_at_entry(&part.ir)?
+                    .into_iter()
+                    .map(|local| locals[local.index()]),
+            );
+        }
+        for &local in &shared {
+            let local = &prepared.as_ref().unwrap().ir().locals[local];
             out.line(format!(
                 "private static {} {};",
-                types.ty(&ir.locals[local].ty),
-                ir.locals[local].name
+                types.ty(&local.ty),
+                local.name
             ));
         }
-        // Segment locals may denote fields shared by several generated helper
-        // methods. Their declarations are outside any one expression planner.
-        // Direct fields all refer to this same frozen initializer. Keep its
-        // lazy semantic analysis across fields, while support requests remain
-        // isolated so one field's helper does not force later fields into it.
-        let initializer = cx.expressions(ir, member);
+        // Direct expressions share semantic analysis, but each has isolated
+        // support requests so one helper cannot capture subsequent fields.
+        let initializer = prepared
+            .as_ref()
+            .map(|body| cx.expressions(body.ir(), member));
         let mut fields = Vec::new();
         let mut trailing_field = None;
-        let allocation = if let Some(member) = member {
-            helpers.render(&cx, member)?
-        } else {
-            super::context::RenderedBody {
-                text: String::new(),
-                fallback: false,
-                initializers: Vec::new(),
-            }
-        };
-        let mut fallback = allocation.fallback;
-        let mut helper_used = !allocation.text.is_empty();
-        out.text.push_str(&allocation.text);
-        for (index, segment) in segments.into_iter().enumerate() {
-            let (ty, method_name) = if let Some(field) = segment.field {
-                (
-                    JvmType::parse(&class.fields[field].descriptor)?,
-                    format!("value{index}"),
-                )
-            } else {
-                (
-                    JvmType::Object("java/lang/Object".into()),
-                    format!("finish{index}"),
-                )
-            };
-            if let (Some(field), Some(value)) = (segment.field, segment.direct_value())
-                && segment_locals[index].is_empty()
-                && !compile_time_constant(program, ir, value)
+        for (index, part) in publications.into_iter().enumerate() {
+            let ty = &part.ir.return_type;
+            let method_name = format!(
+                "{}{index}",
+                if part.field.is_some() {
+                    "value"
+                } else {
+                    "finish"
+                }
+            );
+            if let (Some(field), Some(value)) = (part.field, part.direct)
+                && part.locals.is_empty()
+                && !compile_time_constant(program, prepared.as_ref().unwrap().ir(), value)
             {
                 let direct =
                     EmissionContext::new(program, types, SpecialPlan::default(), parent.options)
                         .stable_local_names();
                 *direct.generated.borrow_mut() = cx.generated.borrow().clone();
-                if let Ok(candidate) =
-                    direct.artifact(|probe| initializer.with_context(probe).assigned(value, &ty))
-                    && !candidate.needs_helpers()
+                if let Ok(candidate) = direct.artifact(|probe| {
+                    initializer
+                        .as_ref()
+                        .unwrap()
+                        .with_context(probe)
+                        .assigned(value, ty)
+                }) && !candidate.needs_helpers()
                 {
                     let expression = direct.commit(candidate);
                     cx.record_diagnostics(direct.diagnostics());
@@ -175,32 +129,17 @@ impl InterfacePlan {
             helper_used = true;
             out.open(format!(
                 "private static {} {method_name}() {{",
-                types.ty(&ty)
+                types.ty(ty)
             ));
-            let (mut segment_ir, local_map) = segment.method_ir(ir, &segment_locals[index])?;
-            segment_ir.return_type = ty.clone();
-            if segment.field.is_none() {
-                let null = segment_ir.values.next_id();
-                segment_ir.values.push(crate::ir::Value {
-                    local: None,
-                    ty: JvmType::Object("java/lang/Object".into()),
-                    kind: ValueKind::Literal(Literal::Null),
-                    pc: 0,
-                    block: segment_ir.entry,
-                });
-                for block in &mut segment_ir.blocks {
-                    if matches!(block.terminator, Terminator::Return(None)) {
-                        block.terminator = Terminator::Return(Some(null));
-                    }
-                }
-            }
-            let declared = segment_locals[index]
+            let declared = part
+                .locals
                 .iter()
-                .filter(|&&local| segment_count[local] == 1)
-                .map(|local| local_map[local])
+                .enumerate()
+                .filter(|(_, local)| !shared.contains(local))
+                .map(|(index, _)| LocalId::from_index(index))
                 .collect();
             let body = cx.render(
-                &PreparedIr::new(segment_ir),
+                &PreparedIr::new(part.ir),
                 member,
                 BodyOptions {
                     kind: BodyKind::Helper,
@@ -212,7 +151,7 @@ impl InterfacePlan {
             fallback |= body.fallback;
             out.text.push_str(&body.text);
             out.close("}");
-            if let Some(field) = segment.field {
+            if let Some(field) = part.field {
                 fields.push((field, format!("{helper_name}.{method_name}()")));
             } else {
                 let mut name = "$initialized".to_owned();

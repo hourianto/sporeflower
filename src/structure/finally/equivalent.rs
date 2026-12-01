@@ -1,8 +1,6 @@
 use super::Analysis;
 use crate::index::{BlockId, LocalId, ValueId};
-use crate::ir::{
-    Literal, MethodIr, Statement, Terminator, UpdateTarget, ValueKind, ValueUse, scheduled,
-};
+use crate::ir::{Literal, MethodIr, Statement, Terminator, ValueKind, ValueUse, scheduled};
 use crate::structure::bindings::{Scope, Scopes};
 use crate::structure::tree::{self, Binder};
 use crate::structure::{Predicate, Stmt};
@@ -173,242 +171,107 @@ impl Matcher<'_> {
         }
         let a = &self.ir.values[a].kind;
         let b = &self.ir.values[b].kind;
-        let attributes = match (a, b) {
-            (ValueKind::InitializeClass { class: a }, ValueKind::InitializeClass { class: b }) => {
-                a == b
-            }
+        match (a, b) {
+            (ValueKind::Literal(a), ValueKind::Literal(b)) => return a.same_constant(b),
             (ValueKind::Alias(a), ValueKind::Alias(b)) => return self.value(*a, *b, false),
             (
-                ValueKind::InlineAssign { local: a, .. },
-                ValueKind::InlineAssign { local: b, .. },
-            ) => {
-                // Block facts describe the point before this expression. Once
-                // an embedded assignment executes, later operands need fresh
-                // facts; keep their comparison strict until the next statement.
-                self.point = None;
-                self.local(*a, *b)
+                ValueKind::Phi { .. }
+                | ValueKind::Allocation { .. }
+                | ValueKind::CaughtException { .. },
+                _,
+            )
+            | (
+                _,
+                ValueKind::Phi { .. }
+                | ValueKind::Allocation { .. }
+                | ValueKind::CaughtException { .. },
+            ) => return false,
+            _ => (),
+        }
+        let mut shape = b.clone();
+        if let Some((left, _)) = a.local_write() {
+            let Some((right, _)) = shape.local_write_mut() else {
+                return false;
+            };
+            // A write invalidates facts from before this expression for all
+            // subsequent operands, even when its two binders correspond.
+            self.point = None;
+            if !self.local(left, *right) {
+                return false;
             }
-            (
-                ValueKind::LocalUpdate {
-                    local: a,
-                    increment: x,
-                    postfix: p,
-                    ..
-                },
-                ValueKind::LocalUpdate {
-                    local: b,
-                    increment: y,
-                    postfix: q,
-                    ..
-                },
-            ) => {
-                self.point = None;
-                x == y && p == q && self.local(*a, *b)
-            }
-            (ValueKind::Select { condition: a, .. }, ValueKind::Select { condition: b, .. }) => {
-                a.op == b.op
-            }
-            (ValueKind::Parameter { slot: a, .. }, ValueKind::Parameter { slot: b, .. }) => a == b,
-            (ValueKind::Literal(a), ValueKind::Literal(b)) => a.same_constant(b),
-            (ValueKind::Unary { op: a, .. }, ValueKind::Unary { op: b, .. }) => a == b,
-            (ValueKind::Binary { op: a, .. }, ValueKind::Binary { op: b, .. }) => a == b,
-            (ValueKind::Compare { kind: a, .. }, ValueKind::Compare { kind: b, .. }) => a == b,
-            (ValueKind::Cast { ty: a, .. }, ValueKind::Cast { ty: b, .. })
-            | (ValueKind::InstanceOf { ty: a, .. }, ValueKind::InstanceOf { ty: b, .. }) => a == b,
-            (
-                ValueKind::Field {
-                    field: a,
-                    receiver: x,
-                },
-                ValueKind::Field {
-                    field: b,
-                    receiver: y,
-                },
-            ) => a == b && x.is_some() == y.is_some(),
-            (
-                ValueKind::Update {
-                    target: a,
-                    increment: x,
-                    postfix: p,
-                },
-                ValueKind::Update {
-                    target: b,
-                    increment: y,
-                    postfix: q,
-                },
-            ) => {
-                x == y
-                    && p == q
-                    && match (a, b) {
-                        (
-                            UpdateTarget::Field {
-                                field: a,
-                                receiver: x,
-                            },
-                            UpdateTarget::Field {
-                                field: b,
-                                receiver: y,
-                            },
-                        ) => a == b && x.is_some() == y.is_some(),
-                        (
-                            UpdateTarget::Array {
-                                element_type: a, ..
-                            },
-                            UpdateTarget::Array {
-                                element_type: b, ..
-                            },
-                        ) => a == b,
-                        _ => false,
-                    }
-            }
-            (
-                ValueKind::CompoundUpdate {
-                    target: a,
-                    op: x,
-                    operation_type: p,
-                    ..
-                },
-                ValueKind::CompoundUpdate {
-                    target: b,
-                    op: y,
-                    operation_type: q,
-                    ..
-                },
-            ) => {
-                x == y
-                    && p == q
-                    && match (a, b) {
-                        (
-                            UpdateTarget::Field {
-                                field: a,
-                                receiver: x,
-                            },
-                            UpdateTarget::Field {
-                                field: b,
-                                receiver: y,
-                            },
-                        ) => a == b && x.is_some() == y.is_some(),
-                        (
-                            UpdateTarget::Array {
-                                element_type: a, ..
-                            },
-                            UpdateTarget::Array {
-                                element_type: b, ..
-                            },
-                        ) => a == b,
-                        _ => false,
-                    }
-            }
-            (
-                ValueKind::ArrayLoad {
-                    element_type: a, ..
-                },
-                ValueKind::ArrayLoad {
-                    element_type: b, ..
-                },
-            ) => a == b,
-            (ValueKind::ArrayLength { .. }, ValueKind::ArrayLength { .. }) => true,
-            (
-                ValueKind::Call {
-                    kind: a,
-                    method: x,
-                    receiver: r,
-                    ..
-                },
-                ValueKind::Call {
-                    kind: b,
-                    method: y,
-                    receiver: s,
-                    ..
-                },
-            ) => a == b && x == y && r.is_some() == s.is_some(),
+            *right = left;
+        }
+        // Instruction origins identify occurrences, not cleanup operations.
+        match (a, &mut shape) {
             (
                 ValueKind::New {
-                    class: a,
-                    descriptor: x,
-                    ..
+                    allocation_pc: a, ..
                 },
                 ValueKind::New {
-                    class: b,
-                    descriptor: y,
-                    ..
-                },
-            ) => a == b && x == y,
-            (
-                ValueKind::NewArray {
-                    element_type: a, ..
-                },
-                ValueKind::NewArray {
-                    element_type: b, ..
+                    allocation_pc: b, ..
                 },
             )
             | (
                 ValueKind::ArrayInitializer {
-                    element_type: a, ..
+                    allocation_pc: a, ..
                 },
                 ValueKind::ArrayInitializer {
-                    element_type: b, ..
+                    allocation_pc: b, ..
                 },
-            ) => a == b,
-            _ => false,
-        };
-        let definition = a.local_write().is_some() && b.local_write().is_some();
-        let a = a.operands();
-        let b = b.operands();
-        attributes
-            && a.len() == b.len()
-            && a.into_iter()
-                .zip(b)
-                .all(|(a, b)| self.value(a, b, definition))
+            ) => *b = *a,
+            (ValueKind::Parameter { index: a, .. }, ValueKind::Parameter { index: b, .. }) => {
+                *b = *a
+            }
+            _ => (),
+        }
+        let left = a.operands();
+        let right = b.operands();
+        if left.len() != right.len() {
+            return false;
+        }
+        let mut operands = left.iter();
+        shape.map_operands(|_| *operands.next().unwrap());
+        *a == shape
+            && left
+                .into_iter()
+                .zip(right)
+                .all(|(left, right)| self.value(left, right, a.local_write().is_some()))
     }
 
     fn statement(&mut self, a: &Statement, b: &Statement) -> bool {
-        let attributes = match (a, b) {
+        match (a, b) {
             (
                 Statement::Assign { local: a, value: x },
                 Statement::Assign { local: b, value: y },
             ) => {
                 return self.local(*a, *b)
                     && std::mem::discriminant(x) == std::mem::discriminant(y)
-                    && self.value(
-                        x.value(),
-                        y.value(),
-                        matches!(x, crate::ir::ValueUse::Definition(_)),
-                    );
+                    && self.value(x.value(), y.value(), matches!(x, ValueUse::Definition(_)));
             }
             (Statement::Eval(a), Statement::Eval(b)) => return self.value(*a, *b, true),
-            (Statement::Monitor { enter: a, .. }, Statement::Monitor { enter: b, .. }) => a == b,
+            _ => (),
+        }
+        let mut shape = b.clone();
+        match (a, &mut shape) {
+            (Statement::PutField { pc: a, .. }, Statement::PutField { pc: b, .. }) => *b = *a,
             (
-                Statement::PutField {
-                    field: a,
-                    receiver: x,
-                    ..
-                },
-                Statement::PutField {
-                    field: b,
-                    receiver: y,
-                    ..
-                },
-            ) => a == b && x.is_some() == y.is_some(),
-            (
-                Statement::ArrayStore {
-                    element_type: a, ..
-                },
-                Statement::ArrayStore {
-                    element_type: b, ..
-                },
-            ) => a == b,
-            (
-                Statement::ConstructorCall { method: a, .. },
-                Statement::ConstructorCall { method: b, .. },
-            ) => a == b,
-            _ => false,
-        };
-        let a = a.operands();
-        let b = b.operands();
-        attributes
-            && a.len() == b.len()
-            && a.into_iter().zip(b).all(|(a, b)| self.value(a, b, false))
+                Statement::ConstructorCall { pc: a, .. },
+                Statement::ConstructorCall { pc: b, .. },
+            ) => *b = *a,
+            _ => (),
+        }
+        let left = a.operands();
+        let right = b.operands();
+        if left.len() != right.len() {
+            return false;
+        }
+        let mut operands = left.iter();
+        shape.map_operands(|_| *operands.next().unwrap());
+        *a == shape
+            && left
+                .into_iter()
+                .zip(right)
+                .all(|(a, b)| self.value(a, b, false))
     }
 
     fn predicate(&mut self, a: &Predicate, b: &Predicate) -> bool {
@@ -483,12 +346,7 @@ impl Matcher<'_> {
                     self.statement(left, right)
                 });
         }
-        match (a, b) {
-            (Stmt::Basic(a), Stmt::Basic(b)) => {
-                let a = &self.ir.blocks[*a].statements;
-                let b = &self.ir.blocks[*b].statements;
-                a.len() == b.len() && a.iter().zip(b).all(|(a, b)| self.statement(a, b))
-            }
+        (match (a, b) {
             (Stmt::Throw(a), Stmt::Throw(b)) => {
                 self.point = Some((*b, self.ir.blocks[*b].statements.len()));
                 match (
@@ -518,9 +376,12 @@ impl Matcher<'_> {
                     *self = direct;
                     return true;
                 }
-                self.predicate(a, &b.clone().negated()) && self.body(x, q) && self.body(p, y)
+                return self.predicate(a, &b.clone().negated())
+                    && self.body(x, q)
+                    && self.body(p, y);
             }
-            (Stmt::Label { body: x, .. }, Stmt::Label { body: y, .. }) => self.body(x, y),
+            (Stmt::Label { .. }, Stmt::Label { .. })
+            | (Stmt::TryFinally { .. }, Stmt::TryFinally { .. }) => true,
             (
                 Stmt::Loop {
                     body: x,
@@ -533,12 +394,12 @@ impl Matcher<'_> {
                     ..
                 },
             ) => {
-                self.body(x, y)
+                return self.body(x, y)
                     && match (ac, bc) {
                         (Some(a), Some(b)) => self.tree(&Stmt::Basic(*a), &Stmt::Basic(*b)),
                         (None, None) => true,
                         _ => false,
-                    }
+                    };
             }
             (
                 Stmt::Switch {
@@ -561,9 +422,9 @@ impl Matcher<'_> {
                 self.point = Some((*bh, self.ir.blocks[*bh].statements.len()));
                 self.value(*a_value, *b_value, false)
                     && x.len() == y.len()
-                    && x.iter().zip(y).all(|(a, b)| {
-                        a.keys == b.keys && a.default == b.default && self.body(&a.body, &b.body)
-                    })
+                    && x.iter()
+                        .zip(y)
+                        .all(|(a, b)| a.keys == b.keys && a.default == b.default)
             }
             (Stmt::Break { target: a }, Stmt::Break { target: b }) => {
                 self.same_binding(*a, *b, |binder| Some(binder.region()))
@@ -574,28 +435,9 @@ impl Matcher<'_> {
                     _ => None,
                 })
             }
-            (
-                Stmt::Synchronized {
-                    monitor: a,
-                    body: x,
-                },
-                Stmt::Synchronized {
-                    monitor: b,
-                    body: y,
-                },
-            ) => self.value(*a, *b, false) && self.body(x, y),
-            (
-                Stmt::TryFinally {
-                    body: a,
-                    cleanup: x,
-                    ..
-                },
-                Stmt::TryFinally {
-                    body: b,
-                    cleanup: y,
-                    ..
-                },
-            ) => self.body(a, b) && self.body(x, y),
+            (Stmt::Synchronized { monitor: a, .. }, Stmt::Synchronized { monitor: b, .. }) => {
+                self.value(*a, *b, false)
+            }
             (
                 Stmt::Try {
                     body: a,
@@ -606,7 +448,7 @@ impl Matcher<'_> {
                     catches: y,
                 },
             ) => {
-                self.body(a, b)
+                return self.body(a, b)
                     && x.len() == y.len()
                     && x.iter().zip(y).all(|(a, b)| {
                         let bindings = self.ir.blocks[a.handler]
@@ -620,10 +462,11 @@ impl Matcher<'_> {
                         a.catch_type == b.catch_type
                             && bindings.is_none_or(|(a, b)| self.local(a, b))
                             && self.body(&a.body, &b.body)
-                    })
+                    });
             }
             _ => false,
-        }
+        }) && a.bodies().count() == b.bodies().count()
+            && a.bodies().zip(b.bodies()).all(|(a, b)| self.body(a, b))
     }
 }
 

@@ -1,20 +1,15 @@
-//! Cost the source that a linear block actually emits. Sharing an immutable
-//! block in the source tree is safe only after recovery proves its control and
-//! exception context; this module supplies the independent source-size bound.
-use crate::ir::scheduled::{self, ValueUse};
+//! Bound source growth when splitting a shared irreducible loop-entry prefix.
+use crate::ir::scheduled;
 use crate::ir::{Literal, MethodIr, Statement, Terminator, ValueKind};
 
 pub(super) const BLOCK_COST_LIMIT: usize = 48;
 
 pub(super) fn linear_cost(ir: &MethodIr, block: crate::ir::BlockId) -> Option<u16> {
     let block = &ir.blocks[block];
-    if !matches!(
-        block.terminator,
-        Terminator::Goto(_) | Terminator::Return(_) | Terminator::Throw { .. }
-    ) {
+    if !matches!(block.terminator, Terminator::Goto(_)) {
         return None;
     }
-    let mut cost = usize::from(!matches!(block.terminator, Terminator::Goto(_)));
+    let mut cost = 0;
     let mut pending = Vec::new();
     for statement in &block.statements {
         if matches!(
@@ -29,13 +24,6 @@ pub(super) fn linear_cost(ir: &MethodIr, block: crate::ir::BlockId) -> Option<u1
             return None;
         }
     }
-    pending.extend(
-        block
-            .terminator
-            .operands()
-            .into_iter()
-            .map(ValueUse::Reference),
-    );
     while let Some(usage) = pending.pop() {
         cost += 1;
         if cost > BLOCK_COST_LIMIT {

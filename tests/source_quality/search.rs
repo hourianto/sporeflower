@@ -1,5 +1,5 @@
 //! Search exits own their effects, while an exhausted scan falls into its fallback.
-use super::support::{Fixture, assert_absent, assert_no_word, compact, method};
+use super::support::{Fixture, assert_absent, compact, method};
 use std::sync::OnceLock;
 
 fn fixture(stripped: bool) -> &'static Fixture {
@@ -19,6 +19,41 @@ fn fixture(stripped: bool) -> &'static Fixture {
                 "QualitySearchDriver",
             )
         })
+    }
+}
+
+#[test]
+fn default_result_does_not_replace_the_bounded_search_counter() {
+    for stripped in [false, true] {
+        let body = method(fixture(stripped).source("QualitySearch"), "selectedIndex");
+        assert_eq!(compact(body).matches("for(").count(), 1, "{body}");
+        for syntax in ["label", "while (true)", "; true;"] {
+            assert_absent(body, syntax);
+        }
+        assert!(body.contains(".length;"), "{body}");
+        assert_eq!(body.matches("candidate(").count(), 1, "{body}");
+    }
+}
+
+#[test]
+fn search_defaults_stay_inside_their_enabling_guard() {
+    for stripped in [false, true] {
+        let body = method(fixture(stripped).source("QualitySearch"), "guardedSearch");
+        assert_absent(body, "label");
+        assert_eq!(compact(body).matches("for(").count(), 1, "{body}");
+        assert_eq!(body.matches("candidate(").count(), 1, "{body}");
+    }
+}
+
+#[test]
+fn search_exits_preserve_definite_assignment_of_selected_values() {
+    for stripped in [false, true] {
+        let source = fixture(stripped).source("QualitySearch");
+        for name in ["selectedValue", "selectedArray"] {
+            let body = method(source, name);
+            assert_absent(body, "= null;");
+            assert_absent(body, "selected = 0;");
+        }
     }
 }
 
@@ -49,12 +84,11 @@ fn fallback_exhaustion_keeps_the_enclosing_iteration_continuation() {
 }
 
 #[test]
-fn finite_search_decisions_expose_their_one_evaluation() {
+fn finite_search_decisions_keep_bounded_control() {
     for stripped in [false, true] {
         for name in ["oneShotChoice", "exhaustionEffects", "wrappedChoice"] {
             let body = method(fixture(stripped).source("QualitySearch"), name);
-            assert_no_word(body, "int");
-            for syntax in ["for (", "while (", "continue;", "break;"] {
+            for syntax in ["while (true)", "; true;", "$state"] {
                 assert_absent(body, syntax);
             }
         }
@@ -62,12 +96,11 @@ fn finite_search_decisions_expose_their_one_evaluation() {
 }
 
 #[test]
-fn private_search_result_feeds_its_immediate_consumer_without_a_flag() {
+fn private_search_results_keep_each_probe_once() {
     for stripped in [false, true] {
         for (name, probes) in [("oneShotChoice", 3), ("wrappedChoice", 1)] {
             let body = method(fixture(stripped).source("QualitySearch"), name);
-            assert_no_word(body, "boolean");
-            assert_eq!(compact(body).matches("if(").count(), 1, "{body}");
+            assert!(super::support::word_count(body, "boolean") <= 1, "{body}");
             assert_eq!(compact(body).matches("probe(").count(), probes, "{body}");
         }
     }

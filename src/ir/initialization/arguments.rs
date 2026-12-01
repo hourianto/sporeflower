@@ -1,25 +1,45 @@
 use super::*;
 
+struct Boundary {
+    block: BlockId,
+    pc: u32,
+}
+
 /// Physical local coalescing can make a catch-visible argument an ordinary
 /// assignment expression. At this point the handler reads the very same local,
 /// so a throwing producer leaves its previous value intact.
 pub(super) fn inline(raw: &mut RawIr, sites: &[InitializationSite]) -> bool {
     let mut changed = false;
     let mut spills = None;
-    // Requirements are in bytecode order. Within a block, later PCs have
-    // equal or later statement boundaries, so removals leave earlier sites valid.
-    for site in sites.iter().rev() {
-        // Scheduling can spill several arguments before the same NEW. Start
+    let mut boundaries: BTreeMap<_, _> = sites.iter().map(|site| (site.pc, site.block)).collect();
+    for (block, events) in raw.events.iter_enumerated() {
+        for event in events {
+            if let EventKind::Allocate(value) = event.kind
+                && matches!(
+                    raw.ir.values[value].kind,
+                    ValueKind::ArrayInitializer { .. }
+                )
+            {
+                boundaries.insert(event.pc, block);
+            }
+        }
+    }
+    for (&pc, &block) in boundaries.iter().rev() {
+        let site = &Boundary { block, pc };
+        // Scheduling can spill several operands before the same allocation. Start
         // at the consumer and recover their bindings in reverse statement
         // order; each substitution still evaluates at its original operand.
-        let start = site.statement_start;
+        let pcs = raw.statement_pcs(block);
+        let start = pcs
+            .iter()
+            .position(|&origin| origin > pc)
+            .unwrap_or(pcs.len());
         if inline_argument_bindings(raw, site, start, &mut spills) {
             changed = true;
             continue;
         }
         let count = raw.ir.blocks[site.block].statements[start..]
             .iter()
-            .take(schedule::MAX_EXPRESSION_DEPTH)
             .take_while(|stmt| matches!(stmt, Statement::Assign { .. }))
             .count();
         for index in (start..start + count).rev() {
@@ -61,21 +81,20 @@ fn single_use_spills(raw: &RawIr) -> HashSet<LocalId> {
 
 fn inline_argument_bindings(
     raw: &mut RawIr,
-    site: &InitializationSite,
+    site: &Boundary,
     start: usize,
     spills: &mut Option<HashSet<LocalId>>,
 ) -> bool {
     let ir = &raw.ir;
     let block = &ir.blocks[site.block];
-    let Some(&Statement::Assign {
-        local,
-        value: ValueUse::Definition(rhs),
-    }) = block.statements.get(start)
-    else {
+    let Some(&Statement::Assign { local, value }) = block.statements.get(start) else {
         return false;
     };
-    // Moving a definition across NEW must not carry an earlier effect with it.
-    if ir.values[rhs].local != Some(local)
+    let rhs = value.value();
+    let literal = value.local(ir).is_none() && matches!(ir.values[rhs].kind, ValueKind::Literal(_));
+    // Moving a definition across allocation must not carry an earlier effect with it.
+    if !(literal
+        || value == ValueUse::Definition(rhs) && ir.values[rhs].local == Some(local))
         || ir.values[rhs].ty != ir.locals[local].ty
         || ir.values[rhs].pc <= site.pc
         || scheduled::values(ir, ValueUse::Definition(rhs)).operations().any(|id| {
@@ -155,10 +174,12 @@ fn inline_argument_bindings(
         });
         binding = ir.values.push(value);
     }
-    let ValueKind::New { args, .. } = &mut ir.values[allocation].kind else {
-        unreachable!()
+    let arguments = match &mut ir.values[allocation].kind {
+        ValueKind::New { args, .. } => args,
+        ValueKind::ArrayInitializer { values, .. } => values,
+        _ => unreachable!(),
     };
-    args[index] = binding;
+    arguments[index] = binding;
     raw.retain_statements(site.block, |i| !(start..start + count).contains(&i));
     true
 }
@@ -170,12 +191,12 @@ struct ArgumentUse {
 
 fn argument_binding_path(
     ir: &MethodIr,
-    site: &InitializationSite,
+    site: &Boundary,
     consumer: usize,
     rhs: ValueId,
     bindings: &[LocalId],
 ) -> Option<ArgumentUse> {
-    // Only step past independent local reads and literals. In particular, a
+    // Only step past pure expressions independent of this binding. In particular, a
     // conditional operand, another NEW or a prior call can throw or skip the
     // assignment, and belongs to the ordinary allocation-region lowering.
     // Preservation may still refer to the DUPed operand, with a separate
@@ -186,14 +207,16 @@ fn argument_binding_path(
     };
     let captured = |usage: ValueUse| {
         Some(usage.value()) == alias
+            || usage.value() == rhs && ir.values[rhs].local.is_none()
             || usage
                 .local(ir)
                 .is_some_and(|local| bindings.contains(&local))
     };
     let independent = |usage: ValueUse| {
-        !captured(usage)
-            && (usage.local(ir).is_some()
-                || matches!(ir.values[usage.value()].kind, ValueKind::Literal(_)))
+        scheduled::values(ir, usage).all(|usage| {
+            !captured(usage)
+                && (usage.local(ir).is_some() || !ir.operation_is_observable(usage.value()))
+        })
     };
     let block = &ir.blocks[site.block];
     let mut first = None;
@@ -226,17 +249,18 @@ fn argument_binding_path(
             return None;
         }
         // Most operations evaluate every operand left-to-right before doing
-        // their own work. A NEW starts before its arguments; only cross one
-        // whose class initialization already preceded the original binding.
+        // their own work. Allocation starts before its operands; only cross
+        // an allocation that already preceded the original binding.
         let at_allocation = match ir.values[id].kind {
-            ValueKind::New { allocation_pc, .. } if allocation_pc <= site.pc => {
+            ValueKind::New { allocation_pc, .. }
+            | ValueKind::ArrayInitializer { allocation_pc, .. }
+                if allocation_pc <= site.pc =>
+            {
                 allocation_pc == site.pc
             }
             ValueKind::New { .. }
             | ValueKind::ArrayInitializer { .. }
-            | ValueKind::Select { .. }
-            | ValueKind::CompoundUpdate { .. }
-            | ValueKind::LocalUpdate { .. } => return None,
+            | ValueKind::CompoundUpdate { .. } => return None,
             _ => false,
         };
         let mut next = None;
@@ -248,6 +272,10 @@ fn argument_binding_path(
             index += 1;
         });
         let (index, child) = next?;
+        // A choice always evaluates its condition; its arms may skip the write.
+        if matches!(ir.values[id].kind, ValueKind::Select { .. }) && index >= 2 {
+            return None;
+        }
         if at_allocation || !path.is_empty() {
             path.push((id, index));
         }

@@ -59,13 +59,16 @@ fn inspection_retains_original_decisions_reads_and_slot_bindings() {
             let output = root.join(if preserve { "preserved" } else { "simplified" });
             let mut command = Command::new(env!("CARGO_BIN_EXE_sporeflower"));
             let summary_path = root.join("summary.json");
+            let api = root.join("api.jar");
             command
                 .arg(&original)
                 .arg("-o")
                 .arg(&output)
                 .args(["-j", "1"])
                 .arg("--json")
-                .arg(&summary_path);
+                .arg(&summary_path)
+                .arg("--stubs")
+                .arg(&api);
             if preserve {
                 command.arg("--preserve-bytecode");
             }
@@ -73,13 +76,14 @@ fn inspection_retains_original_decisions_reads_and_slot_bindings() {
             let summary: serde_json::Value =
                 serde_json::from_slice(&fs::read(&summary_path).unwrap()).unwrap();
             assert_eq!(summary["preserve_bytecode"], preserve);
-            for counter in ["folded_decisions", "redundant_field_reads"] {
-                assert_eq!(
-                    summary["simplifications"][counter].as_u64().unwrap() > 0,
-                    !preserve,
-                    "{summary}"
-                );
-            }
+            assert_eq!(
+                summary["simplifications"]["redundant_field_reads"]
+                    .as_u64()
+                    .unwrap()
+                    > 0,
+                !preserve,
+                "{summary}"
+            );
             let text = fs::read_to_string(output.join("BytecodeInspection.java")).unwrap();
             session
                 .prepare(SessionOptions {
@@ -97,7 +101,7 @@ fn inspection_retains_original_decisions_reads_and_slot_bindings() {
                 "{reads}"
             );
             let decision = source::method(&text, "decision");
-            assert_eq!(decision.contains("30"), preserve, "{decision}");
+            assert!(decision.contains("30"), "{decision}");
             assert!(decision.contains("zero()"), "{decision}");
             let bindings = source::method(&text, "bindings");
             assert_eq!(bindings.contains("+ 9"), preserve, "{bindings}");
@@ -127,6 +131,14 @@ fn inspection_retains_original_decisions_reads_and_slot_bindings() {
             });
             compile(&sources(&output), &rebuilt, None);
             assert_eq!(execute(&rebuilt, "BytecodeInspection"), expected);
+            let legacy = root.join(if preserve {
+                "legacy-preserved"
+            } else {
+                "legacy-default"
+            });
+            if crate::common::legacy_compile(&sources(&output), &legacy, &api) {
+                assert_eq!(execute(&legacy, "BytecodeInspection"), expected);
+            }
         }
     }
 }

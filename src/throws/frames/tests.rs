@@ -132,3 +132,205 @@ fn conversions_preserve_category_two_stack_shape_before_athrow() {
         );
     }
 }
+
+#[test]
+fn reference_array_joins_do_not_keep_the_first_incoming_element_type() {
+    // Select between unrelated checked-exception arrays, then AALOAD/ATHROW.
+    // The lifter's provisional phi type can come from either incoming array.
+    for (first, second) in [(0x2b, 0x2c), (0x2c, 0x2b)] {
+        let class = fixture(
+            &[
+                0x1a, 0x99, 0, 7, first, 0xa7, 0, 4, second, 0x03, 0x32, 0xbf,
+            ],
+            "(Z[Ljava/io/IOException;[Ljava/lang/IllegalAccessException;)V",
+            2,
+            3,
+        );
+        let program = Program::new(std::slice::from_ref(&class), &[]).unwrap();
+        let method = &class.methods[0];
+        let prepared = PreparedCode::for_method(method).unwrap();
+        let summary = analyze(
+            &program,
+            &class,
+            method,
+            &prepared.instructions,
+            &prepared.graph,
+        )
+        .unwrap();
+        assert_eq!(summary.throws[&11].source_type, "java/lang/Throwable");
+        assert_eq!(
+            summary.throws[&11].origins,
+            BTreeSet::from([Origin::Direct(Arc::from("java/lang/Throwable"))])
+        );
+    }
+}
+
+fn projection_ir(kinds: Vec<(ValueKind, JvmType)>) -> MethodIr {
+    let block = BlockId::from_index(0);
+    MethodIr {
+        entry: block,
+        values: kinds
+            .into_iter()
+            .map(|(kind, ty)| ir::Value {
+                kind,
+                ty,
+                local: None,
+                pc: 0,
+                block,
+            })
+            .collect(),
+        blocks: Default::default(),
+        locals: Default::default(),
+        parameters: Vec::new(),
+        return_type: JvmType::Void,
+        initialization_sites: Vec::new(),
+    }
+}
+
+fn phi(values: &[usize]) -> ValueKind {
+    ValueKind::Phi {
+        slot: None,
+        inputs: values
+            .iter()
+            .map(|&value| ir::PhiInput {
+                value: ValueId::from_index(value),
+                block: BlockId::from_index(0),
+                throw_pc: None,
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn backward_projection_keeps_cyclic_rethrows_and_cast_limits_separate() {
+    let class = fixture(&[0xb1], "()V", 0, 0);
+    let api = crate::api::ApiCatalog::bundled()
+        .unwrap()
+        .select(
+            std::slice::from_ref(&class),
+            &crate::api::ApiOptions::default(),
+        )
+        .unwrap();
+    let program = Program::new(std::slice::from_ref(&class), &api.classes).unwrap();
+    let throwable = JvmType::Object("java/lang/Throwable".into());
+    let io = JvmType::Object("java/io/IOException".into());
+    let ir = projection_ir(vec![
+        (
+            ValueKind::CaughtException {
+                handler: BlockId::from_index(0),
+            },
+            throwable.clone(),
+        ),
+        (phi(&[0, 2]), throwable),
+        (
+            ValueKind::Cast {
+                value: ValueId::from_index(1),
+                ty: io.clone(),
+            },
+            io,
+        ),
+    ]);
+    let mut query = Analysis {
+        program: &program,
+        ir: &ir,
+        references: HashMap::default(),
+    };
+    for _ in 0..2 {
+        let cast = query.reference(ValueId::from_index(2)).unwrap().unwrap();
+        assert_eq!(&*cast.ty, "java/io/IOException");
+        assert_eq!(
+            cast.origins,
+            BTreeSet::from([Origin::Caught {
+                block: BlockId::from_index(0),
+                limit: Some(Arc::from("java/io/IOException"))
+            }])
+        );
+        let joined = query.reference(ValueId::from_index(1)).unwrap().unwrap();
+        assert_eq!(&*joined.ty, "java/lang/Throwable");
+        assert!(joined.origins.contains(&Origin::Caught {
+            block: BlockId::from_index(0),
+            limit: None
+        }));
+    }
+}
+
+#[test]
+fn reflective_phi_queries_require_all_independent_sources_to_be_known() {
+    let class = fixture(&[0xb1], "()V", 0, 0);
+    let program = Program::new(std::slice::from_ref(&class), &[]).unwrap();
+    let ty = JvmType::Object("java/lang/Class".into());
+    let mut ir = projection_ir(vec![
+        (
+            ValueKind::Literal(Literal::Class(JvmType::Object("FrameProbe".into()))),
+            ty.clone(),
+        ),
+        (phi(&[0, 1]), ty.clone()),
+        (
+            ValueKind::Parameter {
+                slot: 0,
+                index: Some(0),
+            },
+            ty,
+        ),
+    ]);
+    let query = |ir: &MethodIr| {
+        Analysis {
+            program: &program,
+            ir,
+            references: HashMap::default(),
+        }
+        .names(ValueId::from_index(1), Names::Classes)
+    };
+    assert_eq!(query(&ir), Some(BTreeSet::from([Arc::from("FrameProbe")])));
+    ir.values[ValueId::from_index(1)].kind = phi(&[0, 1, 2]);
+    assert_eq!(query(&ir), None);
+    ir.values[ValueId::from_index(1)].kind = phi(&[1]);
+    assert_eq!(query(&ir), None);
+}
+
+#[test]
+fn reference_slices_handle_deep_aliases_and_widening_backedge_casts() {
+    let class = fixture(&[0xb1], "()V", 0, 0);
+    let program = Program::new(std::slice::from_ref(&class), &[]).unwrap();
+    let own = JvmType::Object("FrameProbe".into());
+    let object = JvmType::Object("java/lang/Object".into());
+    let mut kinds = vec![
+        (
+            ValueKind::Allocation {
+                class: "FrameProbe".into(),
+            },
+            own.clone(),
+        ),
+        // The provisional phi type deliberately comes from the first input.
+        (phi(&[0, 2]), own.clone()),
+        (
+            ValueKind::Cast {
+                value: ValueId::from_index(1),
+                ty: object.clone(),
+            },
+            object,
+        ),
+    ];
+    for index in 3..6000 {
+        kinds.push((
+            ValueKind::Alias(ValueId::from_index(index - 1)),
+            own.clone(),
+        ));
+    }
+    let ir = projection_ir(kinds);
+    let mut query = Analysis {
+        program: &program,
+        ir: &ir,
+        references: HashMap::default(),
+    };
+    let value = query.reference(ValueId::from_index(5999)).unwrap().unwrap();
+    assert_eq!(&*value.ty, "java/lang/Object");
+    assert_eq!(
+        &*query.reference(ValueId::from_index(1)).unwrap().unwrap().ty,
+        "java/lang/Object"
+    );
+    assert_eq!(
+        query.names(ValueId::from_index(5999), Names::Instances),
+        Some(BTreeSet::from([Arc::from("FrameProbe")]))
+    );
+}

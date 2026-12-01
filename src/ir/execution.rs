@@ -7,8 +7,6 @@ use super::{
 use crate::classfile::{JvmType, MethodDescriptor};
 use crate::hash::HashSet;
 
-/// Domain results are separate from execution boundaries: yielding the old
-/// postfix value is not a second storage read in a local-effect analysis.
 pub(crate) enum Operation<'a, V> {
     Read(ValueUse, LocalId),
     Previous(ValueUse, LocalId),
@@ -89,20 +87,13 @@ impl<'a, F: Fold> Evaluator<'a, F> {
             match &source.kind {
                 ValueKind::InlineAssign { local, value }
                 | ValueKind::LocalUpdate { local, value, .. } => {
-                    let before =
-                        matches!(source.kind, ValueKind::LocalUpdate { postfix: true, .. }).then(
-                            || {
-                                self.fold.value(
-                                    Operation::Previous(ValueUse::Reference(usage.value()), *local),
-                                    events,
-                                )
-                            },
-                        );
+                    let previous = matches!(source.kind, ValueKind::LocalUpdate { .. })
+                        .then(|| self.fold.value(Operation::Previous(usage, *local), events));
                     let rhs = ValueUse::Definition(*value);
                     let value = self.expression(rhs, Some(&self.ir.locals[*local].ty), events);
                     self.fold
                         .effect(Boundary::Write(*local, rhs, value.clone(), None), events);
-                    self.inputs.push(before.unwrap_or(value));
+                    self.inputs.push(previous.unwrap_or(value));
                 }
                 ValueKind::Select {
                     condition,

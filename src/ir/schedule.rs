@@ -79,7 +79,6 @@ pub(super) fn schedule(
             }
         }
     }
-    let definitions = super::defaults::definitions(&raw, &used, &uses);
     debug_assert!(raw.ir.values.iter().all(|value| value.local.is_none()));
     let mut materialize: IdVec<ValueId, _> = vec![false; count].into();
     // Signature bindings exist even when no operation reads the parameter.
@@ -91,7 +90,7 @@ pub(super) fn schedule(
             ValueKind::Parameter { .. }
             | ValueKind::CaughtException { .. }
             | ValueKind::Phi { .. } => true,
-            ValueKind::Literal(_) => definitions.contains_key(&id),
+            ValueKind::Literal(_) => false,
             ValueKind::Allocation { .. } => false,
             _ => {
                 uses[id] > 1
@@ -221,7 +220,7 @@ pub(super) fn schedule(
         raw.ir.locals.push(Local {
             name_hint: None,
             name,
-            ty: definitions.get(&id).unwrap_or(&value.ty).clone(),
+            ty: value.ty.clone(),
             parameter,
             is_this,
             needs_default,
@@ -247,8 +246,7 @@ pub(super) fn schedule(
     for (value, local) in catch_bindings {
         raw.ir.values[value].local = Some(local);
     }
-    let captured = capture_conditional_values(&mut raw, &uses);
-    capture_constructor_arguments(&mut raw, &used, &uses, captured, &allocation_blocks);
+    capture_conditional_values(&mut raw, &uses);
 
     // Phi assignments belong to edges, never to a successor's statement list.
     // Exception edges use snapshots immediately before the throwing instruction.
@@ -371,9 +369,6 @@ pub(super) fn schedule(
         }
     }
     split_monitor_copies(&mut raw);
-    if raw.passes.simplify_bindings {
-        super::defaults::hoist(&mut raw);
-    }
     super::debug_names::assign(&mut raw, local_variables, debug_pcs);
     if raw.passes.simplify_bindings {
         super::local_updates::recover(&mut raw);
@@ -699,17 +694,13 @@ fn statement_expression(kind: &ValueKind) -> bool {
             | ValueKind::Update { .. }
             | ValueKind::CompoundUpdate { .. }
             | ValueKind::InlineAssign { .. }
-            | ValueKind::LocalUpdate { .. }
     )
 }
 
 /// A shared arm value still needs one local, but its write belongs to the arm.
 /// Recovery already proved first-use evaluation reproduces the arm's effects.
 /// Process nested choices first and never capture their definitions twice.
-fn capture_conditional_values(
-    raw: &mut RawIr,
-    uses: &IdVec<ValueId, usize>,
-) -> crate::hash::HashSet<ValueId> {
+fn capture_conditional_values(raw: &mut RawIr, uses: &IdVec<ValueId, usize>) {
     let mut regions: Vec<_> = raw
         .conditional_regions
         .iter()
@@ -751,186 +742,11 @@ fn capture_conditional_values(
         *then_value = results[0];
         *else_value = results[1];
     }
-    removed
-}
-
-fn capture_constructor_arguments(
-    raw: &mut RawIr,
-    live: &IdVec<ValueId, bool>,
-    uses: &IdVec<ValueId, usize>,
-    mut removed: crate::hash::HashSet<ValueId>,
-    allocation_blocks: &HashMap<u32, BlockId>,
-) {
-    let original_count = raw.ir.values.len();
-    for id in raw.ir.values.ids().take(original_count) {
-        let (args, allocation_pc) = match &raw.ir.values[id].kind {
-            ValueKind::New {
-                args,
-                allocation_pc,
-                ..
-            } => (args, allocation_pc),
-            ValueKind::ArrayInitializer {
-                values,
-                allocation_pc,
-                ..
-            } => (values, allocation_pc),
-            _ => continue,
-        };
-        let args = args.clone();
-        let start = *allocation_pc;
-        let end = raw.ir.values[id].pc;
-        let block = raw.ir.values[id].block;
-        if !super::expressions::same_exception_frame(raw, block, start, end, live) {
-            continue;
-        }
-        let mut dependency = crate::hash::HashSet::default();
-        let mut work = args.clone();
-        while let Some(value) = work.pop() {
-            if !dependency.insert(value) {
-                continue;
-            }
-            if !matches!(raw.ir.values[value].kind, ValueKind::Phi { .. }) {
-                raw.ir.values[value]
-                    .kind
-                    .for_each_operand(|operand| work.push(operand));
-            }
-        }
-        let safe_group = raw.events[block]
-            .iter()
-            .filter(|event| start < event.pc && event.pc < end)
-            .all(|event| match &event.kind {
-                EventKind::Define(value) => {
-                    removed.contains(value)
-                        || dependency.contains(value)
-                        || !raw.ir.operation_is_observable(*value)
-                        || matches!(raw.ir.values[*value].kind, ValueKind::Allocation { .. })
-                }
-                EventKind::Action(_) => false,
-                EventKind::Allocate(value) | EventKind::ReadTarget(value) => {
-                    dependency.contains(value)
-                }
-                EventKind::ThrowPoint => true,
-            });
-        if !safe_group {
-            continue;
-        }
-        let mut pending: crate::hash::HashSet<_> = dependency
-            .into_iter()
-            .filter(|&value| {
-                let source = &raw.ir.values[value];
-                source.block == block
-                    && start < source.pc
-                    && source.pc < end
-                    && raw.ir.values[value].local.is_some()
-                    && !removed.contains(&value)
-                    && !matches!(source.kind, ValueKind::New { allocation_pc, .. }
-                        if allocation_blocks.get(&allocation_pc).is_some_and(|&origin| origin != source.block))
-                    && !matches!(
-                        source.kind,
-                        ValueKind::Phi { .. }
-                            | ValueKind::CaughtException { .. }
-                            | ValueKind::Parameter { .. }
-                    )
-            })
-            .collect();
-        if pending.is_empty() {
-            continue;
-        }
-        if !capture_precedes_reads(raw, id, &pending, &removed, live, uses) {
-            continue;
-        }
-        if !captures_dominate_reads(&raw.ir, &args, &pending, |value| {
-            raw.ir.values[value].local.is_some()
-        }) {
-            continue;
-        }
-        let transformed: Vec<_> = args
-            .into_iter()
-            .map(|value| capture_value(&mut raw.ir, value, &mut pending, &mut removed, uses))
-            .collect();
-        match &mut raw.ir.values[id].kind {
-            ValueKind::New { args, .. } => *args = transformed,
-            ValueKind::ArrayInitializer { values, .. } => *values = transformed,
-            _ => unreachable!(),
-        }
-    }
     for events in &mut raw.events {
         events.retain(
             |event| !matches!(event.kind, EventKind::Define(value) if removed.contains(&value)),
         );
     }
-}
-
-/// Capturing a materialized value relocates its local write to the allocation's
-/// actual expression site. Pure computations can read that local before the
-/// allocation is evaluated, even when every observable effect remains ordered.
-/// Check the scheduled roots and operand order before removing those writes.
-fn capture_precedes_reads(
-    raw: &RawIr,
-    allocation: ValueId,
-    pending: &crate::hash::HashSet<ValueId>,
-    removed: &crate::hash::HashSet<ValueId>,
-    live: &IdVec<ValueId, bool>,
-    uses: &IdVec<ValueId, usize>,
-) -> bool {
-    fn visit(
-        ir: &MethodIr,
-        value: ValueId,
-        root: bool,
-        allocation: ValueId,
-        pending: &crate::hash::HashSet<ValueId>,
-        seen: &mut crate::hash::HashSet<(ValueId, bool)>,
-    ) -> Option<bool> {
-        if !root && ir.values[value].local.is_some() {
-            return pending.contains(&value).then_some(false);
-        }
-        if value == allocation {
-            return Some(true);
-        }
-        if !seen.insert((value, root)) {
-            return None;
-        }
-        for operand in ir.values[value].kind.operands() {
-            if let Some(result) = visit(ir, operand, false, allocation, pending, seen) {
-                return Some(result);
-            }
-        }
-        None
-    }
-
-    let mut seen = crate::hash::HashSet::default();
-    let block = raw.ir.values[allocation].block;
-    for event in &raw.events[block] {
-        match &event.kind {
-            EventKind::Define(value)
-                if live[*value]
-                    && !pending.contains(value)
-                    && !removed.contains(value)
-                    && (raw.ir.values[*value].local.is_some()
-                        || uses[*value] == 0 && raw.ir.operation_is_observable(*value)) =>
-            {
-                if let Some(result) = visit(&raw.ir, *value, true, allocation, pending, &mut seen) {
-                    return result;
-                }
-            }
-            EventKind::Action(statement) => {
-                for value in statement.operands() {
-                    if let Some(result) =
-                        visit(&raw.ir, value, false, allocation, pending, &mut seen)
-                    {
-                        return result;
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    for value in raw.ir.blocks[block].terminator.operands() {
-        if let Some(result) = visit(&raw.ir, value, false, allocation, pending, &mut seen) {
-            return result;
-        }
-    }
-    false
 }
 
 impl RawIr {
@@ -941,7 +757,7 @@ impl RawIr {
         roots: &[ValueId],
         owned: &crate::hash::HashSet<ValueId>,
     ) -> bool {
-        captures_dominate_reads(&self.ir, roots, owned, |_| true)
+        captures_dominate_reads(&self.ir, roots, owned)
     }
 }
 
@@ -953,7 +769,6 @@ fn captures_dominate_reads(
     ir: &MethodIr,
     roots: &[ValueId],
     pending: &crate::hash::HashSet<ValueId>,
-    is_reference: impl Fn(ValueId) -> bool,
 ) -> bool {
     enum Visit {
         Value(ValueId),
@@ -1003,9 +818,8 @@ fn captures_dominate_reads(
                         continue;
                     }
                     work.push(Visit::Commit(value));
-                } else if is_reference(value) {
-                    // Before scheduling, pending describes all arm-owned
-                    // definitions. After scheduling, a mapped value is a read.
+                } else {
+                    // Definitions outside the arm retain their own events.
                     continue;
                 }
                 if let ValueKind::Select {

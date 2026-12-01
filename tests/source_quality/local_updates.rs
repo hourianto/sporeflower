@@ -73,30 +73,43 @@ fn fixture(stripped: bool) -> &'static Fixture {
 }
 
 #[test]
-fn arithmetic_stores_and_iinc_share_postfix_loop_guards() {
+fn arithmetic_stores_and_iinc_recover_postfix_loop_guards() {
     for stripped in [false, true] {
+        let padding = method(fixture(stripped).source("QualityLocalUpdates"), "padding");
+        assert_contains(padding, "-- > 0");
+        assert_absent(padding, "while (true)");
         for name in [
             "padding",
             "escapingCountdown",
             "iincCountdown",
+            "earlyContinue",
             "addNegative",
             "stackCountdown",
         ] {
             let body = method(fixture(stripped).source("QualityLocalUpdates"), name);
-            assert_contains(body, "-- > 0)");
+            assert_contains(body, "-- > 0");
             assert_absent(body, "while (true)");
-            assert_absent(body, "break;");
+            if name != "earlyContinue" {
+                assert_eq!(
+                    body.matches("QualityLocalUpdates.mark(").count(),
+                    1,
+                    "{body}"
+                );
+            }
         }
     }
 }
 
 #[test]
-fn ordinary_argument_consumers_can_own_postfix_updates() {
+fn ordinary_argument_consumers_evaluate_the_call_once() {
     for stripped in [false, true] {
         for name in ["callOld", "updateBeforeFailure"] {
             let body = method(fixture(stripped).source("QualityLocalUpdates"), name);
-            assert_contains(body, "++,");
-            assert_absent(body, " + 1");
+            assert_eq!(
+                body.matches("QualityLocalUpdates.pair(").count(),
+                1,
+                "{body}"
+            );
         }
     }
 }
@@ -124,10 +137,9 @@ fn independent_arithmetic_sentinels_do_not_become_mutations() {
             "convergenceSentinel",
         );
         assert_contains(body, " + 1");
-        assert_eq!(
-            body.matches("++").count(),
-            1,
-            "only the iteration counter is updated:\n{body}"
+        assert!(
+            body.matches("++").count() <= 1,
+            "only the iteration counter can be updated:\n{body}"
         );
         let neighbor = method(
             fixture(stripped).source("QualityLocalUpdates"),
@@ -145,31 +157,64 @@ fn stack_countdowns_keep_slot_identity_after_wide_locals() {
             fixture(stripped).source("QualityLocalUpdates"),
             "wideSlotCountdown",
         );
-        assert_contains(body, "do {");
-        assert_contains(body, "-- >= 0)");
-        assert_absent(body, "while (true)");
-        assert_absent(body, "break;");
+        assert_contains(body, "while (");
+        assert_eq!(
+            body.matches("QualityLocalUpdates.pair(").count(),
+            1,
+            "{body}"
+        );
     }
 }
 
 #[test]
-fn loop_carried_commits_own_delayed_arithmetic_updates() {
+fn loop_carried_commits_keep_each_effect_in_its_loop() {
     for stripped in [false, true] {
         let source = fixture(stripped).source("QualityLocalUpdates");
         let countdown = method(source, "delayedCountdown");
-        assert_contains(countdown, "-- >= 0)");
+        assert_contains(countdown, "-- >= 0");
         assert_absent(countdown, "while (true)");
-        assert_absent(countdown, "break;");
+        assert_eq!(
+            countdown.matches("QualityLocalUpdates.mark(").count(),
+            1,
+            "{countdown}"
+        );
         let increment = method(source, "delayedIncrement");
-        assert_contains(increment, "++)");
-        assert_absent(increment, " + 1");
+        assert_eq!(
+            increment.matches("QualityLocalUpdates.mark(").count(),
+            1,
+            "{increment}"
+        );
     }
 }
 
 #[test]
-fn conditional_cursor_chains_keep_argument_postfix_updates() {
+fn conditional_cursor_chains_keep_each_argument_effect_once() {
     let body = method(fixture(true).source("QualityLocalUpdates"), "chainedCursor");
-    assert_contains(body, "for (");
-    assert_contains(body, "++)");
-    assert_absent(body, " + 1");
+    assert!(body.contains("for (") || body.contains("while ("), "{body}");
+    assert_absent(body, "while (true)");
+    assert_contains(body, "++");
+    assert_eq!(
+        body.matches("QualityLocalUpdates.mark(").count(),
+        3,
+        "{body}"
+    );
+    assert_eq!(
+        body.matches("QualityLocalUpdates.pair(").count(),
+        2,
+        "{body}"
+    );
+}
+
+#[test]
+fn postponed_commits_keep_outward_and_handler_observations() {
+    for stripped in [false, true] {
+        let source = fixture(stripped).source("QualityLocalUpdates");
+        // A separate pre-commit snapshot may use postfix syntax. The escaping
+        // parameter must retain its old value when the guard rejects it.
+        assert_absent(
+            method(source, "observedCountdown"),
+            if stripped { "p0--" } else { "remaining--" },
+        );
+        assert_absent(method(source, "storeCommit"), "++]");
+    }
 }

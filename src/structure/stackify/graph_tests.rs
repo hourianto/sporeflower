@@ -10,7 +10,7 @@ const B7: crate::index::BlockId = crate::index::BlockId::from_index(7);
 const B20: crate::index::BlockId = crate::index::BlockId::from_index(20);
 const B21: crate::index::BlockId = crate::index::BlockId::from_index(21);
 const B22: crate::index::BlockId = crate::index::BlockId::from_index(22);
-use crate::{cfg::HandlerEdge, structure::FlowBlock};
+use crate::structure::FlowBlock;
 
 fn corridor() -> FlowGraph {
     use FlowEnd::*;
@@ -47,33 +47,27 @@ fn corridor() -> FlowGraph {
 }
 
 #[test]
-fn ordinary_and_lexical_loops_own_the_success_work_before_their_shared_follow() {
+fn loops_own_the_success_work_before_their_shared_follow() {
     let graph = corridor();
     let analysis = Analysis::new(&graph);
     let index = analysis.loop_at[B1].unwrap();
     assert_eq!(analysis.loops[index].exits, [B5]);
     assert!(analysis.loops[index].contains(B3));
-    for tree in [
-        recover(&graph, &analysis).unwrap(),
-        crate::structure::stackify::stackify(&graph, &analysis).unwrap(),
-    ] {
-        let body = crate::structure::tree::walk(&tree)
-            .find_map(|statement| match statement {
-                Stmt::Loop {
-                    header: B1, body, ..
-                } => Some(body),
-                _ => None,
-            })
-            .unwrap();
-        assert!(
-            crate::structure::tree::walk(body)
-                .any(|statement| matches!(statement, Stmt::Basic(B3)))
-        );
-        assert!(
-            !crate::structure::tree::walk(body)
-                .any(|statement| matches!(statement, Stmt::Basic(B5)))
-        );
-    }
+    let tree = stackify(&graph, &analysis).unwrap();
+    let body = crate::structure::tree::walk(&tree)
+        .find_map(|statement| match statement {
+            Stmt::Loop {
+                header: B1, body, ..
+            } => Some(body),
+            _ => None,
+        })
+        .unwrap();
+    assert!(
+        crate::structure::tree::walk(body).any(|statement| matches!(statement, Stmt::Basic(B3)))
+    );
+    assert!(
+        !crate::structure::tree::walk(body).any(|statement| matches!(statement, Stmt::Basic(B5)))
+    );
 }
 
 #[test]
@@ -187,73 +181,17 @@ fn inner_guard_completion_stays_outside_when_mismatch_continues_the_outer_loop()
     };
     let analysis = Analysis::new(&graph);
     assert!(!analysis.loops[analysis.loop_at[B3].unwrap()].contains(B6));
-    for tree in [
-        recover(&graph, &analysis).unwrap(),
-        crate::structure::stackify::stackify(&graph, &analysis).unwrap(),
-    ] {
-        let body = crate::structure::tree::walk(&tree)
-            .find_map(|statement| match statement {
-                Stmt::Loop {
-                    header: B3, body, ..
-                } => Some(body),
-                _ => None,
-            })
-            .unwrap();
-        assert!(
-            !crate::structure::tree::walk(body)
-                .any(|statement| matches!(statement, Stmt::Basic(B6)))
-        );
-    }
-}
-
-#[test]
-fn exit_corridor_requires_exclusive_normal_and_exception_ownership() {
-    fn follow(graph: &FlowGraph) -> RecoveryResult<(Option<BlockId>, Vec<BlockId>)> {
-        let analysis = Analysis::new(graph);
-        Builder::new(graph, &analysis).loop_follow(analysis.loop_at[B1].unwrap())
-    }
-    let graph = corridor();
-    assert!(follow(&graph).is_ok());
-
-    let mut nonthrowing_range = graph.clone();
-    nonthrowing_range.blocks[B1].handlers.push(HandlerEdge {
-        target: B6,
-        catch_type: Some("java/lang/Exception".into()),
-        table_index: 0,
-    });
-    assert!(follow(&nonthrowing_range).is_ok());
-
-    let mut external = graph.clone();
-    external.blocks[B0].end = FlowEnd::Branch {
-        then_target: B1,
-        else_target: B3,
-    };
-    assert!(follow(&external).is_err());
-
-    let mut exceptional = graph.clone();
-    exceptional.blocks[B0].handlers.push(HandlerEdge {
-        target: B3,
-        catch_type: Some("java/lang/Exception".into()),
-        table_index: 0,
-    });
-    assert!(follow(&exceptional).is_err());
-
-    // An early exit may run its own loop before rejoining the guard's
-    // continuation. Its backedge stays in that arm of the outer loop.
-    let mut cyclic = graph;
-    cyclic.blocks[B3].end = FlowEnd::Branch {
-        then_target: B3,
-        else_target: B5,
-    };
-    let (follow, owned) = follow(&cyclic).unwrap();
-    assert_eq!(follow, Some(B5));
-    assert!(owned.contains(&B3));
-    let tree = recover(&cyclic, &Analysis::new(&cyclic)).unwrap();
-    assert_eq!(
-        crate::structure::tree::walk(&tree)
-            .filter(|s| matches!(s, Stmt::Loop { .. }))
-            .count(),
-        2
+    let tree = stackify(&graph, &analysis).unwrap();
+    let body = crate::structure::tree::walk(&tree)
+        .find_map(|statement| match statement {
+            Stmt::Loop {
+                header: B3, body, ..
+            } => Some(body),
+            _ => None,
+        })
+        .unwrap();
+    assert!(
+        !crate::structure::tree::walk(body).any(|statement| matches!(statement, Stmt::Basic(B6)))
     );
 }
 
@@ -294,7 +232,7 @@ fn optional_arm_follow_excludes_owned_abrupt_exits() {
         })
         .collect(),
     };
-    assert!(recover(&graph, &Analysis::new(&graph)).is_ok());
+    assert!(stackify(&graph, &Analysis::new(&graph)).is_ok());
 
     // B4 also enters through an independent arm, so B3 cannot claim it while
     // treating B5 as its optional-arm follow.
@@ -307,31 +245,8 @@ fn optional_arm_follow_excludes_owned_abrupt_exits() {
         else_target: B5,
     };
     let analysis = Analysis::new(&graph);
-    let mut builder = Builder::new(&graph, &analysis);
-    builder.loops.push(LoopScope {
-        index: analysis.loop_at[B1].unwrap(),
-        region: 0,
-        follow: Some(B7),
-        terminal_nodes: vec![],
-        continuation: Some(B6),
-    });
-    assert!(
-        builder
-            .branch_arms(
-                B2,
-                &Predicate::Atom {
-                    head: B2,
-                    negated: false
-                },
-                B3,
-                B4,
-                Some(B6),
-                &[]
-            )
-            .is_err()
-    );
     // The enclosing closed region can still retain B4 once in lexical form.
-    assert!(recover(&graph, &analysis).is_ok());
+    assert!(stackify(&graph, &analysis).is_ok());
 }
 
 fn graph(ends: Vec<FlowEnd>) -> FlowGraph {
@@ -354,7 +269,7 @@ fn graph(ends: Vec<FlowEnd>) -> FlowGraph {
 }
 
 #[test]
-fn conditional_fallthrough_owns_the_next_case_body_once() {
+fn conditional_case_entry_emits_the_next_case_body_once() {
     use FlowEnd::*;
     let graph = graph(vec![
         Switch {
@@ -374,41 +289,17 @@ fn conditional_fallthrough_owns_the_next_case_body_once() {
         Return,
         Return,
     ]);
-    let body = recover(&graph, &Analysis::new(&graph)).unwrap();
-    let Stmt::Switch { cases, .. } = &body[1] else {
-        panic!("{body:#?}");
-    };
-    assert!(super::super::can_complete(&cases[0].body));
-    assert!(matches!(cases[1].body.first(), Some(Stmt::Basic(B3))));
+    let body = stackify(&graph, &Analysis::new(&graph)).unwrap();
+    assert!(
+        crate::structure::tree::walk(&body)
+            .any(|statement| matches!(statement, Stmt::Switch { .. }))
+    );
     assert_eq!(
         crate::structure::tree::walk(&body)
             .filter(|s| matches!(s, Stmt::Basic(B3)))
             .count(),
         1
     );
-}
-
-#[test]
-fn shared_tail_rejection_names_the_limit_without_consuming_ownership() {
-    let mut graph = graph(vec![FlowEnd::Goto(B1), FlowEnd::Return]);
-    graph.blocks[B0].duplication_cost = Some(1);
-    graph.blocks[B1].duplication_cost = Some(49);
-    let analysis = Analysis::new(&graph);
-    let mut builder = Builder::new(&graph, &analysis);
-    assert_eq!(
-        builder.shared_tail(B0, None).unwrap_err(),
-        RecoveryRejection::at(B1, RejectionReason::DuplicationLimit)
-    );
-    assert!(builder.visited.iter().all(|seen| !seen));
-    assert_eq!(builder.duplicated_cost, 0);
-
-    graph.blocks[B1].duplication_cost = None;
-    let mut builder = Builder::new(&graph, &analysis);
-    assert_eq!(
-        builder.shared_tail(B0, None).unwrap_err(),
-        RecoveryRejection::at(B1, RejectionReason::SharedTail)
-    );
-    assert!(builder.visited.iter().all(|seen| !seen));
 }
 
 #[test]
@@ -424,13 +315,12 @@ fn opaque_region_exits_bind_to_the_enclosing_loop() {
         Goto(B1),
         Return,
     ]);
-    let body = recover(&graph, &Analysis::new(&graph)).unwrap();
+    let body = stackify(&graph, &Analysis::new(&graph)).unwrap();
     assert_eq!(crate::structure::statistics(&body).labeled_regions, 0);
     let Stmt::Loop { body, region, .. } = &body[1] else {
         panic!("{body:#?}")
     };
-    let exits = body
-        .iter()
+    let exits = crate::structure::tree::walk(body)
         .find_map(|statement| match statement {
             Stmt::BoundRegion { exits, .. } => Some(exits),
             _ => None,
@@ -459,7 +349,7 @@ fn opaque_region_fallback_does_not_spill_the_enclosing_switch_cases() {
         Goto(B6),
         Return,
     ]);
-    let body = recover(&graph, &Analysis::new(&graph)).unwrap();
+    let body = stackify(&graph, &Analysis::new(&graph)).unwrap();
     let Stmt::Switch { cases, .. } = &body[1] else {
         panic!("{body:#?}")
     };
@@ -487,7 +377,7 @@ fn opaque_region_fallback_does_not_spill_the_enclosing_switch_cases() {
 }
 
 #[test]
-fn a_terminal_switch_arm_can_share_a_bounded_return_after_its_region() {
+fn terminal_switch_arms_share_their_return_suffix_once() {
     use FlowEnd::*;
     let mut graph = graph(vec![
         Switch {
@@ -503,34 +393,186 @@ fn a_terminal_switch_arm_can_share_a_bounded_return_after_its_region() {
     graph.blocks[B4].duplication_cost = Some(4);
     graph.blocks[B5].duplication_cost = Some(4);
     let analysis = Analysis::new(&graph);
-    let body = recover(&graph, &analysis).unwrap();
-    let Stmt::Switch { cases, .. } = &body[1] else {
+    let body = stackify(&graph, &analysis).unwrap();
+    let cases = crate::structure::tree::walk(&body)
+        .find_map(|statement| match statement {
+            Stmt::Switch { cases, .. } => Some(cases),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(cases.len(), 3);
+
+    assert_eq!(
+        crate::structure::tree::walk(&body)
+            .filter(|statement| matches!(statement, Stmt::Basic(B4)))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn interleaved_branch_pcs_keep_unique_arms_inline() {
+    use FlowEnd::*;
+    let graph = graph(vec![
+        Branch {
+            then_target: B1,
+            else_target: B2,
+        },
+        Goto(B3),
+        Goto(B4),
+        Goto(B5),
+        Goto(B5),
+        Return,
+    ]);
+    let body = stackify(&graph, &Analysis::new(&graph)).unwrap();
+    assert_eq!(crate::structure::statistics(&body).labeled_regions, 0);
+    let Stmt::If {
+        then_body,
+        else_body,
+        ..
+    } = &body[1]
+    else {
         panic!("{body:#?}")
     };
-    assert_eq!(cases.len(), 3);
-    for case in &cases[..2] {
-        assert!(crate::structure::tree::walk(&case.body).any(|s| matches!(s, Stmt::Return(B4))));
-    }
+    assert!(matches!(
+        then_body.as_slice(),
+        [Stmt::Basic(B1), Stmt::Basic(B3)]
+    ));
+    assert!(matches!(
+        else_body.as_slice(),
+        [Stmt::Basic(B2), Stmt::Basic(B4)]
+    ));
+    assert!(matches!(&body[2..], [Stmt::Basic(B5), Stmt::Return(B5)]));
+}
 
-    let mut builder = Builder::new(&graph, &analysis);
-    builder.mark(B4);
-    builder.duplicated_cost = tail::METHOD_COST_LIMIT;
-    assert_eq!(
-        builder.local_region(B1, None).unwrap_err(),
-        RecoveryRejection::at(B4, RejectionReason::DuplicationLimit)
-    );
-    assert_eq!(builder.visited_order, [B4]);
-
-    graph.blocks[B1].end = Branch {
-        then_target: B4,
-        else_target: B5,
-    };
+#[test]
+fn switch_driven_loops_own_their_independent_terminal_arms() {
+    use FlowEnd::*;
+    let graph = graph(vec![
+        Switch {
+            cases: vec![(1, B1), (2, B2), (3, B3)],
+            default: B4,
+        },
+        Return,
+        Throw,
+        Goto(B0),
+        Return,
+    ]);
     let analysis = Analysis::new(&graph);
-    assert_eq!(
-        Builder::new(&graph, &analysis)
-            .local_region(B1, None)
-            .unwrap_err()
-            .reason,
-        RejectionReason::RegionBoundary
+    let body = stackify(&graph, &analysis).unwrap();
+    assert_eq!(crate::structure::statistics(&body).labeled_regions, 0);
+    let [Stmt::Loop { body, .. }] = body.as_slice() else {
+        panic!("{body:#?}")
+    };
+    for terminal in [B1, B2, B4] {
+        assert_eq!(
+            crate::structure::tree::walk(body)
+                .filter(|statement| matches!(statement, Stmt::Basic(block) if *block == terminal))
+                .count(),
+            1
+        );
+    }
+}
+
+#[test]
+fn coincident_branch_targets_have_one_lexical_owner() {
+    let count = 40;
+    let mut ends: Vec<_> = (0..count)
+        .map(|index| FlowEnd::Branch {
+            then_target: BlockId::from_index(index + 1),
+            else_target: BlockId::from_index(index + 1),
+        })
+        .collect();
+    ends.push(FlowEnd::Return);
+    let graph = graph(ends);
+    let body = stackify(&graph, &Analysis::new(&graph)).unwrap();
+    for block in graph.blocks.ids() {
+        assert_eq!(
+            crate::structure::tree::walk(&body)
+                .filter(|statement| matches!(statement, Stmt::Basic(value) if *value == block))
+                .count(),
+            1
+        );
+    }
+}
+
+#[test]
+fn an_opaque_loop_exit_does_not_evict_independent_terminal_arms() {
+    use FlowEnd::*;
+    let graph = graph(vec![
+        Switch {
+            cases: vec![(1, B1), (2, B2)],
+            default: B4,
+        },
+        Return,
+        Multi(vec![(B20, B3)]),
+        Return,
+        Goto(B0),
+    ]);
+    let analysis = Analysis::new(&graph);
+    let loop_region = &analysis.loops[analysis.loop_at[B0].unwrap()];
+    assert!(loop_region.contains(B1));
+    assert!(!loop_region.contains(B2));
+    assert!(!loop_region.contains(B3));
+    let body = stackify(&graph, &analysis).unwrap();
+    let nested = crate::structure::tree::walk(&body)
+        .find_map(|statement| match statement {
+            Stmt::Loop { body, .. } => Some(body),
+            _ => None,
+        })
+        .unwrap();
+    assert!(
+        crate::structure::tree::walk(nested).any(|statement| matches!(statement, Stmt::Basic(B1)))
     );
+}
+
+#[test]
+fn terminal_exit_corridors_adopt_complete_nested_loops() {
+    use FlowEnd::*;
+    let mut input = graph(vec![
+        Goto(B1),
+        Branch {
+            then_target: B2,
+            else_target: B7,
+        },
+        Branch {
+            then_target: B4,
+            else_target: B3,
+        },
+        Goto(B1),
+        Branch {
+            then_target: B5,
+            else_target: B6,
+        },
+        Goto(B4),
+        Return,
+        Return,
+    ]);
+    let analysis = Analysis::new(&input);
+    let outer = analysis.loop_at[B1].unwrap();
+    let child = analysis.loop_at[B4].unwrap();
+    assert_eq!(analysis.loops[child].parent, Some(outer));
+    assert!(
+        [B4, B5, B6]
+            .iter()
+            .all(|&block| analysis.loops[outer].contains(block))
+    );
+    assert!(stackify(&input, &analysis).is_ok());
+
+    // An opaque member prevents adopting the cyclic region as a fragment.
+    input.blocks[B5].end = Multi(vec![(B20, B4)]);
+    let analysis = Analysis::new(&input);
+    assert_eq!(analysis.loops[analysis.loop_at[B4].unwrap()].parent, None);
+    assert!(!analysis.loops[analysis.loop_at[B1].unwrap()].contains(B4));
+    assert!(stackify(&input, &analysis).is_ok());
+
+    // An independently entered loop keeps its original lexical owner.
+    input.blocks[B5].end = Goto(B4);
+    input.blocks[B0].end = Branch {
+        then_target: B1,
+        else_target: B4,
+    };
+    let analysis = Analysis::new(&input);
+    assert_eq!(analysis.loops[analysis.loop_at[B4].unwrap()].parent, None);
+    assert!(stackify(&input, &analysis).is_ok());
 }

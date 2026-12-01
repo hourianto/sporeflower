@@ -154,7 +154,12 @@ fn protected_prefixes_preserve_effect_order_handlers_values_and_loop_entries() {
     let start = source.find("static int store(").unwrap();
     let end = start + source[start..].find("\n    }").unwrap();
     let store = &source[start..end];
-    assert!(store.contains("++] = ProtectedPrefix.effect("), "{store}");
+    assert!(store.contains("] = ProtectedPrefix.effect("), "{store}");
+    let update = store.find("++").or_else(|| store.find(" + 1;")).unwrap();
+    assert!(
+        update < store.find("ProtectedPrefix.effect(").unwrap(),
+        "{store}"
+    );
     compile(&source_path, &rebuilt);
     let expected = checked(
         Command::new(crate::common::java())

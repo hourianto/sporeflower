@@ -1,28 +1,9 @@
-//! Case-edge literal placement should expose source switch fallthrough while
-//! preserving selector effects, old values observed by handlers, and loop reset.
+//! Switch literals preserve selector effects, old values observed by handlers,
+//! and loop resets, whether cases share a suffix or end with explicit breaks.
 //! Exact default destinations never need explicit source case labels.
 use crate::common::checked_stdout as checked;
-use sporeflower::{
-    classfile::ClassFile,
-    ir,
-    structure::{self, Stmt},
-};
+use sporeflower::{classfile::ClassFile, ir, structure};
 use std::{fs, path::Path, process::Command};
-
-fn has_fallthrough(body: &[Stmt]) -> bool {
-    body.iter().any(|statement| match statement {
-        Stmt::Switch { cases, .. } => cases.windows(2).any(|pair| {
-            pair[0].keys.contains(&32)
-                && pair[1].keys.contains(&17)
-                && pair[0]
-                    .body
-                    .iter()
-                    .all(|statement| matches!(statement, Stmt::Basic(_)))
-        }),
-        Stmt::Loop { body, .. } | Stmt::Label { body, .. } => has_fallthrough(body),
-        _ => false,
-    })
-}
 
 fn execute(classes: &Path) -> Vec<u8> {
     checked(
@@ -34,7 +15,7 @@ fn execute(classes: &Path) -> Vec<u8> {
 }
 
 #[test]
-fn literal_default_exposes_fallthrough_and_preserves_effects() {
+fn literal_default_preserves_case_effects_and_results() {
     let work = tempfile::tempdir().unwrap();
     let original = work.path().join("original");
     let source = work.path().join("source");
@@ -59,8 +40,7 @@ fn literal_default_exposes_fallthrough_and_preserves_effects() {
         let ir = ir::decompile_method(&class, method).unwrap();
         let prepared = structure::PreparedIr::new(ir);
         let tree = structure::structure(&prepared).unwrap();
-        assert!(has_fallthrough(&tree.body), "{name}: {tree:#?}");
-        assert_eq!(tree.statistics.labeled_regions, 0, "{name}: {tree:#?}");
+        assert_eq!(tree.statistics.dispatch_regions, 0, "{name}: {tree:#?}");
     }
     let expected = execute(&original);
     assert_eq!(expected.iter().filter(|&&byte| byte == b'\n').count(), 92);

@@ -12,12 +12,14 @@ pub(super) fn lower(
     context: &LoweringContext<'_, '_>,
     ir: &mut MethodIr,
     mut selection: Selection,
+    liveness: &LocalLiveness,
     handler_prefixes: &mut BTreeMap<BlockId, Vec<Statement>>,
 ) -> Result<AllocationHelper> {
     let site = &selection.site;
     let mut normal_exports = selection.exports.clone();
-    if let Some(Statement::Assign { local, value }) =
-        ir.blocks[selection.shape.end].statements.get(selection.end)
+    if let Some(Statement::Assign { local, value }) = ir.blocks[selection.shape.end]
+        .statements
+        .get(selection.shape.occurrence)
         && *value == ValueUse::Definition(selection.value)
     {
         // The constructor result commits after the helper's argument writes.
@@ -26,7 +28,9 @@ pub(super) fn lower(
         normal_exports.remove(local);
     }
     if !selection.exports.is_empty() {
-        let root = ir.blocks[selection.shape.end].statements.get(selection.end);
+        let root = ir.blocks[selection.shape.end]
+            .statements
+            .get(selection.shape.occurrence);
         ensure!(
             matches!(root, Some(Statement::Assign { value: ValueUse::Definition(value), .. } | Statement::Eval(value)) if *value == selection.value),
             "external allocation {} at {} needs live-output transport through a containing expression",
@@ -48,7 +52,6 @@ pub(super) fn lower(
         .collect();
     let mut exceptional_exports = BTreeMap::new();
     if !handlers.is_empty() && !selection.exports.is_empty() {
-        let liveness = LocalLiveness::analyze(ir)?;
         for handler in handlers {
             let mut live = liveness.at_handler(ir, handler);
             if let Some(prefix) = handler_prefixes.get(&handler) {
@@ -63,10 +66,6 @@ pub(super) fn lower(
             }
         }
     }
-    // A conditional write must preserve the incoming value on the untaken arm.
-    selection
-        .inputs
-        .extend(selection.exports.difference(&selection.definite).copied());
     let carrier = Carrier::new(
         carrier_name(context, site.pc),
         selection.parameters.clone(),
@@ -80,11 +79,6 @@ pub(super) fn lower(
         context.member,
         site.pc,
     );
-    let all_locals = selection
-        .inputs
-        .union(&selection.written)
-        .copied()
-        .collect();
     // Build the caller's state operand before extraction borrows the graph.
     // These values execute only when the completed helper call is installed.
     let caller_state_local = ir.locals.next_id();
@@ -119,8 +113,7 @@ pub(super) fn lower(
     );
     let mut region = Region::new(
         ir,
-        &selection.inputs,
-        &all_locals,
+        &selection,
         selection.parameters[0].clone(),
         context
             .cx
@@ -129,7 +122,6 @@ pub(super) fn lower(
             .capture(context.member.class)
             .is_some(),
     )?;
-    region.prepare_shape(&selection.shape);
     let slot = u16::from(region.instance)
         + region
             .captured
@@ -162,7 +154,7 @@ pub(super) fn lower(
             region.copy.reference(local),
         ));
     }
-    region.clone_blocks(&selection.shape)?;
+    region.clone_blocks(&selection.blocks)?;
     initializations.append(&mut region.ir.blocks[helper_entry].statements);
     region.ir.blocks[helper_entry].statements = initializations;
     let helper_end = region.copy.blocks[&selection.shape.end];

@@ -215,6 +215,7 @@ impl Producer<'_, '_> {
                     result
                 }
             }
+            _ => Facts::default(),
         }
     }
 

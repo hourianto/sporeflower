@@ -47,6 +47,12 @@ public class ConditionalAllocationOrder {
         return selected ? new ConditionalAllocated(value = effect(1), value) : null;
     }
 
+    static Object insideCondition(boolean selected) {
+        if (!selected) return null;
+        int value;
+        return new ConditionalAllocated((value = effect(1)) > 0 ? value : effect(4), value);
+    }
+
     static Object combine(int value, Object created) {
         effect(6);
         return created;
@@ -73,6 +79,7 @@ public class ConditionalAllocationOrder {
             else if (args[0].equals("single")) value = beforeSingle(selected);
             else if (args[0].equals("nested")) value = beforeNested(selected);
             else if (args[0].equals("reordered")) value = reorderedAllocation(selected);
+            else if (args[0].equals("condition")) value = insideCondition(selected);
             else value = insideShared(selected);
             System.out.println(value == null ? "empty" : "created");
         } catch (RuntimeException caught) {

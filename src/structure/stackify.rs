@@ -1,16 +1,38 @@
-//! A structural fallback for reducible graphs. Forward jumps become lexical
-//! exits; backedges become loop continues. It requires no runtime state.
+//! Structure reducible graphs using dominator-owned joins and natural loops.
+//! Unique-entry branch and switch arms are emitted directly in their owner.
 
 use super::analysis::Analysis;
 use super::attempt::{RecoveryRejection, RecoveryResult, RejectionReason};
 use super::{BlockId, FlowEnd, FlowGraph, RegionId, Stmt, SwitchCase};
 use crate::index::IdVec;
+use crate::ir::{MethodIr, Statement, Terminator, local_effects};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[cfg(test)]
+mod graph_tests;
 #[cfg(test)]
 mod scope_tests;
 #[cfg(test)]
 mod switch_tests;
+
+pub(crate) fn is_loop_update(ir: &MethodIr, block: BlockId, may_throw: bool) -> bool {
+    let block = &ir.blocks[block];
+    if may_throw || !matches!(block.terminator, Terminator::Goto(_)) {
+        return false;
+    }
+    let [statement @ Statement::Assign { local, .. }] = block.statements.as_slice() else {
+        return false;
+    };
+    if ir.locals[*local].is_this {
+        return false;
+    }
+    let effect = local_effects::statement(ir, statement, false);
+    let mut reads = BTreeSet::new();
+    effect.reads_before_writes(&mut reads, &mut BTreeSet::new());
+    let mut writes = Vec::new();
+    effect.writes(&mut |local| writes.push(local));
+    reads.contains(local) && writes == [*local]
+}
 
 #[derive(Clone, Copy)]
 enum Item {
@@ -23,6 +45,7 @@ struct LoopScope {
     header: BlockId,
     region: RegionId,
     follow: Option<BlockId>,
+    continuation: Option<BlockId>,
 }
 
 struct Builder<'a> {
@@ -59,6 +82,7 @@ impl Builder<'_> {
 
     fn level(&mut self, parent: Option<usize>) -> RecoveryResult<Vec<Stmt>> {
         let n = self.graph.blocks.len();
+        let continuation = parent.and_then(|_| self.scopes.last().unwrap().continuation);
         let mut item_for: IdVec<BlockId, _> = vec![usize::MAX; n].into();
         let mut items = Vec::new();
         for (index, lp) in self.analysis.loops.iter().enumerate() {
@@ -72,6 +96,7 @@ impl Builder<'_> {
         }
         for (node, slot) in item_for.iter_enumerated_mut() {
             if !self.analysis.reachable[node]
+                || Some(node) == continuation
                 || parent.is_some_and(|index| !self.analysis.loops[index].contains(node))
             {
                 continue;
@@ -89,7 +114,7 @@ impl Builder<'_> {
                 continue;
             }
             for &target in &self.analysis.successors[node] {
-                if Some(target) == parent_header {
+                if Some(target) == parent_header || Some(target) == continuation {
                     continue;
                 }
                 let destination = item_for[target];
@@ -110,6 +135,7 @@ impl Builder<'_> {
                 indegree[target] += 1;
             }
         }
+        let incoming = indegree.clone();
         let head_of = |item: Item| match item {
             Item::Block(block) => block,
             Item::Loop(index) => self.analysis.loops[index].header,
@@ -149,96 +175,197 @@ impl Builder<'_> {
                 RejectionReason::RegionBoundary,
             ));
         }
-        let mut position = vec![0; count];
-        for (index, &item) in order.iter().enumerate() {
-            position[item] = index;
+        // Collapse natural loops first, then give each forward merge to its
+        // immediate dominator. Unique-entry children are emitted in their
+        // branch arm instead of competing in a flat bytecode-PC ordering.
+        let mut inline = vec![false; count];
+        let mut merges = vec![Vec::new(); count];
+        for &item in order.iter().skip(1) {
+            let mut dominator = self.analysis.dom.idom[head_of(items[item])].unwrap();
+            while item_for[dominator] == item {
+                dominator = self.analysis.dom.idom[dominator].unwrap();
+            }
+            let owner = item_for[dominator];
+            if owner == usize::MAX {
+                return Err(RecoveryRejection::at(
+                    head_of(items[item]),
+                    RejectionReason::RegionBoundary,
+                ));
+            }
+            inline[item] = incoming[item] == 1
+                && matches!(items[owner], Item::Block(block) if match self.graph.blocks[block].end {
+                    FlowEnd::Multi(_) => false,
+                    FlowEnd::Branch { then_target, else_target } => then_target != else_target,
+                    _ => true,
+                });
+            if !inline[item] {
+                merges[owner].push(item);
+            }
         }
-        // A forward exit needs a scope from its earliest source to its target,
-        // not from the beginning of the method. Wrapping the whole prefix at
-        // every target gives a sequence of unrelated branches linear nesting
-        // depth (and quadratic recursive work in the source writer).
-        let mut starts = vec![None; count];
-        for (source, targets) in edges.iter().enumerate() {
-            for &target in targets {
-                if position[target] != position[source] + 1 {
-                    let start = &mut starts[position[target]];
-                    *start = Some(
-                        start.map_or(position[source], |old: usize| old.min(position[source])),
-                    );
+        enum Work {
+            Node(usize, Option<BlockId>),
+            Code(usize, Option<BlockId>),
+            Edge(BlockId, Option<BlockId>),
+            Join(Vec<(BlockId, RegionId)>),
+            Finish(BlockId, Option<RegionId>, Vec<BlockId>),
+        }
+        let mut work = vec![Work::Node(order[0], None)];
+        let mut results: Vec<Vec<Stmt>> = Vec::new();
+        while let Some(task) = work.pop() {
+            match task {
+                Work::Node(item, next) => {
+                    let children = &merges[item];
+                    let scopes: Vec<_> = children
+                        .iter()
+                        .map(|&child| {
+                            let head = head_of(items[child]);
+                            let region = self.region();
+                            self.labels.insert(head, region);
+                            (head, region)
+                        })
+                        .collect();
+                    work.push(Work::Join(scopes));
+                    for (index, &child) in children.iter().enumerate().rev() {
+                        let follow = children
+                            .get(index + 1)
+                            .map(|&child| head_of(items[child]))
+                            .or(next);
+                        work.push(Work::Node(child, follow));
+                    }
+                    work.push(Work::Code(
+                        item,
+                        children
+                            .first()
+                            .map(|&child| head_of(items[child]))
+                            .or(next),
+                    ));
+                }
+                Work::Join(scopes) => {
+                    let mut children = results
+                        .split_off(results.len() - scopes.len() - 1)
+                        .into_iter();
+                    let mut body = children.next().unwrap();
+                    for ((head, region), child) in scopes.into_iter().zip(children) {
+                        self.labels.remove(&head);
+                        body = vec![Stmt::Label { region, body }];
+                        body.extend(child);
+                    }
+                    results.push(body);
+                }
+                Work::Edge(target, next) => {
+                    let item = item_for[target];
+                    if item != usize::MAX && inline[item] {
+                        work.push(Work::Node(item, next));
+                    } else {
+                        results.push(self.transfer(target, next)?);
+                    }
+                }
+                Work::Code(item, next) => match items[item] {
+                    Item::Loop(index) => {
+                        let head = head_of(items[item]);
+                        let region = self.region();
+                        let continuation = self.owned_continuation(index);
+                        let follow = match self.analysis.loops[index].exits.as_slice() {
+                            [follow] => Some(*follow),
+                            _ => self.analysis.loop_guard(self.graph, index).or(next),
+                        };
+                        self.scopes.push(LoopScope {
+                            header: head,
+                            region,
+                            follow,
+                            continuation,
+                        });
+                        let mut inner = self.level(Some(index))?;
+                        self.scopes.pop();
+                        if matches!(inner.last(), Some(Stmt::Continue { header }) if *header == head)
+                        {
+                            inner.pop();
+                        }
+                        let mut body = vec![Stmt::Loop {
+                            region,
+                            header: head,
+                            continuation,
+                            body: inner,
+                        }];
+                        if let Some(follow) = follow {
+                            body.extend(self.transfer(follow, next)?);
+                        }
+                        results.push(body);
+                    }
+                    Item::Block(block) => {
+                        let end = &self.graph.blocks[block].end;
+                        let targets = match end {
+                            FlowEnd::Switch { cases, default } => {
+                                SwitchCase::by_target(cases, *default).into_keys().collect()
+                            }
+                            FlowEnd::Multi(exits) => {
+                                exits.iter().map(|&(_, target)| target).collect()
+                            }
+                            FlowEnd::Branch {
+                                then_target,
+                                else_target,
+                            } => vec![*then_target, *else_target],
+                            _ => end.successors(),
+                        };
+                        let region = matches!(end, FlowEnd::Switch { .. }).then(|| self.region());
+                        work.push(Work::Finish(block, region, targets.clone()));
+                        for target in targets.into_iter().rev() {
+                            work.push(Work::Edge(target, next));
+                        }
+                    }
+                },
+                Work::Finish(block, region, targets) => {
+                    let mut arms = results.split_off(results.len() - targets.len()).into_iter();
+                    let mut body = vec![Stmt::Basic(block)];
+                    match &self.graph.blocks[block].end {
+                        FlowEnd::Goto(_) => body.extend(arms.next().unwrap()),
+                        FlowEnd::Return => body.push(Stmt::Return(block)),
+                        FlowEnd::Throw => body.push(Stmt::Throw(block)),
+                        FlowEnd::Unreachable => body.push(Stmt::Unreachable(block)),
+                        FlowEnd::Multi(exits) => {
+                            body = vec![Stmt::BoundRegion {
+                                head: block,
+                                exits: exits
+                                    .iter()
+                                    .zip(arms)
+                                    .map(|(&(logical, _), body)| (logical, body))
+                                    .collect(),
+                            }];
+                        }
+                        FlowEnd::Branch { .. } => body.push(super::predicates::fold_if(
+                            super::Predicate::Atom {
+                                head: block,
+                                negated: false,
+                            },
+                            arms.next().unwrap(),
+                            arms.next().unwrap(),
+                        )),
+                        FlowEnd::Switch { cases, default } => {
+                            let region = region.unwrap();
+                            let cases = SwitchCase::by_target(cases, *default)
+                                .into_iter()
+                                .zip(arms)
+                                .map(|((_, mut case), mut body)| {
+                                    if super::can_complete(&body) {
+                                        body.push(Stmt::Break { target: region });
+                                    }
+                                    case.body = body;
+                                    case
+                                })
+                                .collect();
+                            body.push(Stmt::Switch {
+                                region,
+                                head: block,
+                                cases,
+                            });
+                        }
+                    }
+                    results.push(body);
                 }
             }
         }
-        // Lexical scopes must be disjoint or nested. When two intervals cross,
-        // extend the later-ending one to contain the earlier one. The stack
-        // holds the maximal preceding intervals; each is visited at most twice.
-        let mut intervals: Vec<(usize, usize)> = Vec::new();
-        for (end, start) in starts.iter_mut().enumerate() {
-            let Some(mut begin) = *start else { continue };
-            while intervals
-                .last()
-                .is_some_and(|&(_, prior_end)| prior_end > begin)
-            {
-                begin = begin.min(intervals.pop().unwrap().0);
-            }
-            *start = Some(begin);
-            intervals.push((begin, end));
-        }
-        let old_labels = self.labels.clone();
-        let mut opening = vec![Vec::new(); count];
-        for (end, start) in starts.into_iter().enumerate() {
-            if let Some(start) = start {
-                let region = self.region();
-                self.labels.insert(head_of(items[order[end]]), region);
-                opening[start].push((end, region));
-            }
-        }
-        let mut body = Vec::new();
-        let mut scopes: Vec<(usize, RegionId, Vec<Stmt>)> = Vec::new();
-        for (position, &item_index) in order.iter().enumerate() {
-            let item = items[item_index];
-            let head = head_of(item);
-            if scopes.last().is_some_and(|&(end, _, _)| end == position) {
-                let (_, region, mut outer) = scopes.pop().unwrap();
-                outer.push(Stmt::Label { region, body });
-                body = outer;
-            }
-            for &(end, region) in opening[position].iter().rev() {
-                scopes.push((end, region, std::mem::take(&mut body)));
-            }
-            let next = order.get(position + 1).map(|&index| head_of(items[index]));
-            match item {
-                Item::Loop(index) => {
-                    let region = self.region();
-                    let follow = match self.analysis.loops[index].exits.as_slice() {
-                        [follow] => Some(*follow),
-                        _ => next,
-                    };
-                    self.scopes.push(LoopScope {
-                        header: head,
-                        region,
-                        follow,
-                    });
-                    let mut inner = self.level(Some(index))?;
-                    self.scopes.pop();
-                    if matches!(inner.last(), Some(Stmt::Continue { header }) if *header == head) {
-                        inner.pop();
-                    }
-                    body.push(Stmt::Loop {
-                        region,
-                        header: head,
-                        continuation: None,
-                        body: inner,
-                    });
-                    if let Some(follow) = follow {
-                        body.extend(self.transfer(follow, next)?);
-                    }
-                }
-                Item::Block(block) => self.block(block, next, &mut body)?,
-            }
-        }
-        debug_assert!(scopes.is_empty());
-        self.labels = old_labels;
-        Ok(body)
+        debug_assert_eq!(results.len(), 1);
+        Ok(results.pop().unwrap())
     }
 
     fn transfer(&self, target: BlockId, next: Option<BlockId>) -> RecoveryResult<Vec<Stmt>> {
@@ -246,19 +373,19 @@ impl Builder<'_> {
             return Ok(Vec::new());
         }
         for scope in self.scopes.iter().rev() {
-            if target == scope.header {
-                return Ok(vec![Stmt::Continue { header: target }]);
+            if target == scope.header || Some(target) == scope.continuation {
+                return Ok(vec![Stmt::Continue {
+                    header: scope.header,
+                }]);
             }
-        }
-        if let Some(&region) = self.labels.get(&target) {
-            return Ok(vec![Stmt::Break { target: region }]);
-        }
-        for scope in self.scopes.iter().rev() {
             if Some(target) == scope.follow {
                 return Ok(vec![Stmt::Break {
                     target: scope.region,
                 }]);
             }
+        }
+        if let Some(&region) = self.labels.get(&target) {
+            return Ok(vec![Stmt::Break { target: region }]);
         }
         Err(RecoveryRejection::at(
             target,
@@ -266,67 +393,26 @@ impl Builder<'_> {
         ))
     }
 
-    fn block(
-        &mut self,
-        block: BlockId,
-        next: Option<BlockId>,
-        body: &mut Vec<Stmt>,
-    ) -> RecoveryResult<()> {
-        if let FlowEnd::Multi(exits) = &self.graph.blocks[block].end {
-            let exits: RecoveryResult<Vec<_>> = exits
+    fn owned_continuation(&self, index: usize) -> Option<BlockId> {
+        let lp = &self.analysis.loops[index];
+        let mut backedges = self.analysis.predecessors[lp.header]
+            .iter()
+            .copied()
+            .filter(|&source| lp.contains(source));
+        let latch = backedges.next()?;
+        if backedges.next().is_some()
+            || latch == lp.header
+            || self.analysis.handler_entries[latch]
+            || !self.graph.blocks[latch].is_loop_update
+            || !self.graph.blocks[latch].handlers.is_empty()
+            || !matches!(self.graph.blocks[latch].end, FlowEnd::Goto(target) if target == lp.header)
+            || self.analysis.predecessors[latch]
                 .iter()
-                .map(|&(logical, target)| {
-                    self.transfer(target, next)
-                        .map(|transfer| (logical, transfer))
-                })
-                .collect();
-            body.push(Stmt::BoundRegion {
-                head: block,
-                exits: exits?,
-            });
-            return Ok(());
+                .any(|&source| self.analysis.reachable[source] && !lp.contains(source))
+        {
+            return None;
         }
-        body.push(Stmt::Basic(block));
-        match &self.graph.blocks[block].end {
-            FlowEnd::Goto(target) => body.extend(self.transfer(*target, next)?),
-            FlowEnd::Return => body.push(Stmt::Return(block)),
-            FlowEnd::Throw => body.push(Stmt::Throw(block)),
-            FlowEnd::Unreachable => body.push(Stmt::Unreachable(block)),
-            FlowEnd::Multi(_) => unreachable!(),
-            FlowEnd::Branch {
-                then_target,
-                else_target,
-            } => {
-                let then_body = self.transfer(*then_target, next)?;
-                let else_body = self.transfer(*else_target, next)?;
-                body.push(super::predicates::fold_if(
-                    super::Predicate::Atom {
-                        head: block,
-                        negated: false,
-                    },
-                    then_body,
-                    else_body,
-                ));
-            }
-            FlowEnd::Switch { cases, default } => {
-                let region = self.region();
-                let grouped = SwitchCase::by_target(cases, *default);
-                let mut cases = Vec::new();
-                for (target, mut case) in grouped {
-                    case.body = self.transfer(target, next)?;
-                    if case.body.is_empty() {
-                        case.body.push(Stmt::Break { target: region });
-                    }
-                    cases.push(case);
-                }
-                body.push(Stmt::Switch {
-                    region,
-                    head: block,
-                    cases,
-                });
-            }
-        }
-        Ok(())
+        Some(latch)
     }
 }
 
@@ -344,7 +430,15 @@ pub(super) fn simplify(body: Vec<Stmt>) -> Vec<Stmt> {
 /// Reduce one label after its children have already been normalized. Keeping
 /// this separate from `simplify` avoids revisiting the full descendant tree at
 /// every enclosing label in a shared-handler continuation ladder.
-pub(super) fn simplify_label(region: RegionId, mut body: Vec<Stmt>) -> Vec<Stmt> {
+pub(super) fn simplify_label(region: RegionId, body: Vec<Stmt>) -> Vec<Stmt> {
+    simplify_label_with_ir(region, body, None)
+}
+
+pub(super) fn simplify_label_with_ir(
+    region: RegionId,
+    mut body: Vec<Stmt>,
+    ir: Option<&MethodIr>,
+) -> Vec<Stmt> {
     // A different arm may still need the label. Falling off a terminal
     // catch or conditional arm already reaches it, even in that case.
     let mut tails = vec![&mut body];
@@ -361,237 +455,197 @@ pub(super) fn simplify_label(region: RegionId, mut body: Vec<Stmt>) -> Vec<Stmt>
     if !super::contains_break(&body, region) {
         return body;
     }
-    if let Some(plan) = continuation_plan(&body, &[(region, None)], None, 0, &[]) {
-        return thread_continuation(body, plan, std::collections::VecDeque::new());
-    }
-    // An earlier guard can still need this label even when a terminal switch
-    // can give its shared continuation to one arm and use ordinary breaks.
-    if let Some(index) = body
-        .iter()
-        .rposition(|stmt| matches!(stmt, Stmt::Switch { .. }) && references_region(stmt, region))
-        && super::contains_break(&body[..index], region)
-        && let Some(plan) =
-            continuation_plan(&body[index..], &[(region, None)], Some(region), 0, &[])
-    {
-        let tail = body.split_off(index);
-        body.extend(thread_continuation(
-            tail,
-            plan,
-            std::collections::VecDeque::new(),
-        ));
+    if let Some(threaded) = thread_tail(&body, region, Vec::new(), ir, 0) {
+        return threaded;
     }
     vec![Stmt::Label { region, body }]
 }
 
-/// A lexical destination is either normal completion or a surviving break.
-/// The same substitution owns branch tails, switch fallthrough, and protected
-/// scope exits. Planning borrows the tree; committing moves each suffix once.
-type Destinations = [(RegionId, Option<RegionId>)];
-
-enum ContinuationStep {
-    Keep,
-    Exit(Option<RegionId>),
-    Children {
-        plans: Vec<Vec<ContinuationStep>>,
-        tail: Option<usize>,
-        flatten: bool,
-    },
-    Switch {
-        tail_case: Option<usize>,
-        plans: Vec<Vec<ContinuationStep>>,
-    },
-}
-
-fn continuation_plan<'a>(
-    body: &'a [Stmt],
-    destinations: &Destinations,
-    preserved: Option<RegionId>,
+// Dominator emission already owns ordinary branch and switch bodies. Remaining
+// labels come from shared joins and installed exception regions. Thread only a
+// lexical continuation; never move following work into a loop or protected scope.
+fn thread_tail(
+    body: &[Stmt],
+    region: RegionId,
+    mut tail: Vec<Stmt>,
+    ir: Option<&MethodIr>,
     depth: usize,
-    inherited_tail: &[&'a Stmt],
-) -> Option<Vec<ContinuationStep>> {
-    // Retain iterative labels instead of creating unbounded conditional depth.
+) -> Option<Vec<Stmt>> {
     if depth > 128 {
         return None;
     }
-    let mut plan = Vec::with_capacity(body.len());
-    let mut tail = inherited_tail.to_vec();
     for statement in body.iter().rev() {
-        if let Stmt::Break { target } = statement
-            && let Some(&(_, destination)) = destinations.iter().rev().find(|(r, _)| r == target)
+        if matches!(statement, Stmt::Break { target } if *target == region) {
+            tail.clear();
+            continue;
+        }
+        if !references_region(statement, region) {
+            tail.insert(0, statement.clone());
+            continue;
+        }
+        let mut statement = statement.clone();
+        match &mut statement {
+            Stmt::If {
+                condition,
+                then_body,
+                else_body,
+            } => {
+                if !tail.is_empty()
+                    && super::can_complete(then_body)
+                    && super::can_complete(else_body)
+                {
+                    small_tail_cost(ir?, &tail)?;
+                }
+                let yes = thread_tail(then_body, region, tail.clone(), ir, depth + 1)?;
+                let no = thread_tail(else_body, region, std::mem::take(&mut tail), ir, depth + 1)?;
+                statement = super::predicates::fold_if(condition.clone(), yes, no);
+            }
+            Stmt::Switch {
+                region: owner,
+                cases,
+                ..
+            } => {
+                if !tail.is_empty() {
+                    if !cases.iter().any(|case| case.default)
+                        || tail.iter().any(|s| references_region(s, *owner))
+                    {
+                        return None;
+                    }
+                    let owners: Vec<_> = cases
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(index, case)| {
+                            super::contains_break(&case.body, *owner).then_some(index)
+                        })
+                        .collect();
+                    let split = owners.len() > 1
+                        && cases.iter().all(|case| !super::can_complete(&case.body))
+                        && ir
+                            .and_then(|ir| small_tail_cost(ir, &tail))
+                            .is_some_and(|cost| cost * (owners.len() - 1) <= 32);
+                    if split {
+                        // Every case ends abruptly, so these copies are mutually
+                        // exclusive. Append after the case's protected scopes;
+                        // their handlers must never acquire the shared effects.
+                        for &index in &owners {
+                            let body =
+                                thread_tail(&cases[index].body, *owner, Vec::new(), ir, depth + 1)?;
+                            if !super::can_complete(&body) {
+                                return None;
+                            }
+                            cases[index].body = body;
+                            cases[index].body.extend(tail.iter().cloned());
+                            if super::can_complete(&cases[index].body) {
+                                cases[index].body.push(Stmt::Break { target: *owner });
+                            }
+                        }
+                        tail.clear();
+                    } else {
+                        let mut owner_case = None;
+                        for (index, case) in cases.iter().enumerate() {
+                            let breaks = super::contains_break(&case.body, *owner);
+                            let falls = super::can_complete(&case.body);
+                            if breaks || index + 1 == cases.len() && falls {
+                                if let Some(previous) = owner_case
+                                    && cases[previous + 1..=index].iter().any(|case|
+                                    !case.body.is_empty() && !matches!(case.body.as_slice(), [Stmt::Break { target }] if target == owner)) {
+                                        return None;
+                                }
+                                if falls && index + 1 < cases.len() && !cases[index + 1..].iter().any(|case|
+                                matches!(case.body.as_slice(), [Stmt::Break { target }] if target == owner)) {
+                                return None;
+                            }
+                                if super::tree::walk(&case.body).any(|s| matches!(s,
+                                Stmt::TryFinally { body, cleanup, .. } if !super::can_complete(cleanup) && super::contains_break(body, *owner))) {
+                                return None;
+                            }
+                                owner_case = Some(index);
+                            }
+                        }
+                        let index = owner_case?;
+                        for case in &mut cases[..index] {
+                            case.body = thread_tail(&case.body, *owner, Vec::new(), ir, depth + 1)?;
+                        }
+                        cases[index].body =
+                            thread_tail(&cases[index].body, *owner, Vec::new(), ir, depth + 1)?;
+                        cases[index].body.append(&mut tail);
+                        if super::can_complete(&cases[index].body) {
+                            cases[index].body.push(Stmt::Break { target: *owner });
+                        }
+                    }
+                }
+                for case in cases {
+                    rebind(&mut case.body, region, *owner)?;
+                }
+            }
+            Stmt::Loop {
+                region: owner,
+                body,
+                ..
+            } if tail.is_empty() => rebind(body, region, *owner)?,
+            Stmt::Label { .. } | Stmt::Try { .. } | Stmt::Synchronized { .. }
+                if tail.is_empty() =>
+            {
+                for body in statement.bodies_mut() {
+                    *body = thread_tail(body, region, Vec::new(), ir, depth + 1)?;
+                }
+            }
+            Stmt::TryFinally { body, cleanup, .. }
+                if tail.is_empty() && !super::contains_break(cleanup, region) =>
+            {
+                *body = thread_tail(body, region, Vec::new(), ir, depth + 1)?;
+            }
+            _ => return None,
+        }
+        tail.insert(0, statement);
+    }
+    Some(tail)
+}
+
+fn rebind(body: &mut [Stmt], from: RegionId, to: RegionId) -> Option<()> {
+    for statement in body {
+        if statement
+            .binder()
+            .is_some_and(|binder| binder.region() == from)
         {
-            if destination.is_none() && !tail.is_empty() {
-                return None;
-            }
-            plan.push(ContinuationStep::Exit(destination));
-            if destination.is_some() {
-                tail.push(statement);
-            }
             continue;
         }
-        let active: Vec<_> = destinations
-            .iter()
-            .copied()
-            .filter(|&(region, dest)| {
-                // The prefix still owns this label. A nested switch or loop
-                // would need a second labeled break to reach the new target.
-                !(preserved == Some(region)
-                    && dest.is_some()
-                    && matches!(
-                        statement,
-                        Stmt::Switch { .. } | Stmt::Loop { .. } | Stmt::Dispatch { .. }
-                    ))
-                    && references_region(statement, region)
-            })
-            .collect();
-        if active.is_empty() {
-            plan.push(ContinuationStep::Keep);
-            tail.push(statement);
-            continue;
-        }
-        // Dispatcher exits are not body statements. A new break also cannot
-        // cross a binder that would capture its destination's reused identity.
         if matches!(statement, Stmt::Dispatch { .. })
-            || statement.binder().is_some_and(|binder| {
-                active
-                    .iter()
-                    .any(|&(_, destination)| destination == Some(binder.region()))
-            })
+            || statement
+                .binder()
+                .is_some_and(|binder| binder.region() == to)
+                && references_region(statement, from)
         {
             return None;
         }
-        let completes = active.iter().any(|(_, destination)| destination.is_none());
-        let mut nested = active.clone();
-        let mut tail_child = None;
-        let mut flatten = false;
-        if completes {
-            if let Stmt::Switch { region, cases, .. } = statement {
-                if tail
-                    .iter()
-                    .any(|statement| references_region(statement, *region))
-                {
-                    return None;
-                }
-                // The surviving switch owns outward exits. Its old completion
-                // becomes fallthrough to the one case that owns the suffix.
-                for (_, destination) in &mut nested {
-                    if destination.is_none() {
-                        *destination = Some(*region);
-                    }
-                }
-                let tail_case = if tail.is_empty() {
-                    None
-                } else {
-                    if !cases.iter().any(|case| case.default) {
-                        return None;
-                    }
-                    let mut owner = None;
-                    for (index, case) in cases.iter().enumerate() {
-                        let breaks = super::contains_break(&case.body, *region);
-                        let falls = super::can_complete(&case.body);
-                        let last = index + 1 == cases.len();
-                        if breaks || last && falls {
-                            if let Some(previous) = owner {
-                                // Several entries may name the same completion.
-                                // Earlier cases fall through an empty corridor,
-                                // so the suffix still has one source occurrence.
-                                if cases[previous + 1..=index].iter().any(|case| {
-                                    !case.body.is_empty()
-                                        && !matches!(case.body.as_slice(), [Stmt::Break { target }] if target == region)
-                                }) {
-                                    return None;
-                                }
-                            }
-                            if !last && falls
-                                && !cases[index + 1..].iter().any(|case| {
-                                    matches!(case.body.as_slice(), [Stmt::Break { target }] if target == region)
-                                })
-                            {
-                                return None;
-                            }
-                            if super::tree::walk(&case.body).any(|statement| {
-                                matches!(statement, Stmt::TryFinally { body, cleanup, .. }
-                                    if !super::can_complete(cleanup) && super::contains_break(body, *region))
-                            }) {
-                                return None;
-                            }
-                            owner = Some(index);
-                        }
-                    }
-                    Some(owner?)
-                };
-                let plans = cases
-                    .iter()
-                    .enumerate()
-                    .map(|(index, case)| {
-                        let mut destinations = nested.clone();
-                        if tail_case.is_some_and(|owner| index <= owner) {
-                            destinations.push((*region, None));
-                        }
-                        continuation_plan(&case.body, &destinations, preserved, depth + 1, &[])
-                    })
-                    .collect::<Option<Vec<_>>>()?;
-                plan.push(ContinuationStep::Switch { tail_case, plans });
-                tail.push(statement);
-                continue;
-            }
-            match statement {
-                Stmt::If {
-                    then_body,
-                    else_body,
-                    ..
-                } => {
-                    if !tail.is_empty() {
-                        tail_child = match (
-                            super::can_complete(then_body),
-                            super::can_complete(else_body),
-                        ) {
-                            (true, false) => Some(0),
-                            (false, true) => Some(1),
-                            _ => return None,
-                        };
-                    }
-                }
-                Stmt::Label { region, .. } if tail.is_empty() => {
-                    nested.push((*region, None));
-                    flatten = true;
-                }
-                Stmt::Try { .. } | Stmt::Synchronized { .. } if tail.is_empty() => (),
-                Stmt::TryFinally { cleanup, .. }
-                    if tail.is_empty()
-                        && !active.iter().any(|&(region, destination)| {
-                            destination.is_none() && super::contains_break(cleanup, region)
-                        }) => {}
-                _ => return None,
-            }
+        if let Stmt::Break { target } = statement
+            && *target == from
+        {
+            *target = to;
         }
-        let plans = statement
-            .bodies()
-            .enumerate()
-            .map(|(index, body)| {
-                continuation_plan(
-                    body,
-                    &nested,
-                    preserved,
-                    depth + 1,
-                    if tail_child == Some(index) {
-                        &tail
-                    } else {
-                        &[]
-                    },
-                )
-            })
-            .collect::<Option<Vec<_>>>()?;
-        plan.push(ContinuationStep::Children {
-            plans,
-            tail: tail_child,
-            flatten,
-        });
-        tail.push(statement);
+        for body in statement.bodies_mut() {
+            rebind(body, from, to)?;
+        }
     }
-    Some(plan)
+    Some(())
 }
 
-/// Find free transfer references using the same lexical shadowing as binders.
+fn small_tail_cost(ir: &MethodIr, tail: &[Stmt]) -> Option<usize> {
+    tail.iter().try_fold(0usize, |cost, statement| {
+        let extra = match statement {
+            Stmt::Break { .. } | Stmt::Continue { .. } => 1,
+            Stmt::Basic(block) | Stmt::Statements { block, .. }
+                if ir.blocks.contains_id(*block) =>
+            {
+                usize::from(super::duplication::linear_cost(ir, *block)?)
+            }
+            _ => return None,
+        };
+        (cost + extra <= 12).then_some(cost + extra)
+    })
+}
+
+/// Find free transfers, respecting binders which reuse a private region ID.
 fn references_region(statement: &Stmt, region: RegionId) -> bool {
     let mut pending = vec![statement];
     while let Some(statement) = pending.pop() {
@@ -614,74 +668,6 @@ fn references_region(statement: &Stmt, region: RegionId) -> bool {
         }
     }
     false
-}
-
-fn thread_continuation(
-    body: Vec<Stmt>,
-    plan: Vec<ContinuationStep>,
-    mut tail: std::collections::VecDeque<Stmt>,
-) -> Vec<Stmt> {
-    debug_assert_eq!(body.len(), plan.len());
-    for (mut statement, step) in body.into_iter().rev().zip(plan) {
-        match step {
-            ContinuationStep::Keep => tail.push_front(statement),
-            ContinuationStep::Exit(Some(target)) => tail.push_front(Stmt::Break { target }),
-            ContinuationStep::Exit(None) => debug_assert!(tail.is_empty()),
-            ContinuationStep::Children {
-                plans,
-                tail: child,
-                flatten,
-            } => {
-                for (index, (body, plan)) in statement.bodies_mut().zip(plans).enumerate() {
-                    let suffix = if child == Some(index) {
-                        std::mem::take(&mut tail)
-                    } else {
-                        Default::default()
-                    };
-                    *body = thread_continuation(std::mem::take(body), plan, suffix);
-                }
-                if flatten {
-                    debug_assert!(tail.is_empty());
-                    let Stmt::Label { body, .. } = statement else {
-                        unreachable!()
-                    };
-                    tail.extend(body);
-                } else {
-                    if let Stmt::If {
-                        condition,
-                        then_body,
-                        else_body,
-                    } = statement
-                    {
-                        statement = super::predicates::fold_if(condition, then_body, else_body);
-                    }
-                    tail.push_front(statement);
-                }
-            }
-            ContinuationStep::Switch { tail_case, plans } => {
-                let Stmt::Switch { region, cases, .. } = &mut statement else {
-                    unreachable!()
-                };
-                for (case, plan) in cases.iter_mut().zip(plans) {
-                    case.body = thread_continuation(
-                        std::mem::take(&mut case.body),
-                        plan,
-                        Default::default(),
-                    );
-                }
-                if let Some(index) = tail_case {
-                    cases[index].body.extend(std::mem::take(&mut tail));
-                    if super::can_complete(&cases[index].body) {
-                        cases[index].body.push(Stmt::Break { target: *region });
-                    }
-                } else {
-                    debug_assert!(tail.is_empty());
-                }
-                tail.push_front(statement);
-            }
-        }
-    }
-    tail.into()
 }
 
 #[cfg(test)]

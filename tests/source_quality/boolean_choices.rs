@@ -48,7 +48,8 @@ fn known_boolean_inputs_remove_the_identity_mask() {
 #[test]
 fn negated_conjunctions_bind_as_logical_conditions() {
     let body = body("missingMask");
-    assert_contains(body, "||");
+    assert!(body.contains("||") || body.contains("&&"), "{body}");
+    assert_eq!(body.matches("if (").count(), 1, "{body}");
     assert_absent(body, "?");
     assert_absent(body, "true");
 }

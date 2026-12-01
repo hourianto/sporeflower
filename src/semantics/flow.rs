@@ -73,22 +73,7 @@ pub(super) enum Op {
     Array {
         elements: Vec<NodeId>,
     },
-}
-
-#[derive(Clone, Debug)]
-pub(super) struct Node {
-    pub value: Option<ValueId>,
-    pub root: bool,
-    pub site: Site,
-    pub ty: JvmType,
-    pub op: Op,
-    pub guards: BTreeSet<Guard>,
-    pub reachable: bool,
-}
-
-#[derive(Clone, Debug)]
-pub(super) enum Sink {
-    Field {
+    PutField {
         field: Member,
         value: NodeId,
         pc: Option<u32>,
@@ -108,50 +93,38 @@ pub(super) enum Sink {
         block: BlockId,
         value: NodeId,
     },
-    Discard(NodeId),
     /// An operation observes a reference without forwarding its string meaning.
-    Observe(NodeId),
-}
-
-#[derive(Debug)]
-enum Event {
     Observe(NodeId),
     Write(LocalId, NodeId),
     Throw,
-    /// A successful access checks its index after all operand effects and
-    /// before later normal execution; its exceptional exit gets no bound.
+    /// A completed array access constrains only its normal continuation.
     Index(NodeId),
-    Choice {
+    Choose {
         left: NodeId,
         right: NodeId,
         op: CompareOp,
-        yes: Vec<Event>,
-        no: Vec<Event>,
+        yes: Vec<NodeId>,
+        no: Vec<NodeId>,
     },
 }
 
-#[derive(Debug)]
-enum Exit {
-    Goto(BlockId),
-    Branch {
-        left: NodeId,
-        right: NodeId,
-        op: CompareOp,
-        yes: BlockId,
-        no: BlockId,
-    },
-    Switch {
-        value: NodeId,
-        cases: Vec<(i32, BlockId)>,
-        default: BlockId,
-    },
-    End,
+#[derive(Clone, Debug)]
+pub(super) struct Node {
+    pub value: Option<ValueId>,
+    pub root: bool,
+    pub site: Site,
+    pub ty: JvmType,
+    pub op: Op,
+    pub guards: BTreeSet<Guard>,
+    pub reachable: bool,
 }
 
+/// Evaluation occurrences are indexed by the original block. Its terminator
+/// and handler edges remain owned by MethodIr.
 #[derive(Debug)]
 struct Block {
-    events: Vec<Event>,
-    exit: Exit,
+    events: Vec<NodeId>,
+    inputs: Vec<NodeId>,
 }
 
 /// A pure, captured value and an optional low-bit observation of that value.
@@ -205,7 +178,6 @@ impl State {
 
 pub(super) struct Graph {
     pub nodes: Vec<Node>,
-    pub sinks: Vec<Sink>,
     pub parameters: BTreeMap<usize, NodeId>,
 }
 
@@ -213,7 +185,6 @@ impl Graph {
     pub fn build(ir: &MethodIr) -> Self {
         let mut graph = Self {
             nodes: Vec::new(),
-            sinks: Vec::new(),
             parameters: BTreeMap::new(),
         };
         // Every uninitialized entry is explicit uncertainty; the empty set is
@@ -293,6 +264,11 @@ impl Graph {
         node
     }
 
+    fn effect(&mut self, site: Site, op: Op, events: &mut Vec<NodeId>) {
+        let node = self.add(None, true, site, JvmType::Void, op);
+        events.push(node);
+    }
+
     fn solve(&mut self, ir: &MethodIr, blocks: &IdVec<BlockId, Block>, initial: State) {
         let mut entries: IdVec<BlockId, Option<State>> = vec![None; blocks.len()].into();
         entries[ir.entry] = Some(initial);
@@ -320,15 +296,18 @@ impl Graph {
                     queue.push_back(target);
                 }
             };
-            match &blocks[block].exit {
-                Exit::Goto(target) => propagate(*target, Cow::Owned(state)),
-                Exit::Branch {
-                    left,
-                    right,
-                    op,
-                    yes,
-                    no,
+            let inputs = &blocks[block].inputs;
+            match &ir.blocks[block].terminator {
+                ir::Terminator::Goto(target) => propagate(*target, Cow::Owned(state)),
+                ir::Terminator::Branch {
+                    condition,
+                    then_target: yes,
+                    else_target: no,
                 } => {
+                    let [left, right] = inputs[..] else {
+                        unreachable!()
+                    };
+                    let op = condition.op;
                     if matches!(state, State::Definitions(_)) {
                         // Only guards differ by edge; reaching definitions can
                         // join an existing successor without a temporary copy.
@@ -336,23 +315,20 @@ impl Graph {
                         propagate(*no, Cow::Owned(state));
                     } else {
                         let mut other = state.clone();
-                        self.assume(&mut state, *left, *right, *op);
-                        self.assume(&mut other, *left, *right, op.inverted());
+                        self.assume(&mut state, left, right, op);
+                        self.assume(&mut other, left, right, op.inverted());
                         propagate(*yes, Cow::Owned(state));
                         propagate(*no, Cow::Owned(other));
                     }
                 }
-                Exit::Switch {
-                    value,
-                    cases,
-                    default,
-                } => {
+                ir::Terminator::Switch { cases, default, .. } => {
+                    let value = inputs[0];
                     for &(number, target) in cases {
                         let arm = if let State::Guards(guards) = &state {
                             let mut guards = guards.clone();
                             self.assume_number(
                                 &mut guards,
-                                *value,
+                                value,
                                 i64::from(number),
                                 CompareOp::Eq,
                             );
@@ -364,12 +340,12 @@ impl Graph {
                     }
                     if let State::Guards(guards) = &mut state {
                         for &(number, _) in cases {
-                            self.assume_number(guards, *value, i64::from(number), CompareOp::Ne);
+                            self.assume_number(guards, value, i64::from(number), CompareOp::Ne);
                         }
                     }
                     propagate(*default, Cow::Owned(state));
                 }
-                Exit::End => {}
+                _ => {}
             }
             if let Some(state) = exceptional {
                 for handler in crate::cfg::dispatch::effective(&ir.blocks[block].handlers) {
@@ -381,32 +357,21 @@ impl Graph {
 
     fn replay(
         &mut self,
-        events: &[Event],
+        events: &[NodeId],
         state: &mut State,
         mut exceptional: Option<&mut Option<State>>,
     ) {
-        for event in events {
-            match event {
-                Event::Observe(node) => {
-                    self.nodes[*node].reachable = true;
-                    match state {
-                        State::Definitions(definitions) => {
-                            if let Op::Read { local, sources } = &mut self.nodes[*node].op {
-                                sources.extend(&definitions[*local]);
-                            }
-                        }
-                        State::Guards(guards) => self.nodes[*node].guards = guards.clone(),
-                    }
-                }
-                Event::Write(local, node) => match state {
+        for &node in events {
+            match &self.nodes[node].op {
+                Op::Write(local, value) => match state {
                     State::Definitions(definitions) => {
-                        definitions[*local] = BTreeSet::from([*node]);
+                        definitions[*local] = BTreeSet::from([*value]);
                     }
                     State::Guards(guards) => {
                         guards.retain(|guard| !guard.dependencies.contains(local));
                     }
                 },
-                Event::Throw => {
+                Op::Throw => {
                     if let Some(exceptional) = exceptional.as_deref_mut() {
                         if let Some(current) = exceptional {
                             current.join(state);
@@ -415,36 +380,42 @@ impl Graph {
                         }
                     }
                 }
-                Event::Index(index) => {
+                Op::Index(index) => {
                     if let State::Guards(guards) = state {
+                        let index = *index;
                         let mut checked = BTreeSet::new();
-                        self.assume_number(&mut checked, *index, 0, CompareOp::Ge);
-                        self.assume_number(
-                            &mut checked,
-                            *index,
-                            i64::from(i32::MAX),
-                            CompareOp::Lt,
-                        );
-                        // The index's meaning describes a successfully loaded
-                        // or stored element, including this access itself.
-                        self.nodes[*index].guards.extend(checked.clone());
+                        self.assume_number(&mut checked, index, 0, CompareOp::Ge);
+                        self.assume_number(&mut checked, index, i64::from(i32::MAX), CompareOp::Lt);
+                        // Bounds describe this successful access itself too.
+                        self.nodes[index].guards.extend(checked.clone());
                         guards.extend(checked);
                     }
                 }
-                Event::Choice {
+                Op::Choose {
                     left,
                     right,
                     op,
                     yes,
                     no,
                 } => {
+                    let (left, right, op, yes, no) = (*left, *right, *op, yes.clone(), no.clone());
                     let mut other = state.clone();
-                    self.assume(state, *left, *right, *op);
-                    self.assume(&mut other, *left, *right, op.inverted());
-                    self.replay(yes, state, exceptional.as_deref_mut());
-                    self.replay(no, &mut other, exceptional.as_deref_mut());
+                    self.assume(state, left, right, op);
+                    self.assume(&mut other, left, right, op.inverted());
+                    self.replay(&yes, state, exceptional.as_deref_mut());
+                    self.replay(&no, &mut other, exceptional.as_deref_mut());
                     state.join(&other);
                 }
+                _ => (),
+            }
+            self.nodes[node].reachable = true;
+            match state {
+                State::Definitions(definitions) => {
+                    if let Op::Read { local, sources } = &mut self.nodes[node].op {
+                        sources.extend(&definitions[*local]);
+                    }
+                }
+                State::Guards(guards) => self.nodes[node].guards = guards.clone(),
             }
         }
     }
@@ -706,16 +677,20 @@ impl Occurrences<'_, '_> {
                     &mut events,
                 );
                 if let Some(local) = ir.values[value].local {
-                    events.push(Event::Write(local, node));
+                    evaluator.fold.graph.effect(
+                        evaluator.fold.site,
+                        Op::Write(local, node),
+                        &mut events,
+                    );
                 }
             }
             for (statement, action) in block.statements.iter().enumerate() {
                 evaluator.fold.site.statement = statement;
                 let inputs = evaluator.statement(action, &mut events);
+                let site = evaluator.fold.site;
                 let graph = &mut evaluator.fold.graph;
-                match action {
-                    ir::Statement::Assign { .. } => {}
-                    ir::Statement::Eval(_) => graph.sinks.push(Sink::Discard(inputs[0])),
+                let op = match action {
+                    ir::Statement::Assign { .. } | ir::Statement::Eval(_) => continue,
                     ir::Statement::PutField {
                         field,
                         receiver,
@@ -723,82 +698,52 @@ impl Occurrences<'_, '_> {
                         ..
                     } => {
                         if receiver.is_some() {
-                            graph.sinks.push(Sink::Observe(inputs[0]));
+                            graph.effect(site, Op::Observe(inputs[0]), &mut events);
                         }
-                        graph.sinks.push(Sink::Field {
+                        Op::PutField {
                             field: field.clone(),
                             value: *inputs.last().unwrap(),
                             pc: *pc,
-                        });
+                        }
                     }
-                    ir::Statement::ArrayStore { .. } => graph.sinks.push(Sink::Store {
+                    ir::Statement::ArrayStore { .. } => Op::Store {
                         array: inputs[0],
                         index: inputs[1],
                         value: inputs[2],
-                    }),
-                    ir::Statement::ConstructorCall { method, pc, .. } => {
-                        let node = graph.add(
-                            None,
-                            true,
-                            evaluator.fold.site,
-                            JvmType::Void,
-                            Op::Call {
-                                method: method.clone(),
-                                receiver: Receiver::Value(inputs[0]),
-                                args: inputs[1..].to_vec(),
-                                offset: *pc,
-                            },
-                        );
-                        events.push(Event::Observe(node));
-                    }
-                    ir::Statement::Monitor { .. } => graph.sinks.push(Sink::Observe(inputs[0])),
-                }
+                    },
+                    ir::Statement::ConstructorCall { method, pc, .. } => Op::Call {
+                        method: method.clone(),
+                        receiver: Receiver::Value(inputs[0]),
+                        args: inputs[1..].to_vec(),
+                        offset: *pc,
+                    },
+                    ir::Statement::Monitor { .. } => Op::Observe(inputs[0]),
+                };
+                graph.effect(site, op, &mut events);
             }
             evaluator.fold.site.statement = block.statements.len();
             let inputs = evaluator.terminator(&block.terminator, &mut events);
-            let graph = &mut evaluator.fold.graph;
-            let exit = match &block.terminator {
-                ir::Terminator::Goto(target) => Exit::Goto(*target),
-                ir::Terminator::Branch {
-                    condition,
-                    then_target,
-                    else_target,
-                } => {
-                    graph.sinks.push(Sink::Compare {
-                        left: inputs[0],
-                        right: inputs[1],
-                        op: condition.op,
-                    });
-                    Exit::Branch {
-                        left: inputs[0],
-                        right: inputs[1],
-                        op: condition.op,
-                        yes: *then_target,
-                        no: *else_target,
-                    }
-                }
-                ir::Terminator::Switch { cases, default, .. } => {
-                    graph.sinks.push(Sink::Switch {
-                        block: block_id,
-                        value: inputs[0],
-                    });
-                    Exit::Switch {
-                        value: inputs[0],
-                        cases: cases.clone(),
-                        default: *default,
-                    }
-                }
-                ir::Terminator::Return(_) => {
-                    graph.sinks.extend(inputs.into_iter().map(Sink::Return));
-                    Exit::End
-                }
-                ir::Terminator::Throw { .. } => {
-                    graph.sinks.push(Sink::Observe(inputs[0]));
-                    Exit::End
-                }
-                ir::Terminator::Unreachable => Exit::End,
+            let op = match &block.terminator {
+                ir::Terminator::Branch { condition, .. } => Some(Op::Compare {
+                    left: inputs[0],
+                    right: inputs[1],
+                    op: condition.op,
+                }),
+                ir::Terminator::Switch { .. } => Some(Op::Switch {
+                    block: block_id,
+                    value: inputs[0],
+                }),
+                ir::Terminator::Return(Some(_)) => Some(Op::Return(inputs[0])),
+                ir::Terminator::Throw { .. } => Some(Op::Observe(inputs[0])),
+                _ => None,
             };
-            blocks.push(Block { events, exit });
+            if let Some(op) = op {
+                evaluator
+                    .fold
+                    .graph
+                    .effect(evaluator.fold.site, op, &mut events);
+            }
+            blocks.push(Block { events, inputs });
         }
         blocks
     }
@@ -809,28 +754,23 @@ impl Occurrences<'_, '_> {
         root: bool,
         ty: JvmType,
         op: Op,
-        events: &mut Vec<Event>,
+        events: &mut Vec<NodeId>,
     ) -> NodeId {
         let node = self.graph.add(value, root, self.site, ty, op);
-        events.push(Event::Observe(node));
+        events.push(node);
         node
     }
 }
 
 impl Fold for Occurrences<'_, '_> {
     type Value = NodeId;
-    type Event = Event;
+    type Event = NodeId;
 
-    fn value(&mut self, operation: Operation<'_, NodeId>, events: &mut Vec<Event>) -> NodeId {
-        let previous = matches!(operation, Operation::Previous(..));
+    fn value(&mut self, operation: Operation<'_, NodeId>, events: &mut Vec<NodeId>) -> NodeId {
         let (usage, ty, op) = match operation {
             Operation::Read(usage, local) | Operation::Previous(usage, local) => (
                 usage,
-                if previous {
-                    self.ir.values[usage.value()].ty.clone()
-                } else {
-                    self.ir.locals[local].ty.clone()
-                },
+                self.ir.locals[local].ty.clone(),
                 Op::Read {
                     local,
                     sources: BTreeSet::new(),
@@ -853,27 +793,25 @@ impl Fold for Occurrences<'_, '_> {
         )
     }
 
-    fn effect(&mut self, boundary: Boundary<NodeId, Event>, events: &mut Vec<Event>) {
-        events.push(match boundary {
-            Boundary::Write(local, _, value, _) => Event::Write(local, value),
-            Boundary::Throw => Event::Throw,
-            Boundary::Index(value) => Event::Index(value),
-            Boundary::Choice(op, [left, right], [yes, no]) => {
-                self.graph.sinks.push(Sink::Compare { left, right, op });
-                Event::Choice {
-                    left,
-                    right,
-                    op,
-                    yes,
-                    no,
-                }
-            }
-        });
+    fn effect(&mut self, boundary: Boundary<NodeId, NodeId>, events: &mut Vec<NodeId>) {
+        let op = match boundary {
+            Boundary::Write(local, _, value, _) => Op::Write(local, value),
+            Boundary::Throw => Op::Throw,
+            Boundary::Index(value) => Op::Index(value),
+            Boundary::Choice(op, [left, right], [yes, no]) => Op::Choose {
+                left,
+                right,
+                op,
+                yes,
+                no,
+            },
+        };
+        self.graph.effect(self.site, op, events);
     }
 }
 
 impl Occurrences<'_, '_> {
-    fn producer(&mut self, usage: ValueUse, inputs: &[NodeId], events: &mut Vec<Event>) -> NodeId {
+    fn producer(&mut self, usage: ValueUse, inputs: &[NodeId], events: &mut Vec<NodeId>) -> NodeId {
         let source = &self.ir.values[usage.value()];
         let op = match &source.kind {
             ValueKind::Literal(literal) => Op::Literal(literal.clone()),
@@ -923,9 +861,9 @@ impl Occurrences<'_, '_> {
                 target: ir::UpdateTarget::Field { field, .. },
                 ..
             } => {
-                self.graph
-                    .sinks
-                    .extend(inputs.iter().copied().map(Sink::Observe));
+                for &input in inputs {
+                    self.graph.effect(self.site, Op::Observe(input), events);
+                }
                 Op::Field(field.clone())
             }
             ValueKind::ArrayLoad { .. }
@@ -970,9 +908,9 @@ impl Occurrences<'_, '_> {
             // Phi inputs describe incoming CFG edges, not evaluated children.
             ValueKind::Phi { .. } => Op::Unknown,
             _ => {
-                self.graph
-                    .sinks
-                    .extend(inputs.iter().copied().map(Sink::Observe));
+                for &input in inputs {
+                    self.graph.effect(self.site, Op::Observe(input), events);
+                }
                 Op::Unknown
             }
         };
@@ -984,20 +922,21 @@ impl Occurrences<'_, '_> {
             op,
         );
         if let ValueKind::CompoundUpdate { target, .. } = &source.kind {
-            self.graph.sinks.push(match target {
-                ir::UpdateTarget::Field { field, .. } => Sink::Field {
+            let effect = match target {
+                ir::UpdateTarget::Field { field, .. } => Op::PutField {
                     field: field.clone(),
                     value: node,
                     pc: Some(source.pc),
                 },
-                ir::UpdateTarget::Array { .. } => Sink::Store {
+                ir::UpdateTarget::Array { .. } => Op::Store {
                     array: inputs[0],
                     index: inputs[1],
                     value: node,
                 },
-            });
+            };
+            self.graph.effect(self.site, effect, events);
         }
-        events.push(Event::Observe(node));
+        events.push(node);
         node
     }
 
@@ -1006,7 +945,7 @@ impl Occurrences<'_, '_> {
         usage: ValueUse,
         target: &ir::UpdateTarget,
         inputs: &[NodeId],
-        events: &mut Vec<Event>,
+        events: &mut Vec<NodeId>,
     ) -> NodeId {
         let source = &self.ir.values[usage.value()];
         let op = match target {
@@ -1017,9 +956,9 @@ impl Occurrences<'_, '_> {
             },
         };
         let mut value = self.observed(None, false, source.ty.clone(), op, events);
-        events.push(Event::Throw);
+        self.graph.effect(self.site, Op::Throw, events);
         if let ir::UpdateTarget::Array { .. } = target {
-            events.push(Event::Index(inputs[1]));
+            self.graph.effect(self.site, Op::Index(inputs[1]), events);
         }
         if let ValueKind::CompoundUpdate { operation_type, .. } = &source.kind
             && source.ty != *operation_type
@@ -1036,5 +975,64 @@ impl Occurrences<'_, '_> {
             );
         }
         value
+    }
+}
+
+pub(super) struct Worklist {
+    queue: VecDeque<NodeId>,
+    queued: Vec<bool>,
+}
+
+impl Worklist {
+    pub fn new(count: usize) -> Self {
+        Self {
+            queue: (0..count).collect(),
+            queued: vec![true; count],
+        }
+    }
+    pub fn enqueue(&mut self, node: NodeId) {
+        if !self.queued[node] {
+            self.queued[node] = true;
+            self.queue.push_back(node);
+        }
+    }
+    pub fn pop(&mut self) -> Option<NodeId> {
+        let node = self.queue.pop_front()?;
+        self.queued[node] = false;
+        Some(node)
+    }
+}
+
+pub(super) fn operands(op: &Op) -> Vec<NodeId> {
+    match op {
+        Op::Read { sources, .. } => sources.iter().copied().collect(),
+        Op::Copy(value) | Op::Cast { value, .. } | Op::ArrayLength(value) => vec![*value],
+        Op::Select {
+            left,
+            right,
+            yes,
+            no,
+            ..
+        } => vec![*left, *right, *yes, *no],
+        Op::Binary { left, right, .. } => vec![*left, *right],
+        Op::ArrayLoad { array, index } => vec![*array, *index],
+        Op::Call { receiver, args, .. } => receiver
+            .value()
+            .iter()
+            .copied()
+            .chain(args.iter().copied())
+            .collect(),
+        Op::Array { elements } => elements.clone(),
+        Op::PutField { value, .. }
+        | Op::Return(value)
+        | Op::Switch { value, .. }
+        | Op::Observe(value) => vec![*value],
+        Op::Store {
+            array,
+            index,
+            value,
+        } => vec![*array, *index, *value],
+        Op::Compare { left, right, .. } | Op::Choose { left, right, .. } => vec![*left, *right],
+        _ => Vec::new(),
     }
 }

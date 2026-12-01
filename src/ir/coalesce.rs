@@ -12,7 +12,7 @@ use super::{LocalId, MethodIr, Statement};
 use crate::hash::HashMap;
 use crate::index::{BlockId, IdVec};
 use std::cell::OnceCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 mod nulls;
 
@@ -33,6 +33,7 @@ pub(super) fn run(raw: &mut RawIr) -> usize {
     nulls::refine(ir);
     let source_slots = SourceSlots::new(ir);
     let mut copies = Vec::new();
+    let mut defaulted = BTreeSet::new();
     let mut weights = HashMap::<(LocalId, LocalId), usize>::default();
     for (block, body) in ir.blocks.iter_enumerated() {
         for (statement, action) in body.statements.iter().enumerate() {
@@ -43,6 +44,11 @@ pub(super) fn run(raw: &mut RawIr) -> usize {
             else {
                 continue;
             };
+            if value.local(ir).is_none()
+                && matches!(ir.values[value.value()].kind, ValueKind::Literal(_))
+            {
+                defaulted.insert(destination);
+            }
             let Some(source) = value.local(ir) else {
                 continue;
             };
@@ -119,6 +125,29 @@ pub(super) fn run(raw: &mut RawIr) -> usize {
     });
     let effects = scheduled_liveness::effects(ir);
     let predecessors = scheduled_liveness::predecessors(ir);
+    let mut carried = BTreeSet::new();
+    if raw.passes.simplify_bindings {
+        let mut successors: IdVec<BlockId, Vec<BlockId>> = vec![Vec::new(); ir.blocks.len()].into();
+        for (target, sources) in predecessors.iter_enumerated() {
+            for &source in sources {
+                successors[source].push(target);
+            }
+        }
+        let dom = crate::cfg::Dominators::new(&successors, &predecessors, ir.entry);
+        for value in &ir.values {
+            if let ValueKind::Phi {
+                inputs,
+                slot: Some(_),
+            } = &value.kind
+                && inputs
+                    .iter()
+                    .any(|input| dom.dominates(value.block, input.block))
+                && let Some(local) = value.local
+            {
+                carried.insert(local);
+            }
+        }
+    }
     let mut mapping: IdVec<LocalId, _> = (ir.locals.ids()).collect();
     let mut metadata = Vec::new();
     let content_facts = OnceCell::new();
@@ -157,6 +186,9 @@ pub(super) fn run(raw: &mut RawIr) -> usize {
                 hint: hint(ir, local).map(|_| local),
                 ambiguous: hint(ir, local).is_none(),
                 needs_default: ir.locals[local].needs_default,
+                carried: carried.contains(&local),
+                defaulted: defaulted.contains(&local),
+                slots: source_slots.slot(local).into_iter().collect(),
             })
             .collect();
         let mut parents: Vec<_> = (0..locals.len()).collect();
@@ -187,6 +219,12 @@ pub(super) fn run(raw: &mut RawIr) -> usize {
                 || left_parameter && right_parameter
                 || groups[left].neighbors.intersects(&groups[right].members)
                 || !hints_compatible(ir, groups[left].hint, groups[right].hint)
+                // Keep a search result distinct from its loop's changing
+                // counter, even when their machine lifetimes do not overlap.
+                || groups[left].carried != groups[right].carried
+                    && (groups[left].carried && groups[right].defaulted
+                        || groups[right].carried && groups[left].defaulted)
+                    && groups[left].slots.union(&groups[right].slots).take(2).count() > 1
             {
                 continue;
             }
@@ -204,6 +242,9 @@ pub(super) fn run(raw: &mut RawIr) -> usize {
             groups[keep].hint = groups[keep].hint.or(other.hint);
             groups[keep].ambiguous |= other.ambiguous;
             groups[keep].needs_default |= other.needs_default;
+            groups[keep].carried |= other.carried;
+            groups[keep].defaulted |= other.defaulted;
+            groups[keep].slots.extend(other.slots);
         }
         for (index, &local) in locals.iter().enumerate() {
             let representative = root(&parents, index);
@@ -269,6 +310,9 @@ struct Group {
     hint: Option<LocalId>,
     ambiguous: bool,
     needs_default: bool,
+    carried: bool,
+    defaulted: bool,
+    slots: BTreeSet<u16>,
 }
 
 fn hint(ir: &MethodIr, local: LocalId) -> Option<&crate::classfile::LocalVariable> {
@@ -405,54 +449,6 @@ fn interference(
         }
     }
     Some(edges)
-}
-
-/// One newly created snapshot has no lifetime beyond this block. Reuse the
-/// coalescer's ordered interference proof before sharing its predecessor's
-/// storage; exception exits observe the exact prethrow write order.
-pub(super) fn confined_copy(
-    ir: &MethodIr,
-    source: LocalId,
-    destination: LocalId,
-    effects: &[Effect],
-    exits: &[std::collections::BTreeSet<LocalId>; 2],
-    budget: &mut usize,
-) -> bool {
-    if exits.iter().any(|live| live.contains(&destination))
-        || !hints_compatible(ir, Some(source), Some(destination))
-    {
-        return false;
-    }
-    let mut position: IdVec<LocalId, Option<usize>> = vec![None; ir.locals.len()].into();
-    position[source] = Some(0);
-    position[destination] = Some(1);
-    let mut live = Bits::zero(1);
-    let mut exceptional = Bits::zero(1);
-    if exits[0].contains(&source) {
-        live.insert(0);
-    }
-    if exits[1].contains(&source) {
-        exceptional.insert(0);
-    }
-    let mut edges = vec![Bits::zero(1); 2];
-    for effect in effects.iter().rev() {
-        if reverse(
-            effect,
-            &mut live,
-            &exceptional,
-            &position,
-            Some(&mut Conflicts {
-                edges: &mut edges,
-                same_contents: None,
-            }),
-            budget,
-        )
-        .is_none()
-        {
-            return false;
-        }
-    }
-    !edges[0].intersects(&Bits::one(1, 1))
 }
 
 fn add_edges(edges: &mut [Bits], written: usize, live: &Bits, copied: Option<usize>) {

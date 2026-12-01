@@ -15,7 +15,6 @@ mod conversions;
 mod enclosing;
 mod exceptions;
 mod expr;
-mod field_joins;
 mod fields;
 mod generated;
 mod interfaces;

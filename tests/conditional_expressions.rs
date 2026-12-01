@@ -400,6 +400,9 @@ fn conditional_allocations_keep_original_new_boundaries() {
     );
     let text = fs::read_to_string(source.join("ConditionalAllocationOrder.java")).unwrap();
     assert!(method(&text, "insideShared").contains(" ? "), "{text}");
+    let condition = method(&text, "insideCondition");
+    assert!(condition.contains(" ? "), "{condition}");
+    assert!(!condition.contains("$sf$"), "{condition}");
     for name in [
         "beforeShared",
         "beforeSingle",
@@ -430,7 +433,14 @@ fn conditional_allocations_keep_original_new_boundaries() {
         outputs.push(legacy);
     }
     let mut cases = Vec::new();
-    for name in ["shared", "single", "nested", "inside", "reordered"] {
+    for name in [
+        "shared",
+        "single",
+        "nested",
+        "inside",
+        "reordered",
+        "condition",
+    ] {
         cases.push((name, "0", "false"));
         for failure in ["0", "1", "2", "3"] {
             cases.push((name, failure, "true"));
@@ -460,7 +470,7 @@ fn conditional_allocations_keep_original_new_boundaries() {
             let trace = match name {
                 "shared" | "single" => "123",
                 "nested" => "14235",
-                "inside" => "213",
+                "inside" | "condition" => "213",
                 "reordered" => "2136",
                 _ => unreachable!(),
             };

@@ -676,16 +676,12 @@ impl ExprPlanner<'_, '_> {
                 .grouped()
             }
             ValueKind::LocalUpdate {
-                local,
-                increment,
-                postfix,
-                ..
+                local, increment, ..
             } => {
                 let target =
                     Expr::local(*local, self.local_name(*local), &self.ir.locals[*local].ty);
-                let local = &self.ir.locals[*local];
-                actual = SourceType::value(&local.ty);
-                Expr::update(target, *increment, *postfix)
+                actual = SourceType::value(&self.ir.locals[*local].ty);
+                Expr::update(target, *increment, true)
             }
             ValueKind::Update {
                 target,
@@ -885,10 +881,19 @@ impl ExprPlanner<'_, '_> {
             }
             ValueKind::ArrayLength { array } => {
                 let (expression, actual) = self.typed_expression(*array, false, depth + 1)?;
-                let receiver = if actual.null {
-                    Expr::cast("java.lang.Object[]", expression)
-                } else {
+                let receiver = if !actual.null && matches!(actual.ty, JvmType::Array(_)) {
                     expression
+                } else {
+                    // Storage may be wider than the array value. A typeless
+                    // null has no component type, but still needs an array
+                    // receiver for Java's length member.
+                    let null_array =
+                        JvmType::Array(Box::new(JvmType::Object("java/lang/Object".into())));
+                    let expected = match &self.ir.values[*array].ty {
+                        ty @ JvmType::Array(_) => ty,
+                        _ => &null_array,
+                    };
+                    self.receiver_expression(expression, actual, expected)
                 };
                 receiver.member("length").field()
             }
@@ -1852,9 +1857,7 @@ impl ExprPlanner<'_, '_> {
                                 .terminator
                                 .operands()
                                 .into_iter()
-                                .all(|value| {
-                                    super::source::Facts::default().discardable(planner, value)
-                                })
+                                .all(|value| super::source::discardable(planner, value))
                         })
                     {
                         return plan(planner, yes, negated, as_value);

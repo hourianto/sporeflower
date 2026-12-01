@@ -109,6 +109,7 @@ fn instance_constants_and_final_updates_preserve_vm_defaults_and_write_timing() 
     patch_final(&original.join("FinalMetadata.class"), true);
     patch_final(&original.join("FinalUpdate.class"), false);
     patch_final(&original.join("FinalOther.class"), false);
+    patch_final(&original.join("FinalEarlyRead.class"), false);
     let execute = |root: &Path, other: bool| {
         let mut command = Command::new(crate::common::java());
         command
@@ -138,9 +139,12 @@ fn instance_constants_and_final_updates_preserve_vm_defaults_and_write_timing() 
                 rendered.source
             );
         }
-        if program.class(id).name == "FinalMetadata" {
+        if matches!(
+            program.class(id).name.as_str(),
+            "FinalMetadata" | "FinalEarlyRead"
+        ) {
             assert!(
-                rendered.source.contains("final int value;"),
+                !rendered.source.contains("final int value;"),
                 "{}",
                 rendered.source
             );
@@ -167,7 +171,7 @@ fn instance_constants_and_final_updates_preserve_vm_defaults_and_write_timing() 
         .iter()
         .find(|field| field.name == "value")
         .unwrap();
-    assert_ne!(field.access_flags & 0x10, 0);
+    assert_eq!(field.access_flags & 0x10, 0);
     assert!(field.constant_value.is_none());
 }
 

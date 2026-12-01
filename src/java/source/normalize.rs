@@ -9,6 +9,7 @@ use crate::{
 
 pub(super) fn statement(statement: &mut Statement, result: &super::bound::ValueType) {
     normalize(statement, result, true);
+    merge_choice(statement);
 }
 
 fn normalize(statement: &mut Statement, result: &super::bound::ValueType, tests: bool) {
@@ -491,6 +492,23 @@ fn assumed(mut value: Expr, guard: &Expr, truth: bool, test: bool) -> Expr {
                 Expr::prefix(crate::java::syntax::Prefix::Not, inner)
             }
         }
+        Expression::Conditional(arms) => {
+            arms[0] = assumed(arms[0].clone(), guard, truth, true);
+            if let Some(selected) = arms[0].boolean_constant() {
+                let selected = assumed(
+                    arms[if selected { 1 } else { 2 }].clone(),
+                    guard,
+                    truth,
+                    test,
+                );
+                // A ternary's joined type can select an overload. Discard the
+                // other arm only when the selected expression keeps that type.
+                if value.facts.ty.is_some() && selected.source_type() == value.facts.ty.as_ref() {
+                    return selected;
+                }
+            }
+            value
+        }
         Expression::Group(inner) => assumed(*inner.clone(), guard, truth, test).grouped(),
         Expression::Commented(inner, comment) => {
             assumed(*inner.clone(), guard, truth, test).commented(comment.clone())
@@ -555,6 +573,7 @@ pub(super) fn body(body: &mut Body, result: &super::bound::ValueType) {
         children(statement, |nested| self::body(nested, result));
         // Initial binding retains test spelling until choice presentation.
         normalize(statement, result, false);
+        merge_choice(statement);
     }
     overwritten_initializers(body);
     let mut index = 0;
@@ -573,6 +592,82 @@ pub(super) fn body(body: &mut Body, result: &super::bound::ValueType) {
         } else {
             index += 1;
         }
+    }
+}
+
+/// Bound values can become equal only after conversions and substitutions.
+/// Combine their guards here; control-flow ownership stays with the structurer.
+fn merge_choice(statement: &mut Statement) {
+    while let Statement::If { condition, yes, no } = statement {
+        if no.is_empty()
+            && let [
+                Statement::If {
+                    condition: next,
+                    no: tail,
+                    ..
+                },
+            ] = yes.as_slice()
+            && tail.is_empty()
+        {
+            *condition = Expr::logical(true, vec![condition.clone(), next.clone()]);
+            let Statement::If { yes: body, .. } = yes.pop().unwrap() else {
+                unreachable!()
+            };
+            *yes = body;
+            continue;
+        }
+        let [
+            Statement::If {
+                condition: next,
+                yes: a,
+                no: b,
+            },
+        ] = no.as_slice()
+        else {
+            break;
+        };
+        let positive = same_arm(yes, a);
+        if !positive && !same_arm(yes, b) {
+            break;
+        }
+        *condition = Expr::logical(
+            false,
+            vec![
+                condition.clone(),
+                if positive {
+                    next.clone()
+                } else {
+                    next.clone().negated_test()
+                },
+            ],
+        );
+        let Statement::If { yes: a, no: b, .. } = no.pop().unwrap() else {
+            unreachable!()
+        };
+        *no = if positive { b } else { a };
+    }
+}
+
+fn same_arm(left: &[Statement], right: &[Statement]) -> bool {
+    match (left, right) {
+        ([Statement::Return(a)], [Statement::Return(b)]) => same_return(a, b),
+        (
+            [
+                Statement::Simple(Simple::Assign {
+                    binding: a,
+                    value: AssignmentValue::Value(av),
+                    declaration: false,
+                }),
+            ],
+            [
+                Statement::Simple(Simple::Assign {
+                    binding: b,
+                    value: AssignmentValue::Value(bv),
+                    declaration: false,
+                }),
+            ],
+        ) => a.local == b.local && same_value(av, bv),
+        _ => false,
     }
 }
 

@@ -57,9 +57,8 @@ fn paired_else_if_ladders_plan_each_head_once() {
         ends.extend((0..=pairs).map(|_| FlowEnd::Return));
         let graph = graph(ends);
         let analysis = Analysis::new(&graph);
-        let mut builder = Builder::new(&graph, &analysis);
-        builder.mark(B0);
-        let mut planner = Planner::new(builder);
+        let mut planner = Planner::new(&graph, &analysis);
+        planner.visited[B0] = true;
         let plan = planner.decision(B0, BlockId::from_index(heads), B1);
         assert_eq!(plan.heads, [B0, B1]);
         assert_eq!(
@@ -102,8 +101,7 @@ fn adopted_condition_chains_move_instead_of_copying_cached_subtrees() {
     ends.extend([FlowEnd::Return, FlowEnd::Return]);
     let graph = graph(ends);
     let analysis = Analysis::new(&graph);
-    let builder = Builder::new(&graph, &analysis);
-    let mut planner = Planner::new(builder);
+    let mut planner = Planner::new(&graph, &analysis);
     let plan = planner.decision(B0, B1, BlockId::from_index(heads + 1));
     assert_eq!(
         (plan.yes, plan.no),
@@ -142,8 +140,7 @@ fn selected_tests_share_outcomes_without_repeating_the_selector() {
             FlowEnd::Return,
         ]);
         let analysis = Analysis::new(&input);
-        let builder = Builder::new(&input, &analysis);
-        let mut planner = Planner::new(builder);
+        let mut planner = Planner::new(&input, &analysis);
         let plan = planner.decision(B0, b(1), b(2));
         assert_eq!((plan.yes, plan.no), (b(3), b(4)));
         assert_eq!(plan.heads, [B0, b(1), b(2)]);
@@ -169,8 +166,7 @@ fn selected_tests_share_outcomes_without_repeating_the_selector() {
         let mut effects = input;
         effects.blocks[b(2)].statements_empty = false;
         let analysis = Analysis::new(&effects);
-        let builder = Builder::new(&effects, &analysis);
-        let mut planner = Planner::new(builder);
+        let mut planner = Planner::new(&effects, &analysis);
         let plan = planner.decision(B0, b(1), b(2));
         assert!(matches!(plan.predicate, Predicate::Atom { head: B0, .. }));
     }

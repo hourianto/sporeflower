@@ -1,8 +1,8 @@
 //! JVM frame slots supply storage affinities, not mandatory source identities.
 //! A slot may be reused, and stack values can outlive the slot they came from.
 //! Dependency and interference checks must still approve every storage merge.
-use super::{LocalId, MethodIr, ValueKind, lift::RawIr};
-use crate::index::{BlockId, IdVec, ValueId};
+use super::{LocalId, MethodIr, ValueKind};
+use crate::index::IdVec;
 use std::collections::BTreeSet;
 
 pub(super) struct SourceSlots(IdVec<LocalId, Option<u16>>);
@@ -39,16 +39,4 @@ impl SourceSlots {
     pub(super) fn slot(&self, local: LocalId) -> Option<u16> {
         self.0.get(local).copied().flatten()
     }
-}
-
-pub(super) fn incoming_local(raw: &RawIr, header: BlockId, value: ValueId, slot: u16) -> bool {
-    matches!(raw.ir.values[value].kind,
-        ValueKind::Phi {
-            slot: Some(source), ..
-        }
-        | ValueKind::Parameter { slot: source, .. }
-            if source == slot)
-        || raw.local_accesses.iter().any(|access| {
-            access.value == value && access.slot == slot && access.pc <= raw.ir.blocks[header].pc
-        })
 }

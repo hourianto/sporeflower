@@ -1,6 +1,5 @@
-//! Lower directly into one source tree with resolved Java expressions. Scheduled
-//! path and identity proofs settle while lowering; final-field analysis then
-//! closes preparation. Source rewrites and layout consume that same tree.
+//! Lower directly into one source tree with resolved Java expressions.
+//! Source rewrites and layout consume the same tree after final-field checks.
 mod bind;
 pub(super) mod bound;
 mod choices;
@@ -11,7 +10,6 @@ pub(super) mod evaluation;
 mod facts;
 mod finals;
 mod initializers;
-mod lifetimes;
 pub(super) mod loops;
 mod lower;
 mod normalize;
@@ -29,7 +27,7 @@ use crate::{
 };
 pub(super) use bound::Plan;
 pub(super) use constructor::ConstructorEntry;
-pub(super) use facts::{Facts, same_local_predicate};
+pub(super) use facts::{discardable, same_local_predicate};
 pub(super) use lower::Options;
 
 pub(super) fn plan(
@@ -175,7 +173,7 @@ pub(in crate::java) fn value(
     context: Context<'_>,
     negated: bool,
 ) -> Result<Expr> {
-    bind_value(expr, usage, context, negated, &facts::Facts::default(), 0)
+    bind_value(expr, usage, context, negated, 0)
 }
 
 fn bind_value(
@@ -183,7 +181,6 @@ fn bind_value(
     usage: ValueUse,
     context: Context<'_>,
     negated: bool,
-    facts: &facts::Facts,
     depth: usize,
 ) -> Result<Expr> {
     anyhow::ensure!(
@@ -203,7 +200,6 @@ fn bind_value(
                     ValueUse::Reference(*inner),
                     context,
                     negated,
-                    facts,
                     depth + 1,
                 );
             }
@@ -212,34 +208,21 @@ fn bind_value(
                 then_value,
                 else_value,
             } => {
-                let arm = |value, truth, context, negated| {
-                    let path = (expr.cx.passes().fold_decisions)
-                        .then(|| facts.path(expr, condition, truth));
+                let arm = |value, context, negated| {
                     bind_value(
                         expr,
                         ValueUse::Reference(value),
                         context,
                         negated,
-                        path.as_ref().unwrap_or(facts),
                         depth + 1,
                     )
                 };
-                if expr.cx.passes().fold_decisions
-                    && let Some(truth) = facts.condition(expr, condition)
-                {
-                    return arm(
-                        if truth { *then_value } else { *else_value },
-                        truth,
-                        context,
-                        negated,
-                    );
-                }
-                let yes = arm(*then_value, true, context.arm(), negated)?;
-                let no = arm(*else_value, false, context.arm(), negated)?;
+                let yes = arm(*then_value, context.arm(), negated)?;
+                let no = arm(*else_value, context.arm(), negated)?;
                 if let (Some(yes), Some(no)) = (yes.boolean_constant(), no.boolean_constant())
                     && yes != no
                 {
-                    return facts.bind_condition(expr, condition, !yes, context.as_value());
+                    return expr.condition_expression(condition, !yes, context.as_value());
                 }
                 let logical = match (yes.boolean_constant(), no.boolean_constant()) {
                     (Some(value), _) if !context.as_value() || no.canonical_boolean() => {
@@ -256,14 +239,11 @@ fn bind_value(
                     normalize::normalize_test(&mut other);
                     return Ok(Expr::logical(
                         !disjunction,
-                        vec![
-                            facts.bind_condition(expr, condition, inverse, false)?,
-                            other,
-                        ],
+                        vec![expr.condition_expression(condition, inverse, false)?, other],
                     ));
                 }
                 return Ok(Expr::conditional(
-                    facts.bind_condition(expr, condition, false, false)?,
+                    expr.condition_expression(condition, false, false)?,
                     yes,
                     no,
                 ));

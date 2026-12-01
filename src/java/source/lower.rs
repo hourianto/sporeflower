@@ -1,16 +1,13 @@
-use super::{
-    Body, Case, Catch, Context, LoopHeader, Statement as Source, bind, choices, facts::Facts,
-    loops, switches,
-};
+use super::{Body, Case, Catch, Context, LoopHeader, Statement as Source, bind, loops, switches};
 use crate::hash::HashSet;
 use crate::java::{expr::ExprPlanner, syntax::Expr};
 use crate::{
     Result,
-    ir::{BlockId, LocalId, Statement, Terminator, ValueUse, local_effects},
+    ir::{BlockId, LocalId, Statement, Terminator, ValueUse},
     structure::{DispatchCase, FlowEnd, RegionId, Stmt, StructuredMethod, tree::Binder},
 };
 use anyhow::{bail, ensure};
-use std::{cell::OnceCell, collections::BTreeSet};
+use std::collections::BTreeSet;
 
 pub(in crate::java) struct Options<'a> {
     pub initialize: bool,
@@ -40,9 +37,6 @@ pub(in crate::java) fn lower(
         labels: collect_labels(&tree.body),
         active: Vec::new(),
         handled_throws: options.declared_throws.to_vec(),
-        control_accesses: OnceCell::new(),
-        facts: Facts::default(),
-        defaults: choices::Defaults::new(),
         suppressed_monitors: tree.suppressed_monitors.iter().copied().collect(),
         options,
     };
@@ -58,9 +52,6 @@ struct Lowerer<'a, 'b, 'c> {
     active: Vec<Binder>,
     /// Source declarations and catches enclosing the current emitted body.
     handled_throws: Vec<String>,
-    control_accesses: OnceCell<crate::index::IdVec<LocalId, usize>>,
-    facts: Facts,
-    defaults: choices::Defaults,
     suppressed_monitors: HashSet<(BlockId, usize)>,
     options: Options<'c>,
 }
@@ -90,22 +81,6 @@ impl Lowerer<'_, '_, '_> {
         omitted: Option<loops::Site>,
         returns_void: bool,
     ) -> Result<Body> {
-        self.body_inner(input, omitted, returns_void, false)
-    }
-
-    fn body_inner(
-        &mut self,
-        input: &[Stmt],
-        omitted: Option<loops::Site>,
-        returns_void: bool,
-        defer_defaults: bool,
-    ) -> Result<Body> {
-        // Immediate If arms stay pending until default preparation can inspect
-        // their complete decision tree. Other lexical constructs finish separately.
-        // A trailing bare return also supplies this continuation to the
-        // preceding statement. Ignore empty scheduled fragments, but never
-        // move a value return or an effect through a lexical boundary.
-        let defer_defaults = defer_defaults || !self.expr.cx.passes().simplify_bindings;
         let mut void_tail = returns_void;
         let mut tail = input.len();
         while let Some(statement) = tail.checked_sub(1).map(|index| &input[index]) {
@@ -132,12 +107,6 @@ impl Lowerer<'_, '_, '_> {
                 continuation,
             } = statement
             {
-                // Backedges can change a local before any later iteration.
-                let outer = self
-                    .facts
-                    .clone()
-                    .without_writes(self.expr, std::slice::from_ref(statement));
-                self.facts = outer.clone();
                 let parts = loops::Parts::recognize(
                     self.binder,
                     *region,
@@ -161,7 +130,6 @@ impl Lowerer<'_, '_, '_> {
                 });
                 let nested = self.body(&nested[parts.body_start..], parts.update, false)?;
                 self.active.pop();
-                self.facts = outer;
                 body.push(Source::Loop {
                     label: self.label(*region),
                     header: parts.header,
@@ -169,9 +137,6 @@ impl Lowerer<'_, '_, '_> {
                 });
             } else if let Some(scheduled) = statement.scheduled(self.expr.ir) {
                 for (index, statement) in scheduled.iter() {
-                    if self.expr.cx.passes().fold_decisions {
-                        self.facts.statement(self.expr, statement, true);
-                    }
                     let site = (scheduled.block, index);
                     if Some(site) == omitted
                         || self.options.constructor.is_some()
@@ -181,22 +146,14 @@ impl Lowerer<'_, '_, '_> {
                         continue;
                     }
                     if let Some(statement) = self.scheduled(statement, site)? {
-                        if defer_defaults {
-                            body.push(statement);
-                        } else {
-                            self.defaults.append(&mut body, statement, self.binder);
-                        }
+                        body.push(statement);
                     }
                 }
             } else {
                 for statement in
                     self.statement(statement, void_tail && index >= tail.saturating_sub(1))?
                 {
-                    if defer_defaults {
-                        body.push(statement);
-                    } else {
-                        self.defaults.append(&mut body, statement, self.binder);
-                    }
+                    body.push(statement);
                 }
             }
             // A proven branch can expose its terminal transfer at this scope.
@@ -207,9 +164,6 @@ impl Lowerer<'_, '_, '_> {
         }
         if returns_void && matches!(body.last(), Some(Source::Return(None))) {
             body.pop();
-        }
-        if self.expr.cx.passes().fold_decisions {
-            loops::expand_finite(self.expr.ir, &mut body, &self.control_accesses);
         }
         Ok(body)
     }
@@ -241,49 +195,16 @@ impl Lowerer<'_, '_, '_> {
             } => {
                 let arm = |lowerer: &mut Self, input: &[Stmt]| {
                     // An if arm which only returns must keep its transfer.
-                    lowerer.body_inner(
+                    lowerer.body(
                         input,
                         None,
                         returns_void && !lowerer.bare_void_return(input),
-                        true,
                     )
                 };
-                if !self.expr.cx.passes().fold_decisions {
-                    Source::If {
-                        condition: self.expr.predicate(condition, false, false)?,
-                        yes: arm(self, then_body)?,
-                        no: arm(self, else_body)?,
-                    }
-                } else {
-                    let condition = self.facts.simplify(self.expr, condition);
-                    if let Some(truth) = self.facts.known(self.expr, &condition) {
-                        return self.body(
-                            if truth { then_body } else { else_body },
-                            None,
-                            returns_void,
-                        );
-                    }
-                    self.facts.predicate(self.expr, &condition);
-                    let incoming = self.facts.clone();
-                    self.facts.assume(self.expr, &condition, true);
-                    let yes = arm(self, then_body)?;
-                    let yes_facts = std::mem::replace(&mut self.facts, incoming);
-                    self.facts.assume(self.expr, &condition, false);
-                    let no = arm(self, else_body)?;
-                    self.facts = match (
-                        crate::structure::can_complete(then_body),
-                        crate::structure::can_complete(else_body),
-                    ) {
-                        (true, true) => yes_facts.join(&self.facts),
-                        (true, false) => yes_facts,
-                        (false, true) => std::mem::take(&mut self.facts),
-                        (false, false) => Facts::default(),
-                    };
-                    Source::If {
-                        condition: Facts::default().bind_predicate(self.expr, &condition, false)?,
-                        yes,
-                        no,
-                    }
+                Source::If {
+                    condition: self.expr.predicate(condition, false, false)?,
+                    yes: arm(self, then_body)?,
+                    no: arm(self, else_body)?,
                 }
             }
             Stmt::Switch {
@@ -295,61 +216,12 @@ impl Lowerer<'_, '_, '_> {
                 else {
                     bail!("switch head is not a switch")
                 };
-                if self.expr.cx.passes().fold_decisions
-                    && let Some(selected) = self.facts.selected_case(self.expr, *value, cases)
-                {
-                    // Include ordinary fallthrough, but keep early breaks bound
-                    // to this region when the selected body still needs them.
-                    let mut selected_body = Vec::new();
-                    for case in &cases[selected..] {
-                        selected_body.extend(case.body.iter().cloned());
-                        if !crate::structure::can_complete(&case.body) {
-                            break;
-                        }
-                    }
-                    if matches!(selected_body.last(), Some(Stmt::Break { target }) if target == region)
-                    {
-                        selected_body.pop();
-                    }
-                    let breaks = crate::structure::tree::walk(&selected_body).any(
-                        |statement| matches!(statement, Stmt::Break { target } if target == region),
-                    );
-                    if !breaks {
-                        return self.body(&selected_body, None, returns_void);
-                    }
-                    let outgoing = self.facts.clone().without_writes(self.expr, &selected_body);
-                    self.active.push(Binder::Label(*region));
-                    let body = self.body(&selected_body, None, returns_void)?;
-                    self.active.pop();
-                    self.facts = outgoing;
-                    return Ok(vec![Source::Block {
-                        label: Some(format!("label{region}")),
-                        body,
-                    }]);
-                }
                 let value = *value;
-                let incoming = self.facts.clone();
-                let outgoing = incoming
-                    .clone()
-                    .without_writes(self.expr, std::slice::from_ref(statement));
-                let arms = (self.expr.cx.passes().fold_decisions)
-                    .then(|| incoming.switch_arms(self.expr, *head, cases));
                 self.active.push(Binder::Switch(*region));
-                let mut fallthrough = None;
                 let mut cases = cases
                     .iter()
-                    .enumerate()
-                    .map(|(index, case)| {
-                        if let Some(arms) = &arms {
-                            self.facts = arms.arm(cases, index);
-                            if let Some(previous) = fallthrough.take() {
-                                self.facts = std::mem::take(&mut self.facts).join(&previous);
-                            }
-                        }
+                    .map(|case| {
                         let body = self.body(&case.body, None, false)?;
-                        if arms.is_some() && super::completion::can_complete(&body) {
-                            fallthrough = Some(std::mem::take(&mut self.facts));
-                        }
                         Ok(Case {
                             keys: case.keys.clone(),
                             default: case.default,
@@ -359,7 +231,6 @@ impl Lowerer<'_, '_, '_> {
                     })
                     .collect::<Result<_>>()?;
                 self.active.pop();
-                self.facts = outgoing;
                 if self.expr.cx.passes().fold_decisions {
                     switches::group(&mut cases);
                     switches::order_independent(&mut cases);
@@ -371,9 +242,7 @@ impl Lowerer<'_, '_, '_> {
                 }
             }
             Stmt::Label { region, body } => {
-                let outgoing = self.facts.clone().without_writes(self.expr, body);
                 let body = self.body(body, None, returns_void)?;
-                self.facts = outgoing;
                 Source::Block {
                     label: Some(format!("label{region}")),
                     body,
@@ -390,11 +259,9 @@ impl Lowerer<'_, '_, '_> {
                 if catches.is_empty() {
                     return self.body(body, None, returns_void);
                 }
-                self.facts = Facts::default();
                 let mut source_body = Vec::new();
                 let mut source_catches = Vec::new();
                 for catch in catches {
-                    self.facts = Facts::default();
                     let ty = catch.catch_type.as_deref().unwrap_or("java/lang/Throwable");
                     let local = self.catch_local(catch.handler);
                     let lexical = local.filter(|local| self.caught.contains(local));
@@ -418,7 +285,6 @@ impl Lowerer<'_, '_, '_> {
                         body,
                     });
                 }
-                self.facts = Facts::default();
                 let outer_throws = self.handled_throws.len();
                 self.handled_throws.extend(catches.iter().map(|catch| {
                     catch
@@ -428,7 +294,6 @@ impl Lowerer<'_, '_, '_> {
                 }));
                 source_body.extend(self.body(body, None, returns_void)?);
                 self.handled_throws.truncate(outer_throws);
-                self.facts = Facts::default();
                 Source::Try {
                     body: source_body,
                     catches: source_catches,
@@ -436,23 +301,14 @@ impl Lowerer<'_, '_, '_> {
                 }
             }
             Stmt::TryFinally { body, cleanup, .. } => {
-                self.facts = Facts::default();
                 // A return in finally overrides the pending completion. Its
                 // own fallthrough must never be treated as a method return.
                 let cleanup = self.body(cleanup, None, false)?;
-                self.facts = Facts::default();
                 let body = self.body(body, None, returns_void)?;
-                self.facts = Facts::default();
                 return Ok(super::completion::with_cleanup(body, cleanup));
             }
             Stmt::Synchronized { monitor, body } => {
-                self.facts.forget_heap();
-                self.facts.invalidate(local_effects::expression(
-                    self.expr.ir,
-                    ValueUse::Reference(*monitor),
-                ));
                 let body = self.body(body, None, returns_void)?;
-                self.facts.forget_heap();
                 Source::Synchronized {
                     monitor: super::value(
                         self.expr,
@@ -471,10 +327,7 @@ impl Lowerer<'_, '_, '_> {
                 cases,
                 exits,
             } => {
-                self.facts = Facts::default();
-                let result = self.dispatch(*region, *entry, cases, exits);
-                self.facts = Facts::default();
-                return result;
+                return self.dispatch(*region, *entry, cases, exits);
             }
             Stmt::DispatchContinue { region, target } => {
                 return Ok(vec![
@@ -625,7 +478,6 @@ impl Lowerer<'_, '_, '_> {
         self.active.push(Binder::Dispatch(region));
         let mut cases = Vec::new();
         for case in input {
-            self.facts = Facts::default();
             let block = case.head;
             let outer_throws = self.handled_throws.len();
             self.handled_throws
@@ -653,12 +505,12 @@ impl Lowerer<'_, '_, '_> {
                         "dispatch branch head is not a branch"
                     );
                     body.push(Source::If {
-                        condition: Facts::default().bind_predicate(
-                            self.expr,
+                        condition: self.expr.predicate(
                             &crate::structure::Predicate::Atom {
                                 head: block,
                                 negated: false,
                             },
+                            false,
                             false,
                         )?,
                         yes: dispatch_edge(*then_target, region, &state, &blocks, exits)?,

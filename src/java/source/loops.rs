@@ -1,8 +1,7 @@
-//! Preparation owns exact scheduled initializer/update sites and expansion of
-//! larger finite controls. Bound presentation settles exhaustion guards, private
-//! zero/one iteration controls, tail filters and post-test spelling together.
-use super::{Body, LoopHeader, Statement as Source, bind, bound::Simple};
-use crate::java::syntax::{Expr, Expression};
+//! Recover ordinary Java loop headers from scheduled initializer/update sites.
+//! Bound presentation settles exhaustion guards and post-test spelling.
+use super::{Body, LoopHeader, Statement as Source, bind};
+use crate::java::syntax::Expr;
 use crate::java::{expr::ExprPlanner, source_updates};
 use crate::{
     Result,
@@ -11,19 +10,29 @@ use crate::{
     structure::{Predicate, RegionId, Stmt},
 };
 
-mod repetition;
-pub(super) use repetition::expand as expand_finite;
-
 pub(super) type Site = (BlockId, usize);
 
 /// Presentation depends on the completed Java expressions. In particular,
 /// substitution can expose the return that supplies an exhaustion continuation.
-/// Scheduled update/repetition proofs remain in preparation below.
+/// Scheduled update recognition remains in preparation below.
 pub(super) fn present_statement(
-    statement: super::bound::Statement,
+    mut statement: super::bound::Statement,
     accesses: &std::collections::BTreeMap<LocalId, usize>,
 ) -> super::bound::Body {
     use super::bound::{LoopHeader, Statement};
+    if let Statement::Block {
+        label: Some(label),
+        body,
+    } = &mut statement
+    {
+        if present_exhaustion(body, label, accesses) {
+            return std::mem::take(body);
+        }
+        terminal_exits(body, label);
+        if !super::completion::transfers_to(body, &Some(label.clone()), false, false) {
+            return std::mem::take(body);
+        }
+    }
     let Statement::Loop {
         label,
         mut header,
@@ -41,25 +50,31 @@ pub(super) fn present_statement(
         }
         LoopHeader::DoWhile(_) => false,
     };
+    let exits = |branch: &[Statement]| match branch {
+        [Statement::Return(_)] => true,
+        [prefix @ .., Statement::Break(target)] if target.is_none() || target == &label => {
+            ![false, true]
+                .into_iter()
+                .any(|continuing| super::completion::targets_loop(prefix, &label, continuing))
+        }
+        _ => false,
+    };
     if unconditional
         && let Some(Statement::If { yes, no, .. }) = body.first()
-        && (no.is_empty() && matches!(yes.as_slice(), [Statement::Return(_)])
-            || yes.is_empty() && matches!(no.as_slice(), [Statement::Return(_)]))
+        && (no.is_empty() && exits(yes) || yes.is_empty() && exits(no))
         && !super::completion::breaks_loop(&body[1..], &label)
     {
-        let Statement::If {
-            condition,
-            mut yes,
-            mut no,
-        } = body.remove(0)
-        else {
+        let Statement::If { condition, yes, no } = body.remove(0) else {
             unreachable!()
         };
-        let (condition, exit) = if no.is_empty() {
-            (condition.negated_test(), yes.pop().unwrap())
+        let (condition, mut exit) = if no.is_empty() {
+            (condition.negated_test(), yes)
         } else {
-            (condition, no.pop().unwrap())
+            (condition, no)
         };
+        if matches!(exit.last(), Some(Statement::Break(_))) {
+            exit.pop();
+        }
         match &mut header {
             LoopHeader::While(value)
             | LoopHeader::For {
@@ -67,7 +82,7 @@ pub(super) fn present_statement(
             } => *value = condition,
             _ => unreachable!(),
         }
-        outward.push(exit);
+        outward.extend(exit);
     }
     present_tail_filter(&mut body, &label);
     if let Some(once) = trivial_repetition(&header, accesses)
@@ -96,6 +111,112 @@ pub(super) fn present_statement(
     });
     before.extend(outward);
     before
+}
+
+/// A labeled exit skips the loop's normal-exhaustion continuation. When the
+/// last header evaluation remains available, express that distinction directly
+/// after the bounded loop instead of moving the continuation inside its body.
+fn present_exhaustion(
+    body: &mut Body,
+    exit: &str,
+    accesses: &std::collections::BTreeMap<LocalId, usize>,
+) -> bool {
+    use super::evaluation::{Effects, effects, repeatable, walk_body};
+    let [
+        Source::Loop {
+            label,
+            header,
+            body: nested,
+        },
+        tail @ ..,
+    ] = body.as_mut_slice()
+    else {
+        return false;
+    };
+    let condition = match header {
+        LoopHeader::While(condition) | LoopHeader::For { condition, .. } => condition,
+        LoopHeader::DoWhile(_) => return false,
+    };
+    let exit = Some(exit.to_owned());
+    if tail.is_empty()
+        || condition.boolean_constant().is_some()
+        || !repeatable(condition)
+        || super::completion::breaks_loop(nested, label)
+        || !super::completion::transfers_to(nested, &exit, false, false)
+        || super::completion::transfers_to(tail, &exit, false, false)
+    {
+        return false;
+    }
+    let reads = effects(condition).reads;
+    let mut changes = Effects::default();
+    walk_body(nested, &mut changes);
+    if reads.keys().any(|local| changes.writes.contains_key(local))
+        // Java cannot infer that a successful rechecked bound means the body
+        // ran. Keep the original exit region when a body-defined value escapes;
+        // its abrupt exhaustion path can carry the definite-assignment proof.
+        || changes.writes.iter().any(|(local, writes)| {
+            accesses.get(local).copied().unwrap_or(0)
+                != writes + changes.reads.get(local).copied().unwrap_or(0)
+        })
+        // Header inputs are definitely assigned before the loop. Conditional
+        // exhaustion must not replace a new local's definite-assignment proof.
+        || tail.iter_mut().flat_map(|statement| super::evaluation::statement_effects(statement).writes.into_keys())
+            .any(|local| !reads.contains_key(&local))
+    {
+        return false;
+    }
+    let exhausted = condition.clone().negated_test();
+    let destination = label.clone().or_else(|| exit.clone());
+    if redirect(nested, &exit, &destination, true) {
+        *label = destination;
+    }
+    let tail = body.split_off(1);
+    body.push(Source::If {
+        condition: exhausted,
+        yes: tail,
+        no: Vec::new(),
+    });
+    true
+}
+
+/// A region's lexical tail already reaches its exit. After value placement
+/// removes an exhaustion store, its terminal loop owns the formerly outer exit.
+fn terminal_exits(body: &mut Body, exit: &str) {
+    match body.last_mut() {
+        Some(Source::Loop { label, body, .. }) => {
+            let destination = label.clone().or_else(|| Some(format!("{exit}_loop")));
+            if redirect(body, &Some(exit.to_owned()), &destination, true) {
+                *label = destination;
+            }
+        }
+        Some(Source::If { yes, no, .. }) => {
+            terminal_exits(yes, exit);
+            terminal_exits(no, exit);
+        }
+        _ => (),
+    }
+}
+
+fn redirect(body: &mut Body, from: &Option<String>, to: &Option<String>, bare: bool) -> bool {
+    let mut needs_label = false;
+    for statement in body {
+        if let Source::Break(target) = statement
+            && target == from
+        {
+            *target = if bare { None } else { to.clone() };
+            needs_label |= !bare;
+        }
+        let bare = bare && !matches!(statement, Source::Loop { .. } | Source::Switch { .. });
+        super::evaluation::children(statement, |nested| {
+            needs_label |= redirect(nested, from, to, bare)
+        });
+    }
+    needs_label
+}
+
+pub(super) fn prepare_body(body: &mut Body, label: &Option<String>) {
+    remove_tail_continues(body, label);
+    present_tail_filter(body, label);
 }
 
 /// The loop's lexical tail falls through to precisely the same update/condition
@@ -417,16 +538,10 @@ fn guard(expr: &ExprPlanner<'_, '_>, body: &[Stmt], region: RegionId) -> Result<
         let exits =
             |branch: &[Stmt]| matches!(branch, [Stmt::Break { target }] if *target == region);
         if exits(then_body) && else_body.is_empty() {
-            return Ok((
-                super::facts::Facts::default().bind_predicate(expr, condition, true)?,
-                index + 1,
-            ));
+            return Ok((expr.predicate(condition, true, false)?, index + 1));
         }
         if then_body.is_empty() && exits(else_body) {
-            return Ok((
-                super::facts::Facts::default().bind_predicate(expr, condition, false)?,
-                index + 1,
-            ));
+            return Ok((expr.predicate(condition, false, false)?, index + 1));
         }
     }
     Ok((Expr::boolean(true), 0))

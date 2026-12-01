@@ -1,14 +1,11 @@
 //! Small interval and residue proofs for array layouts. JVM overflow is part of
 //! the calculation: only powers of two divide the int overflow modulus.
-use super::flow::{Graph, KeyRoot, NodeId, Op};
+use super::flow::{Graph, KeyRoot, NodeId, Op, Worklist, operands};
 use crate::classfile::JvmType;
 use crate::hash::HashSet;
 use crate::ir::{BinaryOp, Literal, LocalId};
 use crate::mappings::RecordLayout;
-use std::{
-    cell::RefCell,
-    collections::{BTreeSet, VecDeque},
-};
+use std::{cell::RefCell, collections::BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Range {
@@ -46,34 +43,38 @@ impl Range {
     }
 }
 
-/// One proof context borrows a frozen occurrence graph. Limits and completed
-/// acyclic proofs are shared by every layout/cast query and solver revisit;
-/// cycle-dependent results remain specific to the current query entry point.
+/// Frozen intervals and cached stride-independent congruences share the same
+/// occurrence dependency index as domain inference. Only recurrence joins widen;
+/// scalar transfers, storage limits and occurrence guards remain explicit.
 pub(super) struct Queries<'g> {
     pub graph: &'g Graph,
     pub induction: Vec<Option<Induction>>,
-    state: RefCell<Option<RangeQuery>>,
+    bounds: Vec<Range>,
+    pub readers: Vec<Vec<NodeId>>,
+    congruences: RefCell<Option<Vec<Congruence>>>,
 }
 impl<'g> Queries<'g> {
     pub fn new(graph: &'g Graph) -> Self {
+        let induction: Vec<_> = (0..graph.nodes.len())
+            .map(|node| induction(graph, node))
+            .collect();
+        let mut readers = vec![Vec::new(); graph.nodes.len()];
+        for (node, value) in graph.nodes.iter().enumerate() {
+            for source in operands(&value.op) {
+                readers[source].push(node);
+            }
+        }
+        let bounds = intervals(graph, &induction, &readers);
         Self {
             graph,
-            induction: (0..graph.nodes.len())
-                .map(|node| induction(graph, node))
-                .collect(),
-            state: RefCell::new(None),
+            induction,
+            bounds,
+            readers,
+            congruences: RefCell::new(None),
         }
     }
     pub fn range(&self, value: NodeId) -> Range {
-        self.state
-            .borrow_mut()
-            .get_or_insert_with(|| RangeQuery {
-                limits: range_limits(self.graph),
-                cached: vec![None; self.graph.nodes.len()],
-                visiting: vec![false; self.graph.nodes.len()],
-                cycles: 0,
-            })
-            .range(self.graph, &self.induction, value)
+        self.bounds[value]
     }
 }
 
@@ -82,217 +83,184 @@ fn range(graph: &Graph, value: NodeId) -> Range {
     Queries::new(graph).range(value)
 }
 
-/// Bounds supplied directly by operations, before recursive arithmetic proofs.
-/// Only transparent joins propagate these bounds, so their worklist draws its
-/// endpoints from a finite set and cannot chase an induction one step at a time.
-fn range_limits(graph: &Graph) -> Vec<Range> {
-    let mut limits: Vec<_> = graph
-        .nodes
-        .iter()
-        .map(|node| match &node.op {
-            Op::Literal(Literal::Int(value)) => Range {
-                min: i64::from(*value),
-                max: i64::from(*value),
-            },
-            Op::Literal(Literal::Long(value)) => Range {
-                min: *value,
-                max: *value,
-            },
-            Op::Cast { ty, .. } => Range::full(ty),
-            Op::Field(_) | Op::ArrayLoad { .. } => Range::full(&node.ty),
-            Op::ArrayLength(_) => Range {
-                min: 0,
-                max: i32::MAX.into(),
-            },
-            _ => Range::runtime(&node.ty),
-        })
-        .collect();
-    let mut readers = vec![Vec::new(); graph.nodes.len()];
-    let mut sources = vec![Vec::new(); graph.nodes.len()];
+/// Storage boundaries supply finite widening limits. Declarations never narrow
+/// JVM locals; only a cast or a typed field/element operation can do that.
+fn storage_bound(graph: &Graph, mut node: NodeId) -> Range {
+    let mut seen = HashSet::default();
+    while let Op::Copy(source) = graph.nodes[node].op {
+        if !seen.insert(node) {
+            return Range::runtime(&graph.nodes[node].ty);
+        }
+        node = source;
+    }
+    match &graph.nodes[node].op {
+        Op::Literal(Literal::Int(value)) => Range {
+            min: i64::from(*value),
+            max: i64::from(*value),
+        },
+        Op::Literal(Literal::Long(value)) => Range {
+            min: *value,
+            max: *value,
+        },
+        Op::Cast { ty, .. } => Range::full(ty),
+        Op::Field(_) | Op::ArrayLoad { .. } => Range::full(&graph.nodes[node].ty),
+        Op::ArrayLength(_) => Range {
+            min: 0,
+            max: i32::MAX.into(),
+        },
+        _ => Range::runtime(&graph.nodes[node].ty),
+    }
+}
+fn constrain(graph: &Graph, node: NodeId, mut bound: Range) -> Range {
+    if let Some(key) = graph.key(node) {
+        for guard in &graph.nodes[node].guards {
+            if guard.key != key {
+                continue;
+            }
+            let number = guard.number;
+            match guard.relation {
+                0 => {
+                    bound.min = bound.min.max(number);
+                    bound.max = bound.max.min(number);
+                }
+                2 => {
+                    if let Some(max) = number.checked_sub(1) {
+                        bound.max = bound.max.min(max);
+                    } else {
+                        return Range { min: 1, max: 0 };
+                    }
+                }
+                3 => bound.max = bound.max.min(number),
+                4 => {
+                    if let Some(min) = number.checked_add(1) {
+                        bound.min = bound.min.max(min);
+                    } else {
+                        return Range { min: 1, max: 0 };
+                    }
+                }
+                5 => bound.min = bound.min.max(number),
+                _ => (),
+            }
+        }
+    }
+    bound
+}
+fn intervals(
+    graph: &Graph,
+    induction: &[Option<Induction>],
+    readers: &[Vec<NodeId>],
+) -> Vec<Range> {
+    let count = graph.nodes.len();
+    let mut cyclic = vec![false; count];
+    let mut limits: Vec<_> = (0..count).map(|node| storage_bound(graph, node)).collect();
     for (node, data) in graph.nodes.iter().enumerate() {
-        sources[node] = match &data.op {
-            Op::Copy(source) => vec![*source],
-            Op::Read { sources, .. } => sources.iter().copied().collect(),
-            Op::Select { yes, no, .. } => vec![*yes, *no],
-            _ => Vec::new(),
-        };
-        for &source in &sources[node] {
-            readers[source].push(node);
+        if let Op::Read { sources, .. } = &data.op {
+            limits[node] = sources
+                .iter()
+                .map(|&source| storage_bound(graph, source))
+                .reduce(Range::join)
+                .unwrap_or(limits[node]);
+            let mut pending: Vec<_> = sources.iter().copied().collect();
+            let mut seen = HashSet::default();
+            while let Some(source) = pending.pop() {
+                if source == node {
+                    cyclic[node] = true;
+                    break;
+                }
+                if seen.insert(source) {
+                    pending.extend(operands(&graph.nodes[source].op));
+                }
+            }
         }
     }
-    let mut queue: VecDeque<_> = (0..graph.nodes.len()).collect();
-    let mut queued = vec![true; graph.nodes.len()];
-    while let Some(node) = queue.pop_front() {
-        queued[node] = false;
-        let Some(bound) = sources[node]
+    fixed_point(
+        readers,
+        |node| limits[node],
+        |node, facts| {
+            let mut next = if let Some(counter) = &induction[node] {
+                counter.range
+            } else {
+                interval(graph, node, facts, limits[node])?
+            };
+            if let Some(old) = facts[node] {
+                next = old.join(next);
+                if cyclic[node] {
+                    if next.min < old.min {
+                        next.min = limits[node].min;
+                    }
+                    if next.max > old.max {
+                        next.max = limits[node].max;
+                    }
+                }
+            }
+            Some(constrain(graph, node, next))
+        },
+    )
+}
+fn interval(
+    graph: &Graph,
+    node: NodeId,
+    facts: &[Option<Range>],
+    fallback: Range,
+) -> Option<Range> {
+    let result = match &graph.nodes[node].op {
+        Op::Copy(source) => facts[*source]?,
+        Op::Read { sources, .. } => sources
             .iter()
-            .map(|&source| limits[source])
-            .reduce(Range::join)
-        else {
-            continue;
-        };
-        let next = Range {
-            min: limits[node].min.max(bound.min),
-            max: limits[node].max.min(bound.max),
-        };
-        if next != limits[node] {
-            limits[node] = next;
-            for &reader in &readers[node] {
-                if !queued[reader] {
-                    queued[reader] = true;
-                    queue.push_back(reader);
-                }
+            .filter_map(|&source| facts[source])
+            .reduce(Range::join)?,
+        Op::Select { yes, no, .. } => match (facts[*yes], facts[*no]) {
+            (Some(yes), Some(no)) => yes.join(no),
+            (yes, no) => yes.or(no)?,
+        },
+        Op::Cast { value, ty } => {
+            let target = Range::full(ty);
+            let source = facts[*value]?;
+            if target.contains(source) {
+                source
+            } else {
+                target
             }
         }
-    }
-    limits
-}
-
-struct RangeQuery {
-    limits: Vec<Range>,
-    cached: Vec<Option<Range>>,
-    visiting: Vec<bool>,
-    cycles: usize,
-}
-
-impl RangeQuery {
-    fn range(&mut self, graph: &Graph, induction: &[Option<Induction>], value: NodeId) -> Range {
-        if let Some(range) = self.cached[value] {
-            return range;
-        }
-        let fallback = self.limits[value];
-        if self.visiting[value] {
-            self.cycles += 1;
-            return fallback;
-        }
-        self.visiting[value] = true;
-        let cycles = self.cycles;
-        let result = if let Some(number) = graph.integer(value) {
-            Range {
-                min: number,
-                max: number,
-            }
-        } else if let Some(counter) = &induction[value] {
-            counter.range
-        } else {
-            match &graph.nodes[value].op {
-                Op::Copy(source) => self.range(graph, induction, *source),
-                Op::Read { sources, .. } => {
-                    let mut result: Option<Range> = None;
-                    for &source in sources {
-                        // Once an alternative's entire possible range is present,
-                        // following its paths cannot enlarge this join. In a loop
-                        // with many narrowing updates, this avoids enumerating
-                        // every permutation of the same reaching definitions.
-                        if result.is_some_and(|range| range.contains(self.limits[source])) {
-                            continue;
-                        }
-                        let next = self.range(graph, induction, source);
-                        result = Some(result.map_or(next, |range| range.join(next)));
-                    }
-                    result.unwrap_or(fallback)
-                }
-                Op::Cast { value: source, ty } => {
-                    let source = self.range(graph, induction, *source);
-                    let target = Range::full(ty);
-                    if source.min >= target.min && source.max <= target.max {
-                        source
+        Op::Binary {
+            op: BinaryOp::And,
+            left,
+            right,
+        } => {
+            let pair = graph
+                .integer(*right)
+                .map(|mask| (*left, mask))
+                .or_else(|| graph.integer(*left).map(|mask| (*right, mask)));
+            let Some((source, mask)) = pair else {
+                return Some(fallback);
+            };
+            let mask = if graph.nodes[node].ty == JvmType::Long {
+                mask
+            } else {
+                i64::from(mask as i32)
+            };
+            if mask == -1 {
+                facts[source]?
+            } else if mask >= 0 {
+                Range { min: 0, max: mask }
+            } else {
+                Range {
+                    min: if facts[source]?.min >= 0 {
+                        0
                     } else {
-                        target
-                    }
-                }
-                Op::Field(_) | Op::ArrayLoad { .. } => Range::full(&graph.nodes[value].ty),
-                Op::ArrayLength(_) => Range {
-                    min: 0,
-                    max: i32::MAX.into(),
-                },
-                Op::Select { yes, no, .. } => {
-                    let yes = self.range(graph, induction, *yes);
-                    if yes.contains(self.limits[*no]) {
-                        yes
-                    } else {
-                        yes.join(self.range(graph, induction, *no))
-                    }
-                }
-                Op::Binary {
-                    op: BinaryOp::And,
-                    left,
-                    right,
-                } => {
-                    let pair = graph
-                        .integer(*right)
-                        .map(|mask| (*left, mask))
-                        .or_else(|| graph.integer(*left).map(|mask| (*right, mask)));
-                    pair.map_or(fallback, |(source, mask)| {
-                        let mask = if graph.nodes[value].ty == JvmType::Long {
-                            mask
-                        } else {
-                            i64::from(mask as i32)
-                        };
-                        if mask == -1 {
-                            self.range(graph, induction, source)
-                        } else if mask >= 0 {
-                            Range { min: 0, max: mask }
-                        } else {
-                            let source = self.range(graph, induction, source);
-                            Range {
-                                min: if source.min >= 0 { 0 } else { fallback.min },
-                                max: mask & fallback.max,
-                            }
-                        }
-                    })
-                }
-                Op::Binary { op, left, right } => arithmetic(
-                    *op,
-                    self.range(graph, induction, *left),
-                    self.range(graph, induction, *right),
-                    &graph.nodes[value].ty,
-                )
-                .unwrap_or(fallback),
-                _ => fallback,
-            }
-        };
-        self.visiting[value] = false;
-        let mut result = result;
-        if let Some(key) = graph.key(value) {
-            for guard in &graph.nodes[value].guards {
-                if guard.key != key {
-                    continue;
-                }
-                match guard.relation {
-                    0 => {
-                        result.min = result.min.max(guard.number);
-                        result.max = result.max.min(guard.number);
-                    }
-                    2 => {
-                        if let Some(max) = guard.number.checked_sub(1) {
-                            result.max = result.max.min(max);
-                        } else {
-                            result = Range { min: 1, max: 0 };
-                            break;
-                        }
-                    }
-                    3 => result.max = result.max.min(guard.number),
-                    4 => {
-                        if let Some(min) = guard.number.checked_add(1) {
-                            result.min = result.min.max(min);
-                        } else {
-                            result = Range { min: 1, max: 0 };
-                            break;
-                        }
-                    }
-                    5 => result.min = result.min.max(guard.number),
-                    _ => {}
+                        fallback.min
+                    },
+                    max: mask & fallback.max,
                 }
             }
         }
-        // A proof which used an ancestor's cycle bound can be more precise from
-        // another entry point. Cache only proofs independent of that context.
-        if self.cycles == cycles {
-            self.cached[value] = Some(result);
+        Op::Binary { op, left, right } => {
+            arithmetic(*op, facts[*left]?, facts[*right]?, &graph.nodes[node].ty)
+                .unwrap_or(fallback)
         }
-        result
-    }
+        _ => fallback,
+    };
+    Some(result)
 }
 
 fn arithmetic(op: BinaryOp, left: Range, right: Range, ty: &JvmType) -> Option<Range> {
@@ -601,156 +569,216 @@ pub(super) fn slot(queries: &Queries<'_>, index: NodeId, layout: &RecordLayout) 
         let last = (range.max - offset) / stride;
         return (first == last).then_some(first as u32);
     }
-    let residue = residue(queries, index, stride, &mut HashSet::default())?;
+    let residue = residue(queries, index, stride)?;
     let first = min + (residue - min).rem_euclid(stride);
     (first >= offset && first <= range.max).then_some((residue - offset).rem_euclid(stride) as u32)
 }
 
-fn residue(
-    queries: &Queries<'_>,
-    value: NodeId,
-    stride: i64,
-    visiting: &mut HashSet<NodeId>,
-) -> Option<i64> {
-    residue_inner(queries, value, stride, visiting, &mut Vec::new())
+/// All layout strides query one congruence fixed point. A period of zero is an
+/// exact value; period one is arbitrary. Joining alternatives takes their gcd,
+/// so each node can lose precision only finitely, including across backedges.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Congruence {
+    base: i128,
+    period: u128,
 }
-
-fn residue_inner(
-    queries: &Queries<'_>,
-    value: NodeId,
-    stride: i64,
-    visiting: &mut HashSet<NodeId>,
-    assumptions: &mut Vec<(KeyRoot, i64)>,
-) -> Option<i64> {
-    let graph = queries.graph;
-    if stride == 1 {
-        return Some(0);
-    }
-    if let Op::Read { local, sources } = &graph.nodes[value].op {
-        let root = KeyRoot::Local(*local, sources.clone());
-        if let Some((_, residue)) = assumptions.iter().find(|(key, _)| *key == root) {
-            return Some(*residue);
+impl Congruence {
+    const ANY: Self = Self { base: 0, period: 1 };
+    fn exact(value: i64) -> Self {
+        Self {
+            base: value.into(),
+            period: 0,
         }
     }
-    if !visiting.insert(value) {
-        return None;
+    fn join(self, other: Self) -> Self {
+        Self {
+            base: self.base,
+            period: gcd(
+                gcd(self.period, other.period),
+                (self.base - other.base).unsigned_abs(),
+            ),
+        }
     }
-    let result = if let Some(value) = graph.integer(value) {
-        Some(value.rem_euclid(stride))
-    } else if let Some(counter) = &queries.induction[value] {
-        (counter.step.rem_euclid(stride) == 0 || counter.range.min == counter.range.max)
-            .then_some(counter.start.rem_euclid(stride))
-    } else {
-        match &graph.nodes[value].op {
-            Op::Copy(value) => residue_inner(queries, *value, stride, visiting, assumptions),
-            Op::Cast { value: source, ty } => {
-                let source_range = queries.range(*source);
-                let target = Range::full(ty);
-                let bits = match ty {
-                    JvmType::Byte => 8,
-                    JvmType::Short | JvmType::Char => 16,
-                    JvmType::Int => 32,
-                    JvmType::Long => 64,
-                    _ => 0,
-                };
-                if source_range.min >= target.min && source_range.max <= target.max
-                    || bits != 0 && (1u128 << bits).is_multiple_of(stride as u128)
-                {
-                    residue_inner(queries, *source, stride, visiting, assumptions)
-                } else {
-                    None
+    fn bounded(mut self, range: Range, wrap: Option<u32>) -> Self {
+        if let Some(bits) = wrap {
+            self.period = gcd(self.period, 1u128 << bits);
+        }
+        if self.period != 0 {
+            self.base = i128::from(range.min)
+                + (self.base - i128::from(range.min)).rem_euclid(self.period as i128);
+            // A physical JVM value has at most one representative of a period
+            // wider than its range. Keeping that representative bounds products.
+            if self.base + self.period as i128 > i128::from(range.max) {
+                self.period = 0;
+            }
+        }
+        if self.base < i128::from(range.min) || self.base > i128::from(range.max) {
+            Self::ANY
+        } else {
+            self
+        }
+    }
+}
+fn gcd(mut left: u128, mut right: u128) -> u128 {
+    while right != 0 {
+        (left, right) = (right, left % right);
+    }
+    left
+}
+fn residue(queries: &Queries<'_>, value: NodeId, stride: i64) -> Option<i64> {
+    let mut cached = queries.congruences.borrow_mut();
+    let facts = cached.get_or_insert_with(|| congruences(queries));
+    let fact = facts[value];
+    fact.period
+        .is_multiple_of(stride as u128)
+        .then(|| fact.base.rem_euclid(stride.into()) as i64)
+}
+/// Bottom means no independent producer has reached the occurrence. Seedless
+/// cycles become unknown after ordinary producers settle, then propagate that
+/// uncertainty through any joins which had an independent seed as well.
+fn fixed_point<T: Copy + PartialEq>(
+    readers: &[Vec<NodeId>],
+    unknown: impl Fn(NodeId) -> T,
+    update: impl Fn(NodeId, &[Option<T>]) -> Option<T>,
+) -> Vec<T> {
+    let mut facts = vec![None; readers.len()];
+    for finish in [false, true] {
+        if finish {
+            for (node, fact) in facts.iter_mut().enumerate() {
+                fact.get_or_insert_with(|| unknown(node));
+            }
+        }
+        let mut work = Worklist::new(facts.len());
+        while let Some(node) = work.pop() {
+            if let Some(next) = update(node, &facts)
+                && facts[node] != Some(next)
+            {
+                facts[node] = Some(next);
+                for &reader in &readers[node] {
+                    work.enqueue(reader);
                 }
             }
-            Op::Read { local, sources } => {
-                // First establish a seed without assuming this read's residue.
-                // Then every reaching definition, including every backedge,
-                // must preserve it. This proves congruence only: a secondary
-                // record cursor may wrap and has no inferred bounds or domain.
-                let seed = sources.iter().find_map(|&source| {
-                    residue_inner(queries, source, stride, visiting, assumptions)
-                });
-                seed.and_then(|seed| {
-                    assumptions.push((KeyRoot::Local(*local, sources.clone()), seed));
-                    let agrees = sources.iter().all(|&source| {
-                        residue_inner(queries, source, stride, visiting, assumptions) == Some(seed)
-                    });
-                    assumptions.pop();
-                    agrees.then_some(seed)
-                })
+        }
+    }
+    facts.into_iter().map(Option::unwrap).collect()
+}
+fn congruences(queries: &Queries<'_>) -> Vec<Congruence> {
+    fixed_point(
+        &queries.readers,
+        |_| Congruence::ANY,
+        |node, facts| {
+            let next = congruence(queries, node, facts)?;
+            Some(facts[node].map_or(next, |old| old.join(next)))
+        },
+    )
+}
+fn congruence(
+    queries: &Queries<'_>,
+    node: NodeId,
+    facts: &[Option<Congruence>],
+) -> Option<Congruence> {
+    let graph = queries.graph;
+    if let Some(value) = graph.integer(node) {
+        return Some(Congruence::exact(value));
+    }
+    if let Some(counter) = &queries.induction[node] {
+        return Some(
+            Congruence {
+                base: counter.start.into(),
+                period: counter.step.unsigned_abs().into(),
             }
-            Op::Select { yes, no, .. } => {
-                residue_inner(queries, *yes, stride, visiting, assumptions)
-                    .zip(residue_inner(queries, *no, stride, visiting, assumptions))
-                    .filter(|(yes, no)| yes == no)
-                    .map(|(value, _)| value)
-            }
-            Op::Binary { op, left, right } => {
-                let can_wrap = !(stride as u64).is_power_of_two() && {
-                    let left_range = queries.range(*left);
-                    let right_range = queries.range(*right);
-                    // Two nonnegative signed operands can overflow addition
-                    // only into a negative result. A checked index excludes
-                    // that result even when the operand bounds are too wide.
-                    let checked_add = *op == BinaryOp::Add
-                        && left_range.min >= 0
-                        && right_range.min >= 0
-                        && queries.range(value).min >= 0;
-                    arithmetic(*op, left_range, right_range, &graph.nodes[value].ty).is_none()
-                        && !checked_add
-                };
-                if can_wrap {
-                    None
-                } else {
-                    let left_residue = residue_inner(queries, *left, stride, visiting, assumptions);
-                    let right_residue =
-                        residue_inner(queries, *right, stride, visiting, assumptions);
-                    match op {
-                        BinaryOp::Add => left_residue
-                            .zip(right_residue)
-                            .map(|(left, right)| (left + right).rem_euclid(stride)),
-                        BinaryOp::Sub => left_residue
-                            .zip(right_residue)
-                            .map(|(left, right)| (left - right).rem_euclid(stride)),
-                        BinaryOp::Mul if left_residue == Some(0) || right_residue == Some(0) => {
-                            Some(0)
-                        }
-                        BinaryOp::Mul => left_residue.zip(right_residue).map(|(left, right)| {
-                            ((i128::from(left) * i128::from(right)) % i128::from(stride)) as i64
-                        }),
-                        BinaryOp::And
-                            if (stride as u64).is_power_of_two()
-                                && (left_residue == Some(0) || right_residue == Some(0)) =>
-                        {
-                            Some(0)
-                        }
-                        BinaryOp::And if (stride as u64).is_power_of_two() => left_residue
-                            .zip(right_residue)
-                            .map(|(left, right)| left & right),
-                        BinaryOp::Shl => graph.integer(*right).and_then(|shift| {
-                            let factor = 1i128
-                                << (shift as u32
-                                    & if graph.nodes[value].ty == JvmType::Long {
-                                        63
-                                    } else {
-                                        31
-                                    });
-                            if factor % i128::from(stride) == 0 {
-                                Some(0)
-                            } else {
-                                left_residue.map(|left| {
-                                    ((i128::from(left) * factor) % i128::from(stride)) as i64
-                                })
-                            }
-                        }),
-                        _ => None,
+            .bounded(counter.range, None),
+        );
+    }
+    let width = if graph.nodes[node].ty == JvmType::Long {
+        64
+    } else {
+        32
+    };
+    let (fact, wrap) = match &graph.nodes[node].op {
+        Op::Copy(value) => return facts[*value],
+        Op::Read { sources, .. } => {
+            return sources
+                .iter()
+                .filter_map(|&source| facts[source])
+                .reduce(Congruence::join);
+        }
+        Op::Select { yes, no, .. } => {
+            return match (facts[*yes], facts[*no]) {
+                (Some(yes), Some(no)) => Some(yes.join(no)),
+                (yes, no) => yes.or(no),
+            };
+        }
+        Op::Cast { value, ty } => {
+            let source = queries.range(*value);
+            let target = Range::full(ty);
+            let bits = match ty {
+                JvmType::Byte => 8,
+                JvmType::Short | JvmType::Char => 16,
+                JvmType::Int => 32,
+                JvmType::Long => 64,
+                _ => return Some(Congruence::ANY),
+            };
+            (facts[*value]?, (!target.contains(source)).then_some(bits))
+        }
+        Op::Binary { op, left, right } => {
+            let a = facts[*left]?;
+            let b = facts[*right]?;
+            let left_range = queries.range(*left);
+            let right_range = queries.range(*right);
+            let checked_add = *op == BinaryOp::Add
+                && left_range.min >= 0
+                && right_range.min >= 0
+                && queries.range(node).min >= 0;
+            let wrap = (arithmetic(*op, left_range, right_range, &graph.nodes[node].ty).is_none()
+                && !checked_add)
+                .then_some(width);
+            let fact = match op {
+                BinaryOp::Add | BinaryOp::Sub => Congruence {
+                    base: if *op == BinaryOp::Add {
+                        a.base + b.base
+                    } else {
+                        a.base - b.base
+                    },
+                    period: gcd(a.period, b.period),
+                },
+                BinaryOp::Mul => Congruence {
+                    base: a.base * b.base,
+                    period: gcd(
+                        gcd(a.period * b.period, a.period * b.base.unsigned_abs()),
+                        b.period * a.base.unsigned_abs(),
+                    ),
+                },
+                BinaryOp::Shl => {
+                    let factor = 1u128 << (graph.integer(*right)? as u32 & (width - 1));
+                    Congruence {
+                        base: a.base * factor as i128,
+                        period: a.period * factor,
                     }
                 }
-            }
-            _ => None,
+                BinaryOp::And => {
+                    let low = |value: Congruence| {
+                        if value.period == 0 {
+                            u64::MAX
+                        } else {
+                            ((1u128 << value.period.trailing_zeros().min(64)) - 1) as u64
+                        }
+                    };
+                    let (ka, kb) = (low(a), low(b));
+                    let (va, vb) = (a.base as u64, b.base as u64);
+                    let known = (ka & kb) | (ka & !va) | (kb & !vb);
+                    Congruence {
+                        base: (va & vb) as i64 as i128,
+                        period: 1u128 << known.trailing_ones(),
+                    }
+                }
+                _ => return Some(Congruence::ANY),
+            };
+            (fact, wrap)
         }
+        _ => return Some(Congruence::ANY),
     };
-    visiting.remove(&value);
-    result
+    Some(fact.bounded(queries.range(node), wrap))
 }
 
 pub(super) fn offset_literal(
@@ -788,12 +816,8 @@ pub(super) fn offset_literal(
     {
         for (literal, base) in [(right, left), (left, right)] {
             if graph.integer(literal) == Some(i64::from(slot))
-                && residue(
-                    queries,
-                    base,
-                    i64::from(layout.stride),
-                    &mut HashSet::default(),
-                ) == Some(i64::from(layout.offset % layout.stride))
+                && residue(queries, base, i64::from(layout.stride))
+                    == Some(i64::from(layout.offset % layout.stride))
             {
                 return Some(literal);
             }

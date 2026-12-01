@@ -199,7 +199,6 @@ pub(crate) mod test_ids {
     pub const B2: BlockId = BlockId::from_index(2);
     pub const B3: BlockId = BlockId::from_index(3);
     pub const B4: BlockId = BlockId::from_index(4);
-    pub const B5: BlockId = BlockId::from_index(5);
     pub const B10: BlockId = BlockId::from_index(10);
     pub const B20: BlockId = BlockId::from_index(20);
     pub const L0: LocalId = LocalId::from_index(0);

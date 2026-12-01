@@ -1,6 +1,5 @@
-//! Remove CFG edges decided by literals or certified normal call results.
-//! Original call definitions and throw points stay scheduled even if the result
-//! becomes unused. No fact here certifies purity or successful completion.
+//! Remove CFG edges decided by literals or a dominating comparison of the same
+//! immutable SSA values. Mutable storage and source-expression facts are absent.
 use super::lift::{EventKind, RawIr};
 use super::*;
 use crate::index::{BlockId, IdVec};
@@ -9,7 +8,6 @@ pub(super) fn simplify(
     raw: &mut RawIr,
     instructions: &[Instruction],
     cfg: &ControlFlowGraph,
-    normal_return: Option<NormalIntReturn<'_>>,
 ) -> usize {
     // The lifted IR also has a synthetic parameter prologue. A single
     // bytecode block ending in a return or throw has no edges to prune.
@@ -27,7 +25,8 @@ pub(super) fn simplify(
     loop {
         let mut changed = false;
         if raw.passes.fold_decisions {
-            for block in &mut raw.ir.blocks {
+            let known = dominated_comparisons(&raw.ir);
+            for (id, block) in raw.ir.blocks.iter_enumerated_mut() {
                 let target = match &block.terminator {
                     Terminator::Branch {
                         condition,
@@ -37,14 +36,14 @@ pub(super) fn simplify(
                         &raw.ir.values[condition.left].kind,
                         &raw.ir.values[condition.right].kind,
                         condition.op,
-                        normal_return,
                     )
+                    .or(known[id])
                     .map(|yes| if yes { *then_target } else { *else_target }),
                     Terminator::Switch {
                         value,
                         cases,
                         default,
-                    } => integer(&raw.ir.values[*value].kind, normal_return).map(|number| {
+                    } => integer(&raw.ir.values[*value].kind).map(|number| {
                         cases
                             .iter()
                             .find(|(key, _)| *key == number)
@@ -190,27 +189,102 @@ pub(super) fn simplify(
     }
 }
 
-fn integer(value: &ValueKind, normal_return: Option<NormalIntReturn<'_>>) -> Option<i32> {
+fn integer(value: &ValueKind) -> Option<i32> {
     match value {
         ValueKind::Literal(Literal::Int(value)) => Some(*value),
-        ValueKind::Call {
-            kind: InvokeKind::Static,
-            method,
-            ..
-        } => normal_return?(method),
         _ => None,
     }
 }
 
-fn compare(
-    left: &ValueKind,
-    right: &ValueKind,
-    op: CompareOp,
-    normal_return: Option<NormalIntReturn<'_>>,
-) -> Option<bool> {
-    let order = if let (Some(left), Some(right)) =
-        (integer(left, normal_return), integer(right, normal_return))
+fn dominated_comparisons(ir: &MethodIr) -> IdVec<BlockId, Option<bool>> {
+    let successors: IdVec<BlockId, Vec<BlockId>> = ir
+        .blocks
+        .iter()
+        .map(|block| {
+            let mut targets = block.terminator.successors();
+            targets.extend(block.handlers.iter().map(|handler| handler.target));
+            targets.sort_unstable();
+            targets.dedup();
+            targets
+        })
+        .collect();
+    let mut predecessors: IdVec<BlockId, Vec<BlockId>> = vec![Vec::new(); ir.blocks.len()].into();
+    for (source, targets) in successors.iter_enumerated() {
+        for &target in targets {
+            predecessors[target].push(source);
+        }
+    }
+    let dom = crate::cfg::Dominators::new(&successors, &predecessors, ir.entry);
+    let same = |left: ValueId, right: ValueId| match (&ir.values[left].kind, &ir.values[right].kind)
     {
+        (ValueKind::Parameter { .. }, ValueKind::Parameter { .. }) => left == right,
+        (ValueKind::Literal(a), ValueKind::Literal(b)) => a.same_constant(b),
+        // A producer or phi may execute again after a backedge. Its arena ID
+        // alone is not a persistent value; only entry values are stable here.
+        _ => false,
+    };
+    ir.blocks
+        .iter_enumerated()
+        .map(|(block, body)| {
+            let Terminator::Branch { condition, .. } = &body.terminator else {
+                return None;
+            };
+            let mut parent = dom.idom[block];
+            while let Some(guard) = parent {
+                if guard == block {
+                    break;
+                }
+                if let Terminator::Branch {
+                    condition: previous,
+                    then_target,
+                    else_target,
+                } = &ir.blocks[guard].terminator
+                    && then_target != else_target
+                {
+                    let op = if same(condition.left, previous.left)
+                        && same(condition.right, previous.right)
+                    {
+                        previous.op
+                    } else if same(condition.left, previous.right)
+                        && same(condition.right, previous.left)
+                    {
+                        previous.op.reversed()
+                    } else {
+                        if guard == ir.entry {
+                            break;
+                        }
+                        parent = dom.idom[guard];
+                        continue;
+                    };
+                    for (target, truth) in [(*then_target, true), (*else_target, false)] {
+                        if predecessors[target].as_slice() == [guard]
+                            && dom.dominates(target, block)
+                            && !ir.blocks[guard]
+                                .handlers
+                                .iter()
+                                .any(|handler| handler.target == target)
+                        {
+                            if op == condition.op {
+                                return Some(truth);
+                            }
+                            if op.inverted() == condition.op {
+                                return Some(!truth);
+                            }
+                        }
+                    }
+                }
+                if guard == ir.entry {
+                    break;
+                }
+                parent = dom.idom[guard];
+            }
+            None
+        })
+        .collect()
+}
+
+fn compare(left: &ValueKind, right: &ValueKind, op: CompareOp) -> Option<bool> {
+    let order = if let (Some(left), Some(right)) = (integer(left), integer(right)) {
         left.cmp(&right)
     } else {
         match (left, right) {
@@ -224,3 +298,7 @@ fn compare(
     };
     Some(op.test(Some(order)))
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/feasible.rs"]
+mod tests;

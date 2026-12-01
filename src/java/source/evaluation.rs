@@ -254,6 +254,35 @@ pub(super) fn effects(value: &mut Expr) -> Effects {
     result
 }
 
+/// After normal completion, a scalar expression or immutable array-length read
+/// can be repeated with unchanged locals. Mutable heap reads and effects cannot.
+pub(super) fn repeatable(value: &mut Expr) -> bool {
+    struct Repeatable(bool);
+    impl Evaluation for Repeatable {
+        fn enter(&mut self, value: &Expr) {
+            match &value.kind {
+                Expression::Field(member) => {
+                    self.0 &= matches!(&member.kind, Expression::Member { receiver, name }
+                        if name == "length" && matches!(receiver.source_type(), Some(crate::classfile::JvmType::Array(_))));
+                }
+                Expression::Index(_) => self.0 = false,
+                _ => (),
+            }
+        }
+        fn mutation(&mut self) {
+            self.0 = false;
+        }
+        fn operation(&mut self, operation: Operation) {
+            if matches!(operation, Operation::Call | Operation::WriteHeap) {
+                self.0 = false;
+            }
+        }
+    }
+    let mut result = Repeatable(true);
+    evaluate(value, Role::Value, false, &mut result);
+    result.0
+}
+
 /// These operations cannot occur in a Java compile-time constant expression.
 /// Bound locals are emitted as ordinary mutable Java variables. A named field
 /// alone is inconclusive because its declaration can supply a ConstantValue.
@@ -352,7 +381,10 @@ pub(super) fn immediate(statement: &mut Statement, visitor: &mut impl Evaluation
     match statement {
         Statement::Simple(value) => simple(value, visitor),
         Statement::Return(Some(value)) => evaluate(value, Role::Value, false, visitor),
-        Statement::Throw(value) => evaluate(&mut value.value, Role::Value, false, visitor),
+        Statement::Throw(value) => {
+            evaluate(&mut value.value, Role::Value, false, visitor);
+            visitor.operation(Operation::Throw);
+        }
         Statement::If { condition, .. } => evaluate(condition, Role::Value, false, visitor),
         Statement::Switch { value, .. } => evaluate(&mut value.value, Role::Value, false, visitor),
         Statement::Synchronized { monitor, .. } => evaluate(monitor, Role::Value, false, visitor),
@@ -417,7 +449,7 @@ pub(super) fn visit_simples(body: &mut Body, visit: &mut impl FnMut(&mut Simple)
     }
 }
 
-pub(super) fn walk_body(body: &mut Body, result: &mut impl Evaluation) {
+pub(super) fn walk_body(body: &mut [Statement], result: &mut impl Evaluation) {
     for statement in body {
         walk_statement(statement, result);
     }

@@ -37,7 +37,7 @@ impl ImmediateExit {
 
 /// These small source expressions commute with control and exception dispatch.
 /// The budget bounds expanded source, so repeated operands count separately.
-fn pure_expression(ir: &MethodIr, usage: ValueUse, constant: bool) -> bool {
+pub(super) fn pure_expression(ir: &MethodIr, usage: ValueUse, constant: bool) -> bool {
     let mut cost = 0;
     let mut pending = vec![usage];
     while let Some(usage) = pending.pop() {

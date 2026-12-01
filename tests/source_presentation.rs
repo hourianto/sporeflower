@@ -270,8 +270,8 @@ public class SourcePresentation {
         "path-fact pruning failed: {pruned}"
     );
     assert!(
-        pruned.contains("if (false)") && pruned.contains("catch ("),
-        "the selected source body must witness its retained checked catch: {pruned}"
+        !pruned.contains("if (false)") && !pruned.contains("catch ("),
+        "pruning the only checked operation should remove its unreachable catch: {pruned}"
     );
     let rebuilt = work.path().join("rebuilt");
     compile(&source, &rebuilt);
@@ -428,7 +428,9 @@ public class VoidCompletion {
             "{body}"
         );
         if name != "early" {
-            assert!(!body.contains("return;"), "{name}: {body}");
+            // An outer early-return guard may precede the composed cleanup.
+            let cleanup = &body[body.find("try {").unwrap()..];
+            assert!(!cleanup.contains("return;"), "{name}: {body}");
         }
     }
     for name in ["bareGuard", "early", "loop", "cases"] {

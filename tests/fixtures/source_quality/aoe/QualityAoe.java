@@ -99,6 +99,43 @@ public final class QualityAoe {
         return index;
     }
 
+    public static int changedSearchArray(int[] values, boolean clear) {
+        int index;
+        for (index = 0; true; index++) {
+            if (index >= values.length) { index = -1; break; }
+            if (index == 0) {
+                values = clear ? null : new int[0];
+                break;
+            }
+        }
+        observe(values == null ? 13 : values.length);
+        return index;
+    }
+
+    private static int searchBound(int limit) { observe(limit); return limit; }
+
+    public static int effectfulSearchBound(int limit, int wanted) {
+        int index;
+        for (index = 0; true; index++) {
+            if (index >= searchBound(limit)) { index = -1; break; }
+            if (index == wanted) break;
+        }
+        return index;
+    }
+
+    public static int shortCircuitSearch(int[] values, int limit, int wanted) {
+        int index;
+        for (index = 0; true; index++) {
+            if (!(index < limit && (values == null || index < values.length))) {
+                index = -1;
+                break;
+            }
+            observe(index);
+            if (index == wanted) break;
+        }
+        return index;
+    }
+
     public static int freshCopiedResult(int mode, int fallback) {
         {
             int previous = fallback;
@@ -161,6 +198,13 @@ public final class QualityAoe {
             }
             System.out.println(retainedFlag(false, searches[row]) + ":" + trace);
             System.out.println(retainedFlag(true, searches[row]) + ":" + trace);
+            System.out.println(changedSearchArray(searches[row], false) + ":" + trace);
+            System.out.println(changedSearchArray(searches[row], true) + ":" + trace);
+        }
+        for (int wanted = -1; wanted < 4; wanted++) {
+            System.out.println(effectfulSearchBound(3, wanted) + ":" + trace);
+            System.out.println(shortCircuitSearch(null, 3, wanted) + ":" + trace);
+            System.out.println(shortCircuitSearch(new int[2], 3, wanted) + ":" + trace);
         }
     }
 }

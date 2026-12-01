@@ -8,7 +8,7 @@ use crate::{
     classfile::{JvmType, MethodDescriptor, PRIVATE, STATIC},
     ir::{Literal, Member},
     program::{MemberId, Program},
-    semantics::flow::{Graph, NodeId, Op, Sink},
+    semantics::flow::{Graph, NodeId, Op},
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -196,25 +196,19 @@ fn parameter_uses(graph: &Graph, program: &Program<'_>) -> BTreeMap<usize, Uses>
             Op::ArrayLoad { array, index } => vec![*array, *index],
             Op::ArrayLength(array) => vec![*array],
             Op::Array { elements } => elements.clone(),
-            _ => Vec::new(),
-        };
-        for node in ordinary {
-            record(node, None, false);
-        }
-    }
-    for sink in &graph.sinks {
-        let ordinary = match sink {
-            Sink::Field { value, .. }
-            | Sink::Return(value)
-            | Sink::Observe(value)
-            | Sink::Switch { value, .. } => vec![*value],
-            Sink::Store {
+            Op::PutField { value, .. }
+            | Op::Return(value)
+            | Op::Observe(value)
+            | Op::Switch { value, .. } => vec![*value],
+            Op::Store {
                 array,
                 index,
                 value,
             } => vec![*array, *index, *value],
-            Sink::Compare { left, right, .. } => comparison(*left, *right),
-            Sink::Discard(_) => Vec::new(),
+            Op::Compare { left, right, .. } | Op::Choose { left, right, .. } => {
+                comparison(*left, *right)
+            }
+            _ => Vec::new(),
         };
         for node in ordinary {
             record(node, None, false);

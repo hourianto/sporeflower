@@ -111,6 +111,35 @@ public final class QualityLocalUpdates {
         return result;
     }
 
+    public static int observedCountdown(int remaining) {
+        int result = 0;
+        while (true) {
+            int next = remaining - 1;
+            if (remaining <= 0) break;
+            result += mark(next);
+            remaining = next;
+        }
+        return pair(result, remaining);
+    }
+
+    public static int storeCommit(boolean fail) {
+        int index = 0;
+        int[] values = new int[2];
+        try {
+            values[index] = effect(fail);
+            index++;
+        } catch (IllegalArgumentException failure) {
+            return index + 17;
+        }
+        return index + values[0];
+    }
+
+    public static int conditionalIncrement(boolean choose, int position) {
+        int result = choose ? mark(position) : mark(71);
+        position++;
+        return pair(result, position);
+    }
+
     public static int chainedCursor(boolean includeExtra, int limit) {
         int result = 0;
         int cursor = 0;
@@ -235,8 +264,13 @@ public final class QualityLocalUpdates {
                 mark(iincCountdown(value));
                 mark(stackCountdown(value));
                 mark(delayedCountdown(value));
+                mark(observedCountdown(value));
             }
         }
+        mark(storeCommit(false));
+        mark(storeCommit(true));
+        mark(conditionalIncrement(false, 5));
+        mark(conditionalIncrement(true, 5));
         mark(earlyContinue(7));
         mark(delayedIncrement(-2, 5));
         mark(chainedCursor(false, 7));

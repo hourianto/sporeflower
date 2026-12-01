@@ -1,219 +1,79 @@
-//! Null has no concrete reference type. A physical local whose every definition
-//! is null can use a connected storage type without changing its runtime value.
-//! This refines types only; the ordinary interference proof still owns merging.
+//! Null-only local stores may adopt a directly connected reference type.
+//! Copy cycles and computed nulls retain their existing storage and casts.
 use crate::classfile::JvmType;
 use crate::hash::HashSet;
 use crate::index::IdVec;
-use crate::ir::{
-    Literal, LocalId, MethodIr, Statement, ValueKind, ValueUse, type_facts::ValueGraph,
-};
-use std::collections::VecDeque;
+use crate::ir::{Literal, LocalId, MethodIr, Statement, ValueKind, ValueUse, local_effects};
 
 pub(super) fn refine(ir: &mut MethodIr) {
-    let mutable_reference = |local: LocalId| {
-        let local = &ir.locals[local];
-        local.ty.is_reference() && !local.is_this && local.parameter.is_none()
-    };
-    let mut edges: IdVec<LocalId, _> = vec![Vec::new(); ir.locals.len()].into();
-    let mut differs = false;
-    for block in &ir.blocks {
-        for statement in &block.statements {
-            let Statement::Assign { local, value } = *statement else {
-                continue;
-            };
-            let Some(source) = value.local(ir) else {
-                continue;
-            };
-            if local != source
-                && mutable_reference(local)
-                && mutable_reference(source)
-                && super::hints_compatible(ir, Some(local), Some(source))
-            {
-                differs |= ir.locals[local].ty != ir.locals[source].ty;
-                edges[local].push(source);
-                edges[source].push(local);
-            }
-        }
-    }
-    // Arraylength has no element type in bytecode. A null binding
-    // used only as its receiver can otherwise remain Object, which has no
-    // length member in Java. Only narrow storage whose every write is null.
-    let length_receivers: Vec<_> = ir
-        .values
-        .iter()
-        .filter_map(|value| match value.kind {
-            ValueKind::ArrayLength { array } => ir.values[array].local,
-            _ => None,
-        })
-        .filter(|&local| {
-            matches!(&ir.locals[local].ty, JvmType::Object(name) if name == "java/lang/Object")
-        })
-        .collect();
-    if !differs && length_receivers.is_empty() {
-        return;
-    }
-
     let null = null_locals(ir);
-    if differs {
-        refine_connected(ir, &edges, &null);
-    }
-    for local in length_receivers {
-        if null[local] && !matches!(ir.locals[local].ty, JvmType::Array(_)) {
-            let array_type = ir.locals[local]
-                .name_hint
-                .as_ref()
-                .and_then(|hint| JvmType::parse(&hint.descriptor).ok())
-                .filter(|ty| matches!(ty, JvmType::Array(_)));
-            ir.locals[local].ty = array_type.unwrap_or_else(|| {
-                JvmType::Array(Box::new(JvmType::Object("java/lang/Object".into())))
-            });
-        }
-    }
-}
-
-fn refine_connected(
-    ir: &mut MethodIr,
-    edges: &IdVec<LocalId, Vec<LocalId>>,
-    null: &IdVec<LocalId, bool>,
-) {
-    let mut seen: IdVec<LocalId, _> = vec![false; ir.locals.len()].into();
-    for start in ir.locals.ids() {
-        if !null[start] || seen[start] {
+    let mut peers: IdVec<LocalId, HashSet<JvmType>> =
+        ir.locals.iter().map(|_| HashSet::default()).collect();
+    for statement in ir.blocks.iter().flat_map(|block| &block.statements) {
+        let Statement::Assign { local, value } = statement else {
             continue;
-        }
-        seen[start] = true;
-        let mut pending = vec![start];
-        let mut group = Vec::new();
-        let mut anchors = HashSet::default();
-        while let Some(local) = pending.pop() {
-            group.push(local);
-            for &neighbor in &edges[local] {
-                if null[neighbor] {
-                    if !seen[neighbor] {
-                        seen[neighbor] = true;
-                        pending.push(neighbor);
-                    }
-                } else {
-                    anchors.insert(ir.locals[neighbor].ty.clone());
-                }
-            }
-        }
-        // No hierarchy guesses: conflicting concrete types remain distinct.
-        if anchors.len() != 1 {
+        };
+        let Some(source) = value.local(ir) else {
             continue;
-        }
-        let ty = anchors.into_iter().next().unwrap();
-        for local in group {
-            if super::hint(ir, local)
-                .is_some_and(|hint| JvmType::parse(&hint.descriptor).ok().as_ref() != Some(&ty))
+        };
+        for (candidate, peer) in [(*local, source), (source, *local)] {
+            if null[candidate]
+                && !null[peer]
+                && ir.locals[peer].ty.is_reference()
+                && super::hints_compatible(ir, Some(candidate), Some(peer))
             {
-                continue;
+                peers[candidate].insert(ir.locals[peer].ty.clone());
             }
-            ir.locals[local].ty = ty.clone();
+        }
+    }
+    for (local, types) in peers.into_iter().enumerate() {
+        if types.len() != 1 {
+            continue;
+        }
+        let local = LocalId::from_index(local);
+        let ty = types.into_iter().next().unwrap();
+        if super::hint(ir, local)
+            .is_none_or(|hint| JvmType::parse(&hint.descriptor).ok().as_ref() == Some(&ty))
+        {
+            ir.locals[local].ty = ty;
         }
     }
 }
 
 fn null_locals(ir: &MethodIr) -> IdVec<LocalId, bool> {
-    // Reuse the same definition/read graph as integral storage recovery. A
-    // local write depends on its evaluated RHS, never its ValueId's binding.
-    let mut graph = ValueGraph::new(ir);
-    let count = ir.values.len();
-    let mut possible = vec![false; graph.inputs.len()];
-    let mut anchored = possible.clone();
-    for (id, value) in ir.values.iter_enumerated() {
-        possible[id.index()] = value.ty.is_reference()
+    let mut null: IdVec<LocalId, bool> = ir
+        .locals
+        .iter()
+        .map(|local| local.ty.is_reference() && !local.is_this && local.parameter.is_none())
+        .collect();
+    let mut seeded: IdVec<LocalId, bool> = vec![false; ir.locals.len()].into();
+    let mut assignment = |local, value: ValueUse| {
+        let literal = value.local(ir).is_none()
             && matches!(
-                value.kind,
+                ir.values[value.value()].kind,
                 ValueKind::Literal(Literal::Null)
-                    | ValueKind::Alias(_)
-                    | ValueKind::InlineAssign { .. }
-                    | ValueKind::Select { .. }
-                    | ValueKind::Cast { .. }
             );
-        anchored[id.index()] =
-            possible[id.index()] && matches!(value.kind, ValueKind::Literal(Literal::Null));
-        if let ValueKind::Cast { value, .. } = value.kind {
-            graph.require(ir, id.index(), ValueUse::Reference(value));
+        null[local] &= literal || value.local(ir) == Some(local);
+        seeded[local] |= literal;
+    };
+    for block in &ir.blocks {
+        for statement in &block.statements {
+            local_effects::statement(ir, statement, false).assignments(&mut assignment);
         }
-    }
-    for (id, local) in ir.locals.iter_enumerated() {
-        possible[count + id.index()] = local.ty.is_reference()
-            && !local.is_this
-            && local.parameter.is_none()
-            && !graph.inputs[count + id.index()].is_empty();
+        local_effects::terminator(ir, &block.terminator, false).assignments(&mut assignment);
     }
     for block in &ir.blocks {
         if let Some(local) = block
             .caught_exception
             .and_then(|value| ir.values[value].local)
         {
-            possible[count + local.index()] = false;
+            null[local] = false;
         }
     }
-    let users = graph.users();
-    // Expression recursion is invalid even when one alternative supplies null.
-    // Local nodes are storage boundaries, so their legitimate copy cycles do
-    // not participate in this topological elimination.
-    let mut remaining: Vec<_> = graph.inputs[..count]
-        .iter()
-        .map(|inputs| inputs.iter().filter(|&&input| input < count).count())
-        .collect();
-    let mut leaves: Vec<_> = remaining
-        .iter()
-        .enumerate()
-        .filter_map(|(node, &inputs)| (inputs == 0).then_some(node))
-        .collect();
-    while let Some(node) = leaves.pop() {
-        for &user in &users[node] {
-            if user < count {
-                remaining[user] -= 1;
-                if remaining[user] == 0 {
-                    leaves.push(user);
-                }
-            }
-        }
+    for (local, is_null) in null.iter_enumerated_mut() {
+        *is_null &= seeded[local];
     }
-    for (node, remaining) in remaining.into_iter().enumerate() {
-        possible[node] &= remaining == 0;
-    }
-    remove_unknown_inputs(&mut possible, &users);
-    // Null-seeded local copy cycles are valid, but a cycle with no concrete
-    // incoming definition supplies no evidence. Propagate anchors only through
-    // surviving dependencies, then reject their unsupported dependents too.
-    let mut pending: VecDeque<_> = anchored
-        .iter()
-        .enumerate()
-        .filter_map(|(node, &seed)| seed.then_some(node))
-        .collect();
-    while let Some(node) = pending.pop_front() {
-        for &user in &users[node] {
-            if possible[user] && !anchored[user] {
-                anchored[user] = true;
-                pending.push_back(user);
-            }
-        }
-    }
-    for (possible, anchored) in possible.iter_mut().zip(anchored) {
-        *possible &= anchored;
-    }
-    remove_unknown_inputs(&mut possible, &users);
-    possible.into_iter().skip(count).collect()
-}
-
-fn remove_unknown_inputs(possible: &mut [bool], users: &[Vec<usize>]) {
-    let mut pending: VecDeque<_> = possible
-        .iter()
-        .enumerate()
-        .filter_map(|(node, &possible)| (!possible).then_some(node))
-        .collect();
-    while let Some(node) = pending.pop_front() {
-        for &user in &users[node] {
-            if std::mem::replace(&mut possible[user], false) {
-                pending.push_back(user);
-            }
-        }
-    }
+    null
 }
 
 #[cfg(test)]
@@ -399,7 +259,7 @@ mod tests {
     }
 
     #[test]
-    fn copy_cycles_need_a_real_null_seed_and_no_unknown_external_input() {
+    fn copy_cycles_keep_existing_storage_even_with_a_null_seed() {
         let mut ir = fixture(vec![
             assign(0, ValueUse::Reference(V0)),
             assign(2, ValueUse::Reference(V1)),
@@ -407,7 +267,10 @@ mod tests {
             assign(1, ValueUse::Definition(V2)),
             assign(1, ValueUse::Reference(V1)),
         ]);
-        assert!(null_locals(&ir)[L0] && null_locals(&ir)[L2]);
+        assert!(!null_locals(&ir)[L0] && !null_locals(&ir)[L2]);
+        let original = ir.locals[L0].ty.clone();
+        refine(&mut ir);
+        assert_eq!(ir.locals[L0].ty, original);
         ir.blocks[B0].statements.remove(0);
         assert!(!null_locals(&ir)[L0] && !null_locals(&ir)[L2]);
         ir.blocks[B0]
@@ -464,15 +327,16 @@ mod tests {
     }
 
     #[test]
-    fn a_null_reference_cast_preserves_bottom_contents() {
+    fn computed_null_casts_keep_their_existing_storage() {
         let mut ir = fixture(vec![
             assign(0, ValueUse::Reference(V0)),
             assign(2, ValueUse::Reference(V7)),
             assign(1, ValueUse::Definition(V2)),
             assign(1, ValueUse::Reference(V3)),
         ]);
-        assert!(null_locals(&ir)[L0] && null_locals(&ir)[L2]);
+        assert!(null_locals(&ir)[L0] && !null_locals(&ir)[L2]);
+        let original = ir.locals[L2].ty.clone();
         refine(&mut ir);
-        assert_eq!(ir.locals[L2].ty, ir.locals[L1].ty);
+        assert_eq!(ir.locals[L2].ty, original);
     }
 }

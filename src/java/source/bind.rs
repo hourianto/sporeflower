@@ -60,7 +60,6 @@ impl<'a, 'b, 'c> Binder<'a, 'b, 'c> {
         }
         super::evaluation::visit_expressions(body, |expression| {
             if let Some(details) = &mut expression.facts.details {
-                details.origin = None;
                 if !initializer {
                     details.publication = None;
                 }
@@ -209,38 +208,12 @@ impl<'a, 'b, 'c> Binder<'a, 'b, 'c> {
         {
             return Ok(self.update(local, update));
         }
-        let mut value = super::value(
+        let value = super::value(
             self.expr,
             usage,
             Context::Assignment(&self.expr.ir.locals[local].ty),
             false,
         )?;
-        // Direct local identity already belongs to the expression. Only a
-        // converted local or an exact literal definition needs extra evidence
-        // while default factoring owns this assignment decision.
-        if !matches!(
-            value.kind,
-            crate::java::syntax::Expression::Local { .. }
-                | crate::java::syntax::Expression::Boolean(_)
-        ) {
-            let origin = usage
-                .local(self.expr.ir)
-                .map(crate::java::syntax::SourceLeaf::Local)
-                .or_else(|| {
-                    matches!(
-                        self.expr.ir.values[usage.value()].kind,
-                        ValueKind::Literal(_)
-                    )
-                    .then_some(crate::java::syntax::SourceLeaf::Literal(usage.value()))
-                });
-            if let Some(origin) = origin {
-                value
-                    .facts
-                    .details
-                    .get_or_insert_with(Default::default)
-                    .origin = Some(origin);
-            }
-        }
         Ok(self.assignment(local, value, declaration))
     }
 
@@ -260,9 +233,6 @@ impl<'a, 'b, 'c> Binder<'a, 'b, 'c> {
             }
             Scheduled::Eval(value) => {
                 let expression = self.expr.statement_root(*value)?;
-                if let ValueKind::LocalUpdate { local, .. } = self.expr.ir.values[*value].kind {
-                    return Ok(self.update(local, expression));
-                }
                 if !matches!(
                     self.expr.ir.values[*value].kind,
                     ValueKind::Call { .. }
@@ -270,7 +240,6 @@ impl<'a, 'b, 'c> Binder<'a, 'b, 'c> {
                         | ValueKind::InitializeClass { .. }
                         | ValueKind::Update { .. }
                         | ValueKind::CompoundUpdate { .. }
-                        | ValueKind::LocalUpdate { .. }
                 ) {
                     return Ok(bound::Simple::Generated {
                         type_name: self.expr.cx.types.ty(&self.expr.ir.values[*value].ty),

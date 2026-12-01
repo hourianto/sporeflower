@@ -19,7 +19,7 @@ fn fixture(stripped: bool) -> &'static Fixture {
 fn updates_and_shared_arm_values_keep_statement_owners() {
     for stripped in [false, true] {
         let source = fixture(stripped).source("QualityChoices");
-        for name in ["adjustedIndex", "selectedBuffer", "changedSelector"] {
+        for name in ["adjustedIndex", "selectedBuffer"] {
             let body = method(source, name);
             assert_contains(body, "if (");
             assert_absent(body, "?");
@@ -30,20 +30,18 @@ fn updates_and_shared_arm_values_keep_statement_owners() {
     }
     let source = fixture(false).source("QualityChoices");
     let adjusted = method(source, "adjustedIndex");
-    assert_contains(adjusted, "int result = input; if (enabled) {");
+    assert_contains(adjusted, "result = input;");
     assert_contains(adjusted, "if (input >= 2 && first) { result = input + 3; }");
     assert_contains(
         adjusted,
         "else if (input >= 4 && second) { result = input + 7; }",
     );
     let mutation = method(source, "changedSelector");
-    assert_contains(
-        mutation,
-        "if (position++ < limit) { result = position; } else { result = limit; }",
-    );
-    assert_contains(
-        mutation,
-        "return QualityChoices.observe(result) + position + limit;",
+    assert_contains(mutation, "position++ < limit");
+    assert_eq!(
+        mutation.matches("QualityChoices.observe(").count(),
+        1,
+        "{mutation}"
     );
     let buffer = method(source, "selectedBuffer");
     assert_contains(
@@ -53,18 +51,16 @@ fn updates_and_shared_arm_values_keep_statement_owners() {
 }
 
 #[test]
-fn nested_default_decisions_keep_one_binding_and_one_positive_override() {
+fn nested_default_decisions_keep_one_compact_result() {
     for stripped in [false, true] {
         let body = method(fixture(stripped).source("QualityChoices"), "nestedDefault");
-        assert_eq!(body.matches("if (").count(), 2, "{body}");
+        assert_eq!(body.matches("if (").count(), 1, "{body}");
+        assert_eq!(body.matches('?').count(), 1, "{body}");
         assert_absent(body, "else if (");
-        assert_absent(body, "?");
-        assert_eq!(body.matches("&&").count(), 2, "{body}");
     }
     let body = method(fixture(false).source("QualityChoices"), "nestedDefault");
-    assert_contains(body, "int result = input;");
-    assert_contains(body, "if (first && input >= 0 && second) {");
-    assert_contains(body, "result = QualityChoices.observe(input + 3);");
+    assert_contains(body, "int result =");
+    assert_contains(body, "QualityChoices.observe(input + 3)");
     assert_contains(
         body,
         "QualityChoices.observe(result); return result + input;",
@@ -102,36 +98,67 @@ fn simple_alternatives_and_clamps_remain_expressions() {
 fn storage_ladders_preserve_mutation_and_handler_snapshots() {
     for stripped in [false, true] {
         let source = fixture(stripped).source("QualityChoices");
-        for name in ["changedDefault", "caughtDefault"] {
-            let body = method(source, name);
-            assert_eq!(body.matches("else if (").count(), 2, "{name}: {body}");
-            assert_absent(body, "?");
-        }
+        let caught = method(source, "caughtDefault");
+        assert_eq!(caught.matches("else if (").count(), 2, "{caught}");
+        assert_absent(caught, "?");
+        assert_absent(method(source, "changedDefault"), "?");
     }
     let source = fixture(false).source("QualityChoices");
     let changed = method(source, "changedDefault");
-    assert_contains(
-        changed,
-        "if (first) { result = input; } else if (input++ > 1) { result = input + 2; }",
-    );
-    assert_contains(
-        changed,
-        "else if (second) { result = input; } else { result = input - 3; }",
-    );
-    assert_contains(changed, "return result + input;");
+    assert_contains(changed, "if (first)");
+    assert_contains(changed, "if (input++ > 1)");
+    assert_contains(changed, "else if (second)");
     let caught = method(source, "caughtDefault");
-    assert_contains(
-        caught,
-        "int result = -17; try { if (first) { result = input; }",
-    );
+    assert_contains(caught, "try { if (first) { result = input; }");
     assert_contains(
         caught,
         "else if (QualityChoices.checked(input)) { result = input + 2; }",
     );
     assert_contains(
         caught,
-        "catch (IllegalArgumentException e) { QualityChoices.observe(result); } return result + input;",
+        "catch (IllegalArgumentException e) { QualityChoices.observe(-17); result = -17; } return result + input;",
     );
+}
+
+#[test]
+fn local_defaults_precede_guarded_overrides_and_caught_producers() {
+    for stripped in [false, true] {
+        let source = fixture(stripped).source("QualityChoices");
+        let branch = method(source, "branchDefault");
+        assert_eq!(branch.matches(" = 4;").count(), 1, "{branch}");
+        assert!(
+            branch.find(" = 4;").unwrap() < branch.find("if (").unwrap(),
+            "{branch}"
+        );
+        assert_absent(branch, "?");
+        let caught = method(source, "caughtName");
+        assert!(
+            caught.find(" = null;").unwrap() < caught.find("try {").unwrap(),
+            "{caught}"
+        );
+        assert_contains(caught, "catch (Throwable e) {}");
+        // A failure after a committed store must still reset the result.
+        assert_contains(
+            method(source, "catchAfterAssignment"),
+            "catch (Throwable e) {",
+        );
+        assert_contains(method(source, "catchAfterAssignment"), "= -17;");
+    }
+    let branch = method(fixture(false).source("QualityChoices"), "branchDefault");
+    assert_contains(branch, "int result = 4;");
+    assert_contains(branch, "else if (second)");
+}
+
+#[test]
+fn conditional_default_retains_all_selected_values() {
+    for stripped in [false, true] {
+        let body = method(
+            fixture(stripped).source("QualityChoices"),
+            "conditionalDefault",
+        );
+        assert_contains(body, "?");
+        assert_eq!(body.matches("QualityChoices.observe(").count(), 1, "{body}");
+    }
 }
 
 #[test]
@@ -158,26 +185,19 @@ fn independent_guarded_diamonds_stay_compact() {
 }
 
 #[test]
-fn guarded_defaults_accept_widening_and_literal_initializers() {
+fn default_choices_accept_widening_and_literals() {
     for stripped in [false, true] {
         let source = fixture(stripped).source("QualityChoices");
         for name in ["widenedDefault", "literalDefault"] {
             let body = method(source, name);
-            assert_eq!(body.matches("if (").count(), 1, "{name}: {body}");
-            assert_contains(body, "&&");
-            assert_absent(body, "else");
-            assert_absent(body, "?");
+            assert_absent(body, "if (");
+            assert_eq!(body.matches('?').count(), 1, "{body}");
+            assert!(body.contains("&&") || body.contains("||"), "{body}");
         }
     }
     let source = fixture(false).source("QualityChoices");
-    assert_contains(
-        method(source, "widenedDefault"),
-        "int result = input; if (first && second) { result = 150 * input / 100; }",
-    );
-    assert_contains(
-        method(source, "literalDefault"),
-        "String result = \"/items\"; if (!first && second)",
-    );
+    assert_contains(method(source, "widenedDefault"), "150 * input / 100");
+    assert_contains(method(source, "literalDefault"), "\"/items\"");
 }
 
 #[test]

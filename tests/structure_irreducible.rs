@@ -260,25 +260,15 @@ fn recovery_history_explains_the_original_cycle_and_selected_fallback() {
     for cost in [None, Some(2)] {
         let tree = structure::structure_graph(&entry_graph(cost)).unwrap();
         assert_eq!(
-            tree.recovery_attempts[..2],
-            [
-                RecoveryAttempt {
-                    entry: B0,
-                    strategy: RecoveryStrategy::Ordinary,
-                    rejection: Some(RecoveryRejection {
-                        block: B1,
-                        reason: RejectionReason::RegionBoundary,
-                    }),
-                },
-                RecoveryAttempt {
-                    entry: B0,
-                    strategy: RecoveryStrategy::Lexical,
-                    rejection: Some(RecoveryRejection {
-                        block: B1,
-                        reason: RejectionReason::CyclicOrder,
-                    }),
-                },
-            ]
+            tree.recovery_attempts[..1],
+            [RecoveryAttempt {
+                entry: B0,
+                strategy: RecoveryStrategy::Lexical,
+                rejection: Some(RecoveryRejection {
+                    block: B1,
+                    reason: RejectionReason::CyclicOrder,
+                }),
+            },]
         );
         let selected = tree.recovery_attempts.last().unwrap();
         assert_eq!(selected.rejection, None);
@@ -295,14 +285,14 @@ fn recovery_history_explains_the_original_cycle_and_selected_fallback() {
         }));
         if cost.is_none() {
             assert_eq!(
-                tree.recovery_attempts[2].rejection,
+                tree.recovery_attempts[1].rejection,
                 Some(RecoveryRejection {
                     block: B1,
                     reason: RejectionReason::EntryPrefix,
                 })
             );
             assert!(
-                tree.recovery_attempts[2]
+                tree.recovery_attempts[1]
                     .to_string()
                     .contains("not applicable")
             );

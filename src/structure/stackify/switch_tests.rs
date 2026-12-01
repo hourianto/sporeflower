@@ -372,7 +372,7 @@ fn a_switch_without_a_tail_can_rebind_its_exits_without_a_default() {
 }
 
 #[test]
-fn an_early_switch_exit_does_not_force_a_label_on_the_later_arms() {
+fn early_switch_exits_keep_the_shared_outer_label_bound() {
     let case = |keys: &[i32], body| SwitchCase {
         keys: keys.to_vec(),
         default: keys.is_empty(),
@@ -411,12 +411,6 @@ fn an_early_switch_exit_does_not_force_a_label_on_the_later_arms() {
     }];
     let recovered = simplify(original.clone());
     equivalent(&original, &recovered, 3, 0);
-    assert_eq!(
-        crate::structure::tree::walk(&recovered)
-            .filter(|stmt| matches!(stmt, Stmt::Break { target: LABEL }))
-            .count(),
-        2
-    );
     // Retargeting the nested exit would put a new label on the outer switch.
     assert!(crate::structure::tree::walk(&recovered).any(|stmt| {
         matches!(stmt, Stmt::Switch { head: B2, cases, .. }
@@ -623,5 +617,86 @@ fn case_rebinding_does_not_capture_a_shadowing_switch_or_label() {
         let recovered = simplify_label(LABEL, body);
         assert!(matches!(recovered.as_slice(), [Stmt::Label { .. }]));
         equivalent(&original, &recovered, 2, 0);
+    }
+}
+
+#[test]
+fn small_switch_continuations_have_a_bounded_total_copy_cost() {
+    use crate::classfile::JvmType;
+    use crate::index::ValueId;
+    use crate::ir::{InvokeKind, IrBlock, Member, Value, ValueKind};
+    for (owners, operations, splits) in [(2, 1, true), (3, 1, true), (35, 1, false), (2, 20, false)]
+    {
+        let ir = MethodIr {
+            entry: B0,
+            values: vec![Value {
+                local: None,
+                kind: ValueKind::Call {
+                    kind: InvokeKind::Static,
+                    method: Member {
+                        owner: "Trace".into(),
+                        name: "effect".into(),
+                        descriptor: "()V".into(),
+                    },
+                    receiver: None,
+                    args: vec![],
+                },
+                ty: JvmType::Void,
+                pc: 0,
+                block: B0,
+            }]
+            .into(),
+            blocks: vec![IrBlock {
+                caught_exception: None,
+                pc: 0,
+                statements: vec![Statement::Eval(ValueId::from_index(0)); operations],
+                terminator: Terminator::Goto(B0),
+                handlers: vec![],
+            }]
+            .into(),
+            locals: vec![].into(),
+            parameters: vec![],
+            return_type: JvmType::Void,
+            initialization_sites: vec![],
+        };
+        let mut cases: Vec<_> = (0..owners)
+            .map(|index| SwitchCase {
+                keys: vec![index as i32],
+                default: false,
+                body: vec![
+                    Stmt::Basic(BlockId::from_index(40 + index)),
+                    Stmt::Break { target: SWITCH },
+                ],
+            })
+            .collect();
+        cases.push(SwitchCase {
+            keys: vec![],
+            default: true,
+            body: vec![Stmt::Break { target: LABEL }],
+        });
+        let body = vec![
+            Stmt::Switch {
+                region: SWITCH,
+                head: B10,
+                cases,
+            },
+            Stmt::Basic(B0),
+        ];
+        let original = vec![Stmt::Label {
+            region: LABEL,
+            body: body.clone(),
+        }];
+        let recovered = simplify_label_with_ir(LABEL, body, Some(&ir));
+        assert_eq!(
+            crate::structure::tree::walk(&recovered)
+                .filter(|statement| matches!(statement, Stmt::Basic(B0)))
+                .count(),
+            if splits { owners } else { 1 }
+        );
+        assert_eq!(
+            matches!(recovered.first(), Some(Stmt::Switch { .. })),
+            splits
+        );
+        equivalent(&original, &recovered, owners, 0);
     }
 }

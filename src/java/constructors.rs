@@ -14,7 +14,7 @@ use super::types::TypeNames;
 use crate::Result;
 use crate::classfile::{JvmType, MethodDescriptor};
 use crate::hash::{HashMap, HashSet};
-use crate::index::{BlockId, IdVec, LocalId};
+use crate::index::{BlockId, LocalId};
 use crate::ir::{Local, Member, MethodIr, Statement, Terminator, ValueId, ValueKind, ValueUse};
 use crate::program::{MemberId, Program};
 use crate::structure::PreparedIr;
@@ -23,42 +23,68 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 mod carrier;
-mod defaults;
-mod delegation;
 
-pub(super) fn normalize_finals(
-    cx: &EmissionContext<'_, '_>,
-    member: MemberId,
-    ir: &mut MethodIr,
-) -> Result<()> {
-    delegation::lower(cx, member, ir)?;
-    defaults::complete(cx.program, member.class, ir);
-    Ok(())
-}
-
-/// Only original assignments to this object's instance finals need special
-/// treatment when inlining this(...) or filling a path's default value.
-fn final_store<'a>(
-    program: &Program<'_>,
-    owner: usize,
-    ir: &MethodIr,
-    statement: &'a Statement,
-) -> Option<(MemberId, &'a Member, ValueId)> {
-    let Statement::PutField {
-        field,
-        receiver: Some(receiver),
-        ..
-    } = statement
-    else {
-        return None;
-    };
-    let id = program.resolve_field(&field.owner, &field.name, &field.descriptor)?;
-    (id.class == owner
-        && ir.aliases_this(*receiver)
-        && program.field(id).access_flags & (crate::classfile::STATIC | crate::classfile::FINAL)
-            == crate::classfile::FINAL
-        && program.initialization_plan().permits_final(id))
-    .then_some((id, field, *receiver))
+/// When every path through a finite graph of pure entry tests reaches the
+/// same no-argument super call, Java can delegate once before the tests. No
+/// path from a constructor body may enter a guard or another delegation.
+fn shared_implicit_super(ir: &MethodIr, superclass: Option<&str>, calls: &[Delegation]) -> bool {
+    if calls.len() < 2
+        || calls.iter().any(|call| {
+            Some(call.target.owner.as_str()) != superclass
+                || call.target.descriptor != "()V"
+                || call.statement != 0
+                || !call.args.is_empty()
+                || !ir.blocks[call.block].handlers.is_empty()
+        })
+    {
+        return false;
+    }
+    let mut complete: HashSet<_> = calls.iter().map(|call| call.block).collect();
+    let mut guards = HashSet::default();
+    let mut pending = vec![(ir.entry, false)];
+    while let Some((block, finish)) = pending.pop() {
+        if finish {
+            complete.insert(block);
+        } else if !complete.contains(&block) {
+            let body = &ir.blocks[block];
+            if !guards.insert(block)
+                || !body.statements.is_empty()
+                || !body.handlers.is_empty()
+                || !matches!(
+                    body.terminator,
+                    Terminator::Goto(_) | Terminator::Branch { .. } | Terminator::Switch { .. }
+                )
+                || !body.terminator.operands().iter().all(|&value| {
+                    crate::ir::scheduled::values(ir, ValueUse::Reference(value)).all(|usage| {
+                        if let Some(local) = usage.local(ir) {
+                            ir.locals[local].parameter.is_some()
+                        } else {
+                            !matches!(ir.values[usage.value()].kind, ValueKind::Phi { .. })
+                                && !ir.operation_is_observable(usage.value())
+                        }
+                    })
+                })
+            {
+                return false;
+            }
+            pending.push((block, true));
+            pending.extend(
+                body.terminator
+                    .successors()
+                    .into_iter()
+                    .map(|next| (next, false)),
+            );
+        }
+    }
+    ir.blocks.iter_enumerated().all(|(id, block)| {
+        guards.contains(&id)
+            || block
+                .terminator
+                .successors()
+                .into_iter()
+                .chain(crate::cfg::dispatch::effective(&block.handlers).map(|edge| edge.target))
+                .all(|target| !complete.contains(&target))
+    })
 }
 
 struct Delegation {
@@ -417,16 +443,13 @@ pub(super) fn render(
     let program = cx.program;
     let types = cx.types;
     let ir = prepared.ir();
+    relax_early_reads(cx, ir);
     let mut calls: Vec<_> = Delegation::reachable(ir).collect();
     ensure!(
         calls.iter().all(|call| ir.aliases_this(call.receiver)),
         "delegation receiver is not the uninitialized constructor receiver"
     );
-    if delegation::shared_implicit_super(
-        ir,
-        program.class(types.owner).super_name.as_deref(),
-        &calls,
-    ) {
+    if shared_implicit_super(ir, program.class(types.owner).super_name.as_deref(), &calls) {
         return render_direct(
             cx,
             &prepared,
@@ -475,6 +498,60 @@ pub(super) fn render(
     }
 
     carrier::render(cx, prepared.into_ir(), member, call, default_fields)
+}
+
+/// A JVM constructor may read the field's default before assigning it. Keep
+/// those reads and relax final when an earlier assignment in the block does
+/// not establish Java's definite-assignment requirement.
+fn relax_early_reads(cx: &EmissionContext<'_, '_>, ir: &MethodIr) {
+    for block in ir.reachable_blocks() {
+        let body = &ir.blocks[block];
+        let mut assigned = HashSet::default();
+        for statement in body.statements.iter().map(Some).chain([None]) {
+            let mut roots = Vec::new();
+            if let Some(statement) = statement {
+                crate::ir::scheduled::for_each_statement_root(statement, |root| roots.push(root));
+            } else {
+                roots.extend(
+                    body.terminator
+                        .operands()
+                        .into_iter()
+                        .map(ValueUse::Reference),
+                );
+            }
+            for value in roots
+                .into_iter()
+                .flat_map(|root| crate::ir::scheduled::values(ir, root).operations())
+            {
+                if let ValueKind::Field {
+                    field,
+                    receiver: Some(receiver),
+                } = &ir.values[value].kind
+                    && ir.aliases_this(*receiver)
+                    && let Some(id) =
+                        cx.program
+                            .resolve_field(&field.owner, &field.name, &field.descriptor)
+                    && id.class == cx.types.owner
+                    && cx.retains_final(id)
+                    && !assigned.contains(&id)
+                {
+                    cx.relax_final(id);
+                }
+            }
+            if let Some(Statement::PutField {
+                field,
+                receiver: Some(receiver),
+                ..
+            }) = statement
+                && ir.aliases_this(*receiver)
+                && let Some(id) =
+                    cx.program
+                        .resolve_field(&field.owner, &field.name, &field.descriptor)
+            {
+                assigned.insert(id);
+            }
+        }
+    }
 }
 
 fn render_direct(

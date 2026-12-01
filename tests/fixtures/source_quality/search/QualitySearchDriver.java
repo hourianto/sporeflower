@@ -29,6 +29,32 @@ public class QualitySearchDriver {
         }
         int[][] scans = {{}, {7}, {3, 7, 5}, {3, 5}, null};
         for (int first = 0; first < scans.length; first++) {
+            for (int wanted = 3; wanted < 9; wanted += 2) {
+                try {
+                    result(QualitySearch.selectedIndex(scans[first], wanted));
+                } catch (NullPointerException expected) {
+                    result(-1003);
+                }
+                for (int enabled = 0; enabled < 2; enabled++) {
+                    try {
+                        result(QualitySearch.guardedSearch(enabled != 0, scans[first], wanted));
+                    } catch (NullPointerException expected) {
+                        result(-1004);
+                    }
+                }
+                try {
+                    result(QualitySearch.partialSearch(scans[first], wanted));
+                } catch (NullPointerException expected) {
+                    result(-1005);
+                }
+                result(QualitySearch.observedSearch(scans[first], wanted));
+                try {
+                    result(QualitySearch.selectedValue(scans[first], wanted));
+                } catch (NullPointerException expected) {
+                    result(-1006);
+                }
+                result(QualitySearch.selectedArray(scans, wanted));
+            }
             for (int second = 0; second < scans.length; second++) {
                 for (int wanted = 3; wanted < 9; wanted += 2) {
                     try {
@@ -50,5 +76,13 @@ public class QualitySearchDriver {
         int[][] fallback = {null, {7}, {5, 7}, null};
         result(QualitySearch.nestedFallback(preferred, fallback, 7));
         result(QualitySearch.nestedFallback(new int[0][], null, 7));
+        result(QualitySearch.selectedArray(new int[0][], 7));
+        result(QualitySearch.continuedDefault(new int[] { 0, 1, 0 }));
+        result(QualitySearch.continuedDefault(new int[] { 1, 0, 5 }));
+        result(QualitySearch.continuedDefault(new int[] { 0, 0 }));
+        for (int mode = 0; mode < 3; mode++) {
+            result(QualitySearch.thrownDefault(mode, new IllegalArgumentException()));
+            result(QualitySearch.thrownDefault(mode, null));
+        }
     }
 }

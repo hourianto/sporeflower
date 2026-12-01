@@ -51,11 +51,11 @@ The main entry is `java::decompile_class`; its method path crosses these boundar
 |---|---|---|
 | Decode and build control flow | Decode the method's `Code` attribute, normalize legacy JSR subroutines, and retain ordered exception handlers. | `cfg::PreparedCode`: instructions, control-flow graph and original bytecode locations. See `src/cfg/prepared.rs`. |
 | Lift and schedule | Simulate JVM frames, join values and recover expressions using program facts and selected initialization triggers. Choose local storage while preserving operation order and exception state. | `ir::MethodIr`: values, blocks and locals. See `src/ir/mod.rs` and `src/ir/schedule.rs`. |
-| Prepare Java target operations | Normalize constructor field writes, preserve linkage failures, and lower allocations that Java cannot express directly. | A Java-target graph and allocation helpers. See `src/java/prepare.rs`. |
+| Prepare Java target operations | Preserve linkage failures and lower allocations that Java cannot express directly. | A Java-target graph and allocation helpers. See `src/java/prepare.rs`. |
 | Freeze statement locations | Split nonthrowing prefixes from protected blocks so Java can see assignments before their `try` scopes. | Immutable `structure::PreparedIr`, bundled with helpers in `java::prepare::PreparedBody`. See `src/structure/prepare.rs`. |
 | Recover control flow | Prove cleanup/monitor regions and express branches, loops, switches and handlers as a tree. Select a fallback representation when ordinary regions do not fit. | `structure::StructuredMethod`, referring to the prepared graph. See `src/structure/mod.rs`. |
-| Lower to source | Bind expressions while lowering control flow; resolve conversions, overloads and qualification, prepare defaults, and record intrinsic checked effects. | One bound source tree and declaration requirements. See `src/java/source/lower.rs`, `src/java/source/bind.rs` and `src/java/expr.rs`. |
-| Simplify source | Settle choices and loops, substitute disposable bindings and simplify expressions using source-local definitions, uses and evaluation effects. | The same tree, independent of scheduled IR. See `src/java/source/simplify.rs`. |
+| Lower to source | Bind expressions while lowering control flow; resolve conversions, overloads and qualification, and record intrinsic checked effects. | One bound source tree and declaration requirements. See `src/java/source/lower.rs`, `src/java/source/bind.rs` and `src/java/expr.rs`. |
+| Simplify source | Settle choices and loops, substitute single-write/single-read bindings and normalize expressions using ordered evaluation effects. | The same tree, independent of scheduled IR. See `src/java/source/simplify.rs`. |
 | Finalize Java scopes | Place declarations and initializers, then settle checked catches and method effects from surviving operations. | Source with final scopes and checked effects. See `src/java/source_locals.rs` and `src/java/source/effects.rs`. |
 | Write text | Render bound statements and expressions directly through `CodeWriter`. | Java method text. See `src/java/source/bound.rs`, `src/java/syntax.rs` and `src/java/body.rs`. |
 
@@ -63,7 +63,13 @@ Constructor and interface initialization lowering may extract additional method
 graphs. Each extracted graph needs its own `PreparedIr` and source plan.
 `ir::fragments` handles rebinding values, locals and blocks;
 `java::constructors`, `java::allocations` and `java::interfaces` own the respective
-Java representations.
+Java representations. Allocation and interface helpers select ordinary IR blocks
+and use the same fragment copier. Scheduled liveness determines which local
+values cross a helper boundary. Interface extraction advances from one field
+publication to the next, preserving callbacks that observe partial initialization.
+Constructor and array operands share scheduled first-use capture recovery. It
+folds bindings only in their original evaluation order; optional choice arms and
+intervening effects keep explicit storage.
 
 For a direct `this(...)` or `super(...)`, the constructor planner supplies the
 scheduled invocation and any instructions it must cross. The body binder uses
@@ -84,6 +90,11 @@ Transforms and helper extraction must preserve it.
 Lifting first produces a mutable `RawIr`. Its edit methods keep statement origins
 aligned when statements are emitted, removed or split. Scheduling introduces
 storage boundaries and copies, and reconciles storage types and lifetimes.
+Coalescing keeps a loop counter separate from a literal-default result in a
+different JVM slot, preserving bounded search loops after storage is simplified.
+Before coalescing, local-update recovery uses original slot writes, ordered
+evaluation and liveness to distinguish the old result of `i++` from its new
+stored value. The source tree only chooses the spelling of the proved update.
 `SourcePasses` selects optional branch folding and binding simplification for
 both IR recovery and Java lowering. Inspection retains stores, discarded reads
 and control decisions. Stack-only recovery can still form an array initializer
@@ -132,11 +143,19 @@ Bound calls and allocations carry their intrinsic checked effects; explicit
 throws carry theirs separately from the operand. Final source effect collection
 runs after simplification, so deleting an operation cannot leave stale catch
 eligibility. It uses the program's type hierarchy without rereading method IR.
+Checked-exception analysis projects reference origins and reflective class values
+from the lifter's original SSA graph. Reference queries solve the relevant
+backward slice, including cyclic joins; reflective names use direct leaf queries.
+The bytecode lifter owns stack operations,
+local joins and exception-edge state for both source recovery and exception analysis.
 
 `finally` and `synchronized` require proofs of cleanup and ownership. Equivalent
 cleanup must cover every outward path before it becomes `finally`. Monitor
 recovery must account for acquisitions and releases; it cannot invent a release
-to make malformed bytecode look lexical. Cleanup ownership settles before final
+to make malformed bytecode look lexical. Cleanup comparison rebinds operands and
+internal locals before comparing IR operations; instruction origins do not affect
+operation identity, while literal identity retains exact floating-point bits.
+Cleanup ownership settles before final
 source continuations are projected. A cleanup witness still used by other
 protected paths remains in the graph with its rethrow. A complete scope may own
 failure-only cleanup whose normal exits are proved no-ops. Partial recovery needs
@@ -157,7 +176,7 @@ these decisions.
 
 Lowering constructs bound source directly, retaining local identities, apparent
 Java types, literal values, Boolean proofs and explicit conversions. Temporary
-identity and field-publication facts support default bindings and final-field
+identity supports declaration placement; field-publication facts support final-field
 checks. Static initializers retain publication identities for declaration recovery;
 binding clears them from other bodies before source simplification.
 Local writes retain one target across assignment, compound and increment forms.
@@ -170,17 +189,33 @@ value conversion; the consumer determines which explicit casts remain. Calls
 retain types that select overloads, while assignments can use implicit conversions.
 Calls, fields, arrays, returns and monitor expressions use the same substitution
 rules; shared snapshots and named source bindings can retain their storage.
-`source/lifetimes.rs` owns structured transfers and the continuations supplied to
-nested rewrites. Handler liveness includes the code reached after a catch or
-cleanup, including enclosing break and continue targets.
+Substitution can use one write and one read across the complete source body,
+including handlers and cleanup, or a confined straight-line lifetime ending in
+a definite overwrite or termination. Conditional writes do not end a lifetime.
+Handlers and cleanup that can observe the stored value prevent its removal.
+Substitution moves expressions only through a straight-line evaluation region,
+leaving repeated loop headers and nested exception scopes intact.
 `source/normalize.rs` owns value identities and contextual conversions in one
 expression pipeline. `source/simplify.rs` coordinates substitution, choice
 formation and loop recovery, updating method occurrence counts as statements
 change. Choice presentation finishes before loop presentation reads those counts;
 finalized child scopes are not run again when a parent exposes a new expression.
 Declaration placement follows this normalization, so new initializers and loop
-exits get their actual source scopes. Scheduled loop-site recognition and larger
-iteration proofs remain in preparation; final loop spelling uses bound facts.
+exits get their actual source scopes. Scheduled loop-site recognition remains in
+preparation; source presentation selects ordinary for, while and do-while forms.
+An exhaustion continuation can use a repeated final header test only when its
+inputs remain stable and no body-defined local escapes with a lost Java
+definite-assignment proof. Default placement proves that every successful exit stores
+the result and that moving the default cannot change a handler's view.
+The same ordered effects support compact defaults. Locals observable through
+handlers retain their write points, including loop retries after a caught exception.
+Lowering does not run a second path-sensitive branch analysis. Loop presentation
+can remove a zero-trip loop or flatten a one-trip loop when its counter is private;
+it does not expand arbitrary finite loops.
+
+Constructor bodies retain their original field writes and delegation. The source
+definite-assignment check relaxes `final` when Java cannot express those writes with
+that modifier; it does not inline delegated constructors or insert default stores.
 
 Static initialization becomes an ordered sequence of field declarations and
 static blocks. Recovery splits only where no local spans the boundary; it can
@@ -201,10 +236,9 @@ hierarchy information remain external inputs. Extracted helpers carry caller
 identity separately from original or captured parameter provenance.
 
 Raw expression recovery normalizes stack values and Boolean predicates before
-structuring; other storage joins stay structured. The source planner owns the
-complete decision tree when choosing expressions, assignment ladders and guarded
-updates. Evaluation-order checks stay in the IR; presentation policy does not.
-Handler-observed locals are computed once for each frozen method.
+structuring; other storage joins stay structured. Source presentation considers
+complete decision trees when choosing expressions or assignment ladders. Evaluation
+order checks stay in the IR, and statement update spelling uses the bound source.
 
 Generated calls need exact signatures and separate runtime/source exception
 effects in `java::generated`. Use its shared symbol allocation so helper names
@@ -229,6 +263,14 @@ occurrences and reaching definitions, rather than printable local names. Its
 results guide typed Java expressions; the renderer does not infer meanings from
 strings. Array shapes, container contents and packed layouts are independent
 facts, and unknown or conflicting evidence must not become a unique meaning.
+Occurrence flow uses the method's original terminators and exceptional edges.
+Producers, stores, returns and observations share one occurrence graph and operand
+index, so inference and class-name consumers see the same use boundaries.
+Heap origins, contents and publication share one inclusion relation; their
+separate flags retain the distinctions needed by mapping contracts.
+Numeric queries reuse finite interval and congruence results over that graph.
+Interval widening uses actual recurrence and storage boundaries; congruence joins
+retain only residues shared by every reaching definition, including JVM wrapping.
 
 Native remapping starts with `Input::read_for_remap`, which retains original class
 and resource bytes beside the parsed declarations. `Program::from_input` borrows
@@ -250,9 +292,20 @@ original filename.
 
 ## Recovery, failures and output
 
-Control-flow recovery tries ordinary regions, lexical labels and bounded entry
-duplication before using explicit runtime dispatch. These are alternative
-representations of the graph, not successive simplifications of one tree.
+Control-flow recovery collapses natural loops, assigns forward joins to their
+immediate dominators and emits unique-entry branch and switch arms directly.
+Loop ownership includes dominated exit corridors and whole subsequent natural
+loops belonging to a terminal branch. Their certified backedges remain inside
+the admitted region; partial ownership is rejected. Handler and opaque-region
+boundaries remain outward exits, and the header or latch's exhaustion edge stays
+the normal follow. An unsupported corridor does not exclude unrelated terminal
+arms. Bounded entry duplication uses header domination to separate first-entry
+paths from paths already inside the loop. The rewritten graph must pass the same
+structurer before it replaces explicit runtime dispatch.
+Lexical continuation normalization handles remaining shared joins and installed
+exception regions. It moves single-owner tails into their exits and can copy
+small straight-line tails into mutually exclusive conditional or non-fallthrough
+switch arms under a fixed cost budget. Large shared tails remain single occurrences.
 `StructuredMethod::recovery_attempts` records rejected strategies and selected
 fallbacks; speculative pattern probes do not belong in that history. Limits can
 force storage, select another representation, or fail a method, so they need an

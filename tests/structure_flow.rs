@@ -158,19 +158,16 @@ fn nested_case_subsets_own_each_linear_consumer_once_per_path() {
     for block in input.blocks.iter_mut().skip(2).take(7) {
         block.duplication_cost = Some(2);
     }
-    let tree = structure_graph(&input).unwrap();
-    assert_eq!(tree.statistics.labeled_regions, 0, "{tree:#?}");
     check(&input, false);
 
-    // A large shared body keeps its lexical fallback instead of multiplying
-    // arbitrary application code across every incoming case.
+    // Shared tails retain one lexical owner regardless of their duplication cost.
     input.blocks[B7].duplication_cost = Some(49);
     assert!(structure_graph(&input).unwrap().statistics.labeled_regions > 0);
     check(&input, false);
 }
 
 #[test]
-fn shared_terminal_subsets_do_not_spill_sibling_switch_cases() {
+fn shared_terminal_subsets_preserve_each_switch_case_path() {
     use FlowEnd::*;
     let mut input = graph(vec![
         Switch {
@@ -197,8 +194,6 @@ fn shared_terminal_subsets_do_not_spill_sibling_switch_cases() {
     ]);
     input.blocks[B7].duplication_cost = Some(2);
     input.blocks[B8].duplication_cost = Some(1);
-    let tree = structure_graph(&input).unwrap();
-    assert_eq!(tree.statistics.labeled_regions, 0, "{tree:#?}");
     check(&input, false);
 }
 
@@ -272,8 +267,6 @@ fn shared_case_tails_preserve_loop_update_and_abrupt_exit_traces() {
     input.blocks[B6].duplication_cost = Some(4);
     input.blocks[B8].duplication_cost = Some(2);
     input.blocks[B9].is_loop_update = true;
-    let tree = structure_graph(&input).unwrap();
-    assert_eq!(tree.statistics.labeled_regions, 0, "{tree:#?}");
     check(&input, false);
 }
 
@@ -310,13 +303,11 @@ fn split_loop_entry_keeps_its_costed_prefix_available_to_branch_arms() {
         }
     }
     input.blocks[B5].is_loop_update = true;
-    let tree = structure_graph(&input).unwrap();
-    assert_eq!(tree.statistics.labeled_regions, 0, "{tree:#?}");
     check(&input, false);
 }
 
 #[test]
-fn a_shared_return_after_a_scanning_loop_does_not_stackify_the_outer_branch() {
+fn shared_return_after_a_scanning_loop_preserves_outer_branch_paths() {
     use FlowEnd::*;
     // The loop's two exits assign success/failure before B7. Other early
     // returns mean B10 is not a method-wide postdominator of the outer arms.
@@ -353,8 +344,6 @@ fn a_shared_return_after_a_scanning_loop_does_not_stackify_the_outer_branch() {
         Return,
     ]);
     input.blocks[B5].is_loop_update = true;
-    let tree = structure_graph(&input).unwrap();
-    assert_eq!(tree.statistics.labeled_regions, 0, "{tree:#?}");
     check(&input, false);
 }
 
@@ -1254,4 +1243,34 @@ fn independently_numbered_nested_regions_do_not_complete_an_outer_scope() {
         }],
     }];
     assert!(can_complete(&outward_exit));
+}
+
+#[test]
+fn a_search_success_can_run_another_loop_before_its_terminal_exit() {
+    use FlowEnd::*;
+    let mut input = graph(vec![
+        Goto(B1),
+        Branch {
+            then_target: B2,
+            else_target: B7,
+        },
+        Branch {
+            then_target: B4,
+            else_target: B3,
+        },
+        Goto(B1),
+        Branch {
+            then_target: B5,
+            else_target: B6,
+        },
+        Goto(B4),
+        Return,
+        Return,
+    ]);
+    check(&input, false);
+    input.blocks[B0].end = Branch {
+        then_target: B1,
+        else_target: B4,
+    };
+    check(&input, false);
 }

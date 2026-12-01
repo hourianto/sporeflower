@@ -293,7 +293,7 @@ fn allocation_extraction_uses_ordered_dispatch_across_table_ranges() {
 }
 
 #[test]
-fn allocation_tail_facts_preserve_branch_and_exceptional_assignment_boundaries() {
+fn allocation_captures_preserve_branch_and_exceptional_assignment_boundaries() {
     use crate::index::test_ids::*;
     use crate::ir::{CompareOp, Condition, Literal};
     let condition = Condition {
@@ -413,37 +413,59 @@ fn allocation_tail_facts_preserve_branch_and_exceptional_assignment_boundaries()
             }],
         )]),
     };
-    let facts = graph::facts(&ir, &shape);
-    assert_eq!(facts.inputs, BTreeSet::from([L0]));
-    assert_eq!(facts.definite, BTreeSet::from([L2]));
+    ir.blocks[B1].handlers = shape.handlers[&B1].clone();
+    let captures = |ir: &mut MethodIr, arguments: &[ValueId]| {
+        let result = ir.push_value(
+            ValueKind::Call {
+                kind: InvokeKind::Static,
+                method: Member {
+                    owner: "Effects".into(),
+                    name: "consume".into(),
+                    descriptor: "()I".into(),
+                },
+                receiver: None,
+                args: arguments.to_vec(),
+            },
+            JvmType::Int,
+            B4,
+            0,
+            None,
+        );
+        ir.blocks[B4].terminator = Terminator::Return(Some(result));
+        LocalLiveness::analyze(ir)
+            .unwrap()
+            .before_statement(ir, B0, 0)
+            .unwrap()
+    };
+    assert_eq!(captures(&mut ir, &[]), BTreeSet::from([L0]));
     // Both normal arms assign L1, but its throwing producer can enter the catch
     // before committing. The tail must still capture its incoming value.
-    assert_eq!(
-        facts.with_arguments(&ir, &[V1, V2]).inputs,
-        BTreeSet::from([L0, L1])
-    );
-    let conditional = facts.with_arguments(&ir, &[V7, V3]);
-    assert_eq!(conditional.inputs, BTreeSet::from([L0, L3]));
-    assert!(conditional.written.contains(&L3));
-    assert!(!conditional.definite.contains(&L3));
+    assert_eq!(captures(&mut ir, &[V1, V2]), BTreeSet::from([L0, L1]));
+    assert_eq!(captures(&mut ir, &[V7, V3]), BTreeSet::from([L0, L3]));
     // Argument order matters: a definite capture supplies the following read.
-    let assigned = facts.with_arguments(&ir, &[V6, V3]);
-    assert_eq!(assigned.inputs, BTreeSet::from([L0]));
-    assert_eq!(assigned.definite, BTreeSet::from([L2, L3]));
+    assert_eq!(captures(&mut ir, &[V6, V3]), BTreeSet::from([L0]));
+    assert_eq!(captures(&mut ir, &[V3, V6]), BTreeSet::from([L0, L3]));
     assert_eq!(
-        facts.with_arguments(&ir, &[V3, V6]).inputs,
-        BTreeSet::from([L0, L3])
+        graph::written(&ir, &graph::project(&ir, &shape)),
+        BTreeSet::from([L1, L2])
     );
-    assert_eq!(facts.written, BTreeSet::from([L1, L2]));
 
-    // A graph edit needs a new summary: now the catch also commits L1.
+    // A graph edit needs a new solution: now the catch also commits L1.
     ir.blocks[B3].statements[0] = Statement::Assign {
         local: L1,
         value: ValueUse::Reference(V4),
     };
-    let revised = graph::facts(&ir, &shape).with_arguments(&ir, &[V1, V2]);
-    assert_eq!(revised.inputs, BTreeSet::from([L0, L2]));
-    assert_eq!(revised.definite, BTreeSet::from([L1]));
+    assert_eq!(captures(&mut ir, &[V1, V2]), BTreeSet::from([L0, L2]));
+
+    // The extraction boundary can follow a caller-local definition. Reading
+    // the block entry would miss this required helper parameter.
+    ir.blocks[B0].statements.push(Statement::Assign {
+        local: L0,
+        value: ValueUse::Reference(V4),
+    });
+    let live = LocalLiveness::analyze(&ir).unwrap();
+    assert!(!live.at(B0).contains(&L0));
+    assert!(live.before_statement(&ir, B0, 1).unwrap().contains(&L0));
 }
 
 #[test]

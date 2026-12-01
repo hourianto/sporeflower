@@ -20,7 +20,6 @@ pub mod ir;
 pub mod java;
 pub mod mappings;
 pub mod naming;
-mod normal_returns;
 pub mod program;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod remap;

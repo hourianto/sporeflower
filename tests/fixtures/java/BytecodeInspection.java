@@ -56,6 +56,13 @@ public class BytecodeInspection {
         }
     }
 
+    static int arrayLengths(boolean first) {
+        int[] ints = first ? new int[3] : null;
+        long[] longs = new long[5];
+        Object[] references = new String[7];
+        return (ints == null ? 0 : ints.length) + longs.length + references.length;
+    }
+
     static int nullThrow() throws Exception {
         Exception failure = null;
         try {
@@ -75,6 +82,8 @@ public class BytecodeInspection {
         System.out.println(capacity("4", false));
         System.out.println(capacity("bad", false));
         System.out.println(nullLength());
+        System.out.println(arrayLengths(true));
+        System.out.println(arrayLengths(false));
         System.out.println(nullThrow());
         System.out.println(calls);
     }

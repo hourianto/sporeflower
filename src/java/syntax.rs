@@ -24,20 +24,11 @@ pub(super) struct ExpressionFacts {
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct ExpressionDetails {
-    /// Value identities are consumed and cleared before source rewrites.
-    pub origin: Option<SourceLeaf>,
     /// A selected publication survives source simplification so class initializers
     /// can consume its already-bound right-hand expression at a declaration.
     pub publication: Option<(crate::program::MemberId, bool)>,
     /// Intrinsic contract only; descendants retain their own effects.
     pub throws: super::exceptions::Thrown,
-}
-
-/// Stable preparation leaves; a literal ID denotes one immutable definition.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum SourceLeaf {
-    Local(LocalId),
-    Literal(crate::ir::ValueId),
 }
 
 #[derive(Clone, Debug)]

@@ -90,8 +90,7 @@ class ThrowingInitializer {
         .unwrap()
         .select(&classes, &ApiOptions::default())
         .unwrap();
-    let mut program = Program::new(&classes, &api.classes).unwrap();
-    program.enable_effect_provenance();
+    let program = Program::new(&classes, &api.classes).unwrap();
     let throwing = member(&program, "ThrowingInitializer", "<clinit>", "()V");
     assert!(
         program
@@ -105,20 +104,6 @@ class ThrowingInitializer {
         assert_eq!(program.method_throws(id), ["java/io/IOException"]);
         assert_eq!(program.throws_plan().diagnostic(id), None);
     }
-    let top = member(&program, "CheckedFlow", "top", "()V");
-    let trace = program.throws_plan().explain_effect(
-        top,
-        &sporeflower::throws::InferredEffect::Declared("java/io/IOException".into()),
-    );
-    assert_eq!(
-        trace.first().unwrap().member,
-        member(&program, "CheckedFlow", "leaf", "()V")
-    );
-    assert!(matches!(
-        trace.first().unwrap().site,
-        sporeflower::throws::EffectSite::Throw(_)
-    ));
-    assert_eq!(trace.last().unwrap().member, top);
     let id = member(
         &program,
         "CheckedFlow",
@@ -1409,8 +1394,7 @@ public class ResidualJoins {
         .unwrap()
         .select(&classes, &ApiOptions::default())
         .unwrap();
-    let mut program = Program::new(&classes, &api.classes).unwrap();
-    program.enable_effect_provenance();
+    let program = Program::new(&classes, &api.classes).unwrap();
     let callback = member(&program, "UnsafeCallback", "run", "()V");
     assert!(
         program
@@ -1452,22 +1436,6 @@ public class ResidualJoins {
         program.method_throws(narrowed),
         ["java/lang/IllegalAccessException"]
     );
-    let narrow_trace = program.throws_plan().explain_effect(
-        narrowed,
-        &sporeflower::throws::InferredEffect::Declared("java/lang/IllegalAccessException".into()),
-    );
-    assert!(
-        narrow_trace
-            .iter()
-            .any(|step| step.effect
-                == sporeflower::throws::InferredEffect::MayIllegalAccessException)
-    );
-    assert!(
-        !narrow_trace
-            .iter()
-            .any(|step| step.effect
-                == sporeflower::throws::InferredEffect::MayInstantiationException)
-    );
     let partial = member(&program, "ResidualJoins", "partialHierarchy", "()V");
     assert_eq!(program.method_throws(partial), ["PartialHierarchy"]);
     let pc = bytecode::decode(&program.method(partial).code.as_ref().unwrap().bytes)
@@ -1481,36 +1449,18 @@ public class ResidualJoins {
         .throw_at_instruction(partial, pc)
         .unwrap();
     assert!(partial_fact.unknown && !partial_fact.bridge);
-    let trace = program.throws_plan().explain_effect(
-        join,
-        &sporeflower::throws::InferredEffect::Declared("java/lang/Throwable".into()),
-    );
-    assert_eq!(
-        trace.first().unwrap().member,
-        member(&program, "ResidualJoins", "cycleA", "(I)V")
-    );
-    assert!(trace.iter().any(|step| step.member == join
-        && matches!(step.site, sporeflower::throws::EffectSite::Throw(_))));
     for workers in [1, 2, 4] {
         let pool = rayon::ThreadPoolBuilder::new()
             .num_threads(workers)
             .build()
             .unwrap();
         let mut parallel = Program::new(&classes, &api.classes).unwrap();
-        parallel.enable_effect_provenance();
         parallel.prepare_throws(&pool);
-        for effect in [
-            sporeflower::throws::InferredEffect::Declared("java/lang/Throwable".into()),
-            sporeflower::throws::InferredEffect::Unknown,
-            sporeflower::throws::InferredEffect::MayInstantiationException,
-            sporeflower::throws::InferredEffect::MayIllegalAccessException,
-        ] {
-            assert_eq!(
-                parallel.throws_plan().explain_effect(join, &effect),
-                program.throws_plan().explain_effect(join, &effect),
-                "{workers} workers: {effect:?}"
-            );
-        }
+        assert_eq!(parallel.method_throws(join), program.method_throws(join));
+        assert_eq!(
+            parallel.throws_plan().unknown_escape(join),
+            program.throws_plan().unknown_escape(join)
+        );
     }
     let names = sporeflower::naming::NamePlan::build(&program, &Default::default()).unwrap();
     let unsupported =

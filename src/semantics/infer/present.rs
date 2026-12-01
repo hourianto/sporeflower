@@ -3,7 +3,7 @@
 //! inference or mutate its producer layout snapshot.
 use super::super::{
     Analysis, Facts, OffsetConstant, PackedConstant,
-    flow::{NodeId, Op, Sink},
+    flow::{NodeId, Op},
     packed,
 };
 use super::{
@@ -77,6 +77,13 @@ impl Solved<'_> {
             if !data.reachable {
                 continue;
             }
+            if let Op::Switch { block, value } = data.op {
+                result
+                    .switches
+                    .entry(block)
+                    .or_default()
+                    .merge(&self.evidence.final_at(value, value));
+            }
             let Some(value) = data.value else {
                 continue;
             };
@@ -134,15 +141,6 @@ impl Solved<'_> {
             shared,
             &mut result,
         );
-        for sink in &self.evidence.graph.sinks {
-            if let Sink::Switch { block, value } = sink {
-                result
-                    .switches
-                    .entry(*block)
-                    .or_default()
-                    .merge(&self.evidence.final_at(*value, *value));
-            }
-        }
         self.present_packed(&mut result);
         let mut offsets: HashMap<ValueId, HashSet<Option<OffsetConstant>>> = HashMap::default();
         for (node, candidates) in self.offsets {

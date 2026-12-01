@@ -22,7 +22,7 @@ mod predicates;
 mod prefix;
 mod prepare;
 pub use prepare::{PreparedIr, split_nonthrowing_prefixes};
-mod recover;
+mod decisions;
 mod regions;
 mod scopes;
 mod stackify;
@@ -49,7 +49,7 @@ pub struct FlowBlock {
     pub pc: u32,
     /// Only the terminator executes here; opaque recovered regions set false.
     pub statements_empty: bool,
-    /// Bounded emitted-expression cost for an eligible linear source block.
+    /// Bounded emitted-expression cost for an irreducible loop-entry prefix.
     pub duplication_cost: Option<u16>,
     /// Exactly one nonthrowing assignment that reads and updates its local.
     pub is_loop_update: bool,
@@ -138,7 +138,7 @@ impl From<&MethodIr> for FlowGraph {
                         pc: block.pc,
                         statements_empty: block.statements.is_empty(),
                         duplication_cost: duplication::linear_cost(ir, id),
-                        is_loop_update: recover::is_loop_update(ir, id, may_throw),
+                        is_loop_update: stackify::is_loop_update(ir, id, may_throw),
                         end: match &block.terminator {
                             Terminator::Goto(target) => FlowEnd::Goto(*target),
                             Terminator::Branch {
@@ -565,10 +565,9 @@ fn structure_graph_inner(
     })
 }
 
-/// Alternative representations of one handler-free graph, from ordinary
-/// source regions to lexical jumps to local irreducible dispatch. Exception
-/// recovery invokes the same strategy selection after installing its regions;
-/// none of these alternatives is a postprocessing pass over another's tree.
+/// Recover handler-free flow using lexical regions, with bounded entry
+/// duplication for irreducible graphs. Exception recovery uses the same path
+/// after installing its semantic regions.
 fn recover_normal_flow(
     graph: &FlowGraph,
     attempts: &mut Vec<RecoveryAttempt>,
@@ -576,7 +575,7 @@ fn recover_normal_flow(
     let contracted = connectors::contract(graph);
     let graph = contracted.as_ref().unwrap_or(graph);
     let analysis = analysis::Analysis::new(graph);
-    let decisions = recover::Decisions::project(graph, &analysis);
+    let decisions = decisions::Decisions::project(graph, &analysis);
     let graph = decisions
         .as_ref()
         .map_or(graph, |decisions| &decisions.graph);
@@ -587,17 +586,9 @@ fn recover_normal_flow(
     let mut body = attempt::record(
         attempts,
         graph.entry,
-        RecoveryStrategy::Ordinary,
-        recover::recover(graph, &analysis),
+        RecoveryStrategy::Lexical,
+        stackify::stackify(graph, &analysis),
     )
-    .or_else(|_| {
-        attempt::record(
-            attempts,
-            graph.entry,
-            RecoveryStrategy::Lexical,
-            stackify::stackify(graph, &analysis),
-        )
-    })
     .or_else(|_| {
         attempt::record(
             attempts,

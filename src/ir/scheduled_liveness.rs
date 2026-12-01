@@ -52,6 +52,47 @@ impl LocalLiveness {
         }
         locals
     }
+
+    /// Query a boundary inside a block using the same ordered transfer as the
+    /// graph solve. This includes handler observations before a store commits.
+    pub fn before_statement(
+        &self,
+        ir: &MethodIr,
+        block: BlockId,
+        index: usize,
+    ) -> crate::Result<BTreeSet<LocalId>> {
+        let position: IdVec<LocalId, _> = (0..ir.locals.len()).map(Some).collect();
+        let (normal, exceptional) = self.0.outgoing(ir, block, &position);
+        let mut transfer = Transfer {
+            uses: Bits::zero(self.0.all.0.len()),
+            normal: self.0.all.clone(),
+            exceptional: Bits::zero(self.0.all.0.len()),
+        };
+        let mut budget = 16_000_000;
+        for effect in std::iter::once(local_effects::terminator(
+            ir,
+            &ir.blocks[block].terminator,
+            true,
+        ))
+        .chain(
+            ir.blocks[block].statements[index..]
+                .iter()
+                .rev()
+                .map(|statement| local_effects::statement(ir, statement, true)),
+        ) {
+            summarize(&effect, &mut transfer, &position, &self.0.all, &mut budget).ok_or_else(
+                || anyhow::anyhow!("scheduled boundary liveness exceeds its analysis budget"),
+            )?;
+        }
+        let mut before = transfer.uses;
+        before.union_intersection(&normal, &transfer.normal);
+        before.union_intersection(&exceptional, &transfer.exceptional);
+        let mut locals = BTreeSet::new();
+        before.each(|local| {
+            locals.insert(LocalId::from_index(local));
+        });
+        Ok(locals)
+    }
 }
 
 pub(super) struct BlockEffects {
@@ -101,33 +142,6 @@ impl Liveness {
         position: &IdVec<LocalId, Option<usize>>,
     ) -> (Bits, Bits) {
         outgoing(ir, block, &self.entries, position, self.all.0.len())
-    }
-
-    pub(super) fn before_terminator(
-        &self,
-        ir: &MethodIr,
-        effects: &IdVec<BlockId, BlockEffects>,
-        block: BlockId,
-        position: &IdVec<LocalId, Option<usize>>,
-        budget: &mut usize,
-    ) -> Option<Bits> {
-        let (normal, exceptional) = self.outgoing(ir, block, position);
-        let mut transfer = Transfer {
-            uses: Bits::zero(self.all.0.len()),
-            normal: self.all.clone(),
-            exceptional: Bits::zero(self.all.0.len()),
-        };
-        summarize(
-            &effects[block].terminal,
-            &mut transfer,
-            position,
-            &self.all,
-            budget,
-        )?;
-        let mut before = transfer.uses;
-        before.union_intersection(&normal, &transfer.normal);
-        before.union_intersection(&exceptional, &transfer.exceptional);
-        Some(before)
     }
 }
 
@@ -200,9 +214,6 @@ impl Bits {
     }
     pub(super) fn remove(&mut self, bit: usize) {
         self.0[bit / 64] &= !(1 << (bit % 64));
-    }
-    pub(super) fn contains(&self, bit: usize) -> bool {
-        self.0[bit / 64] & (1 << (bit % 64)) != 0
     }
     pub(super) fn union(&mut self, other: &Self) {
         for (left, right) in self.0.iter_mut().zip(&other.0) {

@@ -63,7 +63,7 @@ fn utf(bytes: &mut Vec<u8>, value: &str) {
     bytes.extend(value.as_bytes());
 }
 
-fn shared_class() -> Vec<u8> {
+fn shared_class(literal_entries: bool) -> Vec<u8> {
     let mut code = Code::default();
     code.emit(&[0x02, 0x3d]); // result = -1
     code.label("try");
@@ -79,9 +79,16 @@ fn shared_class() -> Vec<u8> {
     code.branch(0xa7, "consume");
     code.label("one");
     code.mark(11);
+    if literal_entries {
+        code.emit(&[0x57, 0x10, 11]);
+    }
     code.branch(0xa7, "right");
     code.label("two");
-    code.mark(12);
+    if literal_entries {
+        code.emit(&[0x10, 12]);
+    } else {
+        code.mark(12);
+    }
     code.branch(0xa7, "right");
     code.label("three");
     code.mark(13);
@@ -275,23 +282,27 @@ fn selected_consumers_own_complete_operations_and_catch_snapshots() {
 
 #[test]
 fn shared_stack_consumers_preserve_operands_effects_and_handler_coverage() {
+    check_shared_stack_consumers(false);
+}
+
+#[test]
+fn literal_switch_entries_share_effects_without_changing_catch_snapshots() {
+    check_shared_stack_consumers(true);
+}
+
+fn check_shared_stack_consumers(literal_entries: bool) {
     let work = tempfile::tempdir().unwrap();
     let original = work.path().join("original");
     let source = work.path().join("source");
     let rebuilt = work.path().join("rebuilt");
     fs::create_dir_all(&original).unwrap();
     fs::create_dir_all(&rebuilt).unwrap();
-    let bytes = shared_class();
+    let bytes = shared_class(literal_entries);
     let class = ClassFile::parse(&bytes).unwrap();
     for method in &class.methods {
         let ir = ir::decompile_method(&class, method).unwrap();
         let prepared = structure::PreparedIr::new(ir);
         let tree = structure::structure(&prepared).unwrap();
-        assert_eq!(
-            tree.statistics.labeled_regions, 0,
-            "{}: {tree:#?}",
-            method.name
-        );
         assert_eq!(
             tree.statistics.dispatch_regions, 0,
             "{}: {tree:#?}",
@@ -326,8 +337,6 @@ fn shared_stack_consumers_preserve_operands_effects_and_handler_coverage() {
         source.join("SharedTailCases.java"),
         source.join("SharedTailSupport.java"),
     ];
-    let rendered = fs::read_to_string(&sources[0]).unwrap();
-    assert!(!rendered.contains("label"), "{rendered}");
     checked(
         crate::common::compile_command()
             .args(["-d"])

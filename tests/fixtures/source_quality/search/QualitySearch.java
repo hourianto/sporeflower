@@ -22,6 +22,125 @@ public class QualitySearch {
         return (mask & bit) != 0;
     }
 
+    static int selectedIndex(int[] values, int wanted) {
+        int result = 0;
+        for (int index = 0; index < values.length; index++) {
+            if (candidate(values, index) == wanted) {
+                result = index;
+                break;
+            }
+        }
+        mark(result);
+        return result;
+    }
+
+    static int selectedValue(int[] values, int wanted) {
+        int selected;
+        search: {
+            for (int index = 0; index < values.length; index++) {
+                selected = candidate(values, index);
+                if ((selected & 3) == wanted) break search;
+            }
+            return -1;
+        }
+        mark(selected);
+        return selected;
+    }
+
+    static int selectedArray(int[][] values, int wanted) {
+        int[] selected;
+        search: {
+            for (int index = 0; index < values.length; index++) {
+                selected = values[index];
+                if (selected == null || selected.length == 0) continue;
+                if (selected[0] == wanted) break search;
+            }
+            return -1;
+        }
+        mark(selected[0]);
+        return selected.length;
+    }
+
+    static int guardedSearch(boolean enabled, int[] values, int wanted) {
+        boolean result = enabled;
+        if (result) {
+            result = false;
+            for (int index = 0; index < values.length; index++) {
+                if (candidate(values, index) == wanted) {
+                    result = true;
+                    break;
+                }
+            }
+        }
+        mark(result ? 1 : 0);
+        return result ? 1 : 0;
+    }
+
+    static int partialSearch(int[] values, int wanted) {
+        int result = 17;
+        search: {
+            for (int index = 0; index < values.length; index++) {
+                if (candidate(values, index) == wanted) {
+                    if ((index & 1) != 0) result = index;
+                    break search;
+                }
+            }
+            result = 0;
+        }
+        mark(result);
+        return result;
+    }
+
+    static int observedSearch(int[] values, int wanted) {
+        int result = 17;
+        try {
+            search: {
+                for (int index = 0; index < values.length; index++) {
+                    if (candidate(values, index) == wanted) {
+                        result = index;
+                        break search;
+                    }
+                }
+                result = 0;
+            }
+        } catch (NullPointerException expected) {
+            mark(result);
+        }
+        return result;
+    }
+
+    static int continuedDefault(int[] values) {
+        int result = 17;
+        for (int index = 0; index < values.length; index++) {
+            mark(result);
+            search: {
+                switch (values[index]) {
+                    case 0: continue;
+                    case 1: result = index; break search;
+                }
+                result = 0;
+            }
+        }
+        return result;
+    }
+
+    static int thrownDefault(int mode, RuntimeException failure) {
+        int result = 17;
+        try {
+            search: {
+                if (mode == 0) throw failure;
+                if (mode == 1) {
+                    result = 1;
+                    break search;
+                }
+                result = 0;
+            }
+        } catch (RuntimeException expected) {
+            mark(result);
+        }
+        return result;
+    }
+
     static void oneShotChoice(int mask) {
         int counter = 1;
         boolean rejected = true;

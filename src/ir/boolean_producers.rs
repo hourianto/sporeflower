@@ -39,16 +39,8 @@ fn call_evidence(
         if program.canonical_boolean_api_implementation(target) {
             return Evidence::Canonical;
         }
-        if program.is_own(target.class) {
-            if method.descriptor.ends_with(")Z") {
-                return Evidence::Depends(Fact::Return(target));
-            }
-            if program
-                .normal_int_return(method)
-                .is_some_and(|value| matches!(value, 0 | 1))
-            {
-                return Evidence::Canonical;
-            }
+        if program.is_own(target.class) && method.descriptor.ends_with(")Z") {
+            return Evidence::Depends(Fact::Return(target));
         }
         return Evidence::Unknown;
     }

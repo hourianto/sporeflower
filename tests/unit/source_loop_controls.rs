@@ -76,3 +76,62 @@ fn tail_continue_removal_keeps_finally_overrides_and_nested_targets() {
     };
     assert!(matches!(body.as_slice(), [Source::Continue(_)]));
 }
+
+#[test]
+fn exhaustion_keeps_assignment_proof_for_a_value_selected_in_the_loop() {
+    use crate::java::source::{bound, evaluation};
+    use crate::java::syntax::Operator;
+    for escaping in [false, true] {
+        let index = LocalId::from_index(0);
+        let selected = LocalId::from_index(1);
+        let mut body = vec![
+            Source::Loop {
+                label: None,
+                header: LoopHeader::While(Expr::binary(
+                    Operator::Less,
+                    Expr::local(index, "index", &JvmType::Int),
+                    Expr::integer(5, JvmType::Int, "5"),
+                )),
+                body: vec![
+                    Source::Simple(bound::Simple::Assign {
+                        binding: bound::Binding {
+                            local: selected,
+                            name: "selected".into(),
+                            ty: JvmType::Int,
+                            type_name: "int".into(),
+                            synthetic: false,
+                            canonical_boolean: false,
+                            storage: true,
+                        },
+                        value: bound::AssignmentValue::Value(Expr::local(
+                            index,
+                            "index",
+                            &JvmType::Int,
+                        )),
+                        declaration: false,
+                    }),
+                    Source::Break(Some("found".into())),
+                ],
+            },
+            Source::Return(Some(Expr::integer(-1, JvmType::Int, "-1"))),
+        ];
+        let mut effects = evaluation::Effects::default();
+        evaluation::walk_body(&mut body, &mut effects);
+        if escaping {
+            // The surrounding continuation returns the body-selected value.
+            // Java knows the labeled block can complete only after its store;
+            // repeating the bound outside the loop loses that assignment proof.
+            evaluation::walk_body(
+                &mut [Source::Return(Some(Expr::local(
+                    selected,
+                    "selected",
+                    &JvmType::Int,
+                )))],
+                &mut effects,
+            );
+        }
+        let mut accesses = std::collections::BTreeMap::new();
+        evaluation::add_counts(&mut accesses, effects.occurrences());
+        assert_eq!(present_exhaustion(&mut body, "found", &accesses), !escaping);
+    }
+}

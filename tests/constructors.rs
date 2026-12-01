@@ -55,16 +55,13 @@ fn final_assignment_after_this_delegation_keeps_argument_super_and_branch_effect
     let expected = crate::common::execute(&original, "ConstructorFinalDelegation");
     crate::common::decompile(&original, &source);
     let emitted = fs::read_to_string(source.join("ConstructorFinalDelegation.java")).unwrap();
-    assert!(emitted.contains("final int value;"), "{emitted}");
-    assert!(emitted.contains("final int other;"), "{emitted}");
+    assert!(!emitted.contains("final int value;"), "{emitted}");
+    assert!(!emitted.contains("final int other;"), "{emitted}");
     assert!(
-        emitted.contains("++]"),
-        "delegated postfix result must retain its update: {emitted}"
+        emitted.contains("this(ConstructorFinalDelegation.argument(1)"),
+        "{emitted}"
     );
-    assert!(
-        emitted.contains("$preinit"),
-        "effectful unused arguments must remain before super: {emitted}"
-    );
+    assert!(!emitted.contains("$delegateArg"), "{emitted}");
     compile(&files(&source, "java"), &rebuilt, None);
     let actual = crate::common::execute(&rebuilt, "ConstructorFinalDelegation");
     assert_eq!(
@@ -76,7 +73,7 @@ fn final_assignment_after_this_delegation_keeps_argument_super_and_branch_effect
         &fs::read(rebuilt.join("ConstructorFinalDelegation.class")).unwrap(),
     )
     .unwrap();
-    assert_ne!(
+    assert_eq!(
         class
             .fields
             .iter()

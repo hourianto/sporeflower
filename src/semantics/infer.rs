@@ -9,7 +9,7 @@ mod shape;
 
 use super::{
     Analysis, Facts, OffsetConstant,
-    flow::{Graph, NodeId, Op, Receiver, Sink},
+    flow::{Graph, NodeId, Op, Receiver, Worklist},
     packed, ranges,
 };
 use crate::classfile::JvmType;
@@ -24,7 +24,6 @@ pub(super) use evidence::Dependent;
 use evidence::Evidence;
 use heap::{Heap, is_container};
 use shape::require;
-use std::collections::VecDeque;
 
 struct Solver<'a, 'p> {
     bindings: Bindings<'a, 'p>,
@@ -36,7 +35,6 @@ struct Solver<'a, 'p> {
     producer: Option<Vec<Facts>>,
     required: Vec<Facts>,
     readers: Vec<Vec<NodeId>>,
-    uses: Vec<Vec<usize>>,
     worklist: Worklist,
     heap: Heap,
     ordinary: HashSet<NodeId>,
@@ -44,31 +42,6 @@ struct Solver<'a, 'p> {
     offsets: HashMap<NodeId, HashSet<Option<OffsetConstant>>>,
     packing_layouts: Vec<HashSet<DomainId>>,
     induction_peers: HashMap<super::flow::KeyRoot, Vec<NodeId>>,
-}
-
-struct Worklist {
-    queue: VecDeque<NodeId>,
-    queued: Vec<bool>,
-}
-
-impl Worklist {
-    fn new(count: usize) -> Self {
-        Self {
-            queue: (0..count).collect(),
-            queued: vec![true; count],
-        }
-    }
-    fn enqueue(&mut self, node: NodeId) {
-        if !self.queued[node] {
-            self.queued[node] = true;
-            self.queue.push_back(node);
-        }
-    }
-    fn pop(&mut self) -> Option<NodeId> {
-        let node = self.queue.pop_front()?;
-        self.queued[node] = false;
-        Some(node)
-    }
 }
 
 pub(super) fn analyze(
@@ -98,11 +71,8 @@ pub(super) fn analyze(
         }
     }
     let heap = Heap::analyze(&graph, &bindings);
-    let mut readers = vec![Vec::new(); count];
+    let mut readers = ranges.readers.clone();
     for node in 0..count {
-        for source in operands(&graph.nodes[node].op) {
-            readers[source].push(node);
-        }
         for &(index, value) in heap.stores(node) {
             readers[index].push(node);
             readers[value].push(node);
@@ -116,7 +86,6 @@ pub(super) fn analyze(
         producer: None,
         required: vec![Facts::default(); count],
         readers,
-        uses: vec![Vec::new(); count],
         worklist: Worklist::new(count),
         heap,
         ordinary: HashSet::default(),
@@ -130,7 +99,6 @@ pub(super) fn analyze(
     engine.solve();
     engine.producer = Some(engine.facts.clone());
     engine.worklist = Worklist::new(count);
-    engine.index_uses();
     engine.solve();
     let ordinary = std::mem::take(&mut engine.ordinary);
     present::Solved {
@@ -157,14 +125,6 @@ impl Solver<'_, '_> {
             mappings: self.bindings.mappings,
             facts: &self.facts,
             layout: self.producer(),
-        }
-    }
-
-    fn index_uses(&mut self) {
-        for (index, sink) in self.graph.sinks.iter().enumerate() {
-            for node in sink_operands(sink) {
-                self.uses[node].push(index);
-            }
         }
     }
 
@@ -217,9 +177,6 @@ impl Solver<'_, '_> {
             }
             self.update(node, require(facts, &self.required[node]));
             self.node_uses(node);
-            for usage in self.uses[node].clone() {
-                self.sink_use(usage);
-            }
             // A producer join with neutral literal arms supplies its own
             // evidence to those arms. Opaque alternatives never do.
             if matches!(
@@ -268,6 +225,111 @@ impl Solver<'_, '_> {
                     self.demand(left, &flags);
                     self.demand(right, &flags);
                 }
+            }
+            Op::PutField { field, value, .. } => {
+                let contract = self.bindings.field(&field);
+                self.demand(
+                    value,
+                    &shape::contract(&contract, &self.graph.nodes[value].ty),
+                );
+                if !contract.class_name && self.graph.nodes[value].ty.is_reference() {
+                    self.ordinary.insert(value);
+                }
+            }
+            Op::Store {
+                array,
+                index,
+                value,
+            } => {
+                self.index_use(array, index);
+                let source = self.evidence().at(array, value);
+                let mut requested = Facts {
+                    unknown: source.unknown,
+                    ..Facts::default()
+                };
+                for shape in &source.arrays {
+                    requested.merge(&shape::project(
+                        self.bindings.mappings,
+                        &self.ranges,
+                        shape,
+                        index,
+                        &self.graph.nodes[value].ty,
+                    ));
+                }
+                if !source.arrays.is_empty() {
+                    self.demand(value, &requested);
+                }
+                if self.graph.nodes[value].ty.is_reference()
+                    && source.arrays.iter().all(|shape| !shape.class_name)
+                {
+                    self.ordinary.insert(value);
+                }
+            }
+            Op::Return(value) => {
+                let contract = self
+                    .bindings
+                    .mappings
+                    .contract(Target::Return(self.bindings.member))
+                    .cloned()
+                    .unwrap_or_default();
+                self.demand(
+                    value,
+                    &shape::contract(&contract, &self.graph.nodes[value].ty),
+                );
+                if let Some(DerivedDomain::Conditional(cases)) = &contract.derived
+                    && let Some(&selector) = cases
+                        .first()
+                        .and_then(|case| self.graph.parameters.get(&case.parameter))
+                    && let Some(domain) = self.evidence().conditional(value, selector, cases)
+                {
+                    self.demand(value, &Facts::scalar(domain));
+                }
+                if !contract.class_name && self.graph.nodes[value].ty.is_reference() {
+                    self.ordinary.insert(value);
+                }
+            }
+            Op::Compare { left, right, op }
+            | Op::Choose {
+                left, right, op, ..
+            } => {
+                for (value, peer) in [(left, right), (right, left)] {
+                    if matches!(self.graph.nodes[value].ty, JvmType::Object(_))
+                        && !matches!(
+                            self.graph.nodes[peer].op,
+                            Op::Literal(crate::ir::Literal::Null)
+                        )
+                    {
+                        self.ordinary.insert(value);
+                    }
+                    if !matches!(op, CompareOp::Eq | CompareOp::Ne)
+                        && self.graph.integer(value) == Some(0)
+                    {
+                        continue;
+                    }
+                    let facts = self.evidence().final_at(peer, value);
+                    // An opaque operand can receive a contextual domain from
+                    // this comparison, but that does not make it evidence for
+                    // the other operand. Feeding its unknownness back would
+                    // erase an independently bound choice's literal names.
+                    let producer = &self.producer()[peer];
+                    if facts.unknown && producer.domains.is_empty() && producer.dependent.is_empty()
+                    {
+                        continue;
+                    }
+                    if !facts.domains.is_empty() {
+                        self.demand(
+                            value,
+                            &Facts {
+                                domains: facts.domains,
+                                unknown: facts.unknown,
+                                ..Facts::default()
+                            },
+                        );
+                    }
+                }
+            }
+            Op::Observe(value) => {
+                self.ordinary.insert(value);
             }
             _ => {}
         }
@@ -410,114 +472,6 @@ impl Solver<'_, '_> {
             {
                 self.demand(first, &Facts::scalar(domain));
             }
-        }
-    }
-
-    fn sink_use(&mut self, index: usize) {
-        match self.graph.sinks[index].clone() {
-            Sink::Field { field, value, .. } => {
-                let contract = self.bindings.field(&field);
-                self.demand(
-                    value,
-                    &shape::contract(&contract, &self.graph.nodes[value].ty),
-                );
-                if !contract.class_name && self.graph.nodes[value].ty.is_reference() {
-                    self.ordinary.insert(value);
-                }
-            }
-            Sink::Store {
-                array,
-                index,
-                value,
-            } => {
-                self.index_use(array, index);
-                let source = self.evidence().at(array, value);
-                let mut requested = Facts {
-                    unknown: source.unknown,
-                    ..Facts::default()
-                };
-                for shape in &source.arrays {
-                    requested.merge(&shape::project(
-                        self.bindings.mappings,
-                        &self.ranges,
-                        shape,
-                        index,
-                        &self.graph.nodes[value].ty,
-                    ));
-                }
-                if !source.arrays.is_empty() {
-                    self.demand(value, &requested);
-                }
-                if self.graph.nodes[value].ty.is_reference()
-                    && source.arrays.iter().all(|shape| !shape.class_name)
-                {
-                    self.ordinary.insert(value);
-                }
-            }
-            Sink::Return(value) => {
-                let contract = self
-                    .bindings
-                    .mappings
-                    .contract(Target::Return(self.bindings.member))
-                    .cloned()
-                    .unwrap_or_default();
-                self.demand(
-                    value,
-                    &shape::contract(&contract, &self.graph.nodes[value].ty),
-                );
-                if let Some(DerivedDomain::Conditional(cases)) = &contract.derived
-                    && let Some(&selector) = cases
-                        .first()
-                        .and_then(|case| self.graph.parameters.get(&case.parameter))
-                    && let Some(domain) = self.evidence().conditional(value, selector, cases)
-                {
-                    self.demand(value, &Facts::scalar(domain));
-                }
-                if !contract.class_name && self.graph.nodes[value].ty.is_reference() {
-                    self.ordinary.insert(value);
-                }
-            }
-            Sink::Compare { left, right, op } => {
-                for (value, peer) in [(left, right), (right, left)] {
-                    if matches!(self.graph.nodes[value].ty, JvmType::Object(_))
-                        && !matches!(
-                            self.graph.nodes[peer].op,
-                            Op::Literal(crate::ir::Literal::Null)
-                        )
-                    {
-                        self.ordinary.insert(value);
-                    }
-                    if !matches!(op, CompareOp::Eq | CompareOp::Ne)
-                        && self.graph.integer(value) == Some(0)
-                    {
-                        continue;
-                    }
-                    let facts = self.evidence().final_at(peer, value);
-                    // An opaque operand can receive a contextual domain from
-                    // this comparison, but that does not make it evidence for
-                    // the other operand. Feeding its unknownness back would
-                    // erase an independently bound choice's literal names.
-                    let producer = &self.producer()[peer];
-                    if facts.unknown && producer.domains.is_empty() && producer.dependent.is_empty()
-                    {
-                        continue;
-                    }
-                    if !facts.domains.is_empty() {
-                        self.demand(
-                            value,
-                            &Facts {
-                                domains: facts.domains,
-                                unknown: facts.unknown,
-                                ..Facts::default()
-                            },
-                        );
-                    }
-                }
-            }
-            Sink::Observe(value) => {
-                self.ordinary.insert(value);
-            }
-            Sink::Switch { .. } | Sink::Discard(_) => {}
         }
     }
 
@@ -771,44 +725,5 @@ impl Solver<'_, '_> {
             }
             _ => {}
         }
-    }
-}
-
-fn operands(op: &Op) -> Vec<NodeId> {
-    match op {
-        Op::Read { sources, .. } => sources.iter().copied().collect(),
-        Op::Copy(value) | Op::Cast { value, .. } | Op::ArrayLength(value) => vec![*value],
-        Op::Select {
-            left,
-            right,
-            yes,
-            no,
-            ..
-        } => vec![*left, *right, *yes, *no],
-        Op::Binary { left, right, .. } => vec![*left, *right],
-        Op::ArrayLoad { array, index } => vec![*array, *index],
-        Op::Call { receiver, args, .. } => receiver
-            .value()
-            .iter()
-            .copied()
-            .chain(args.iter().copied())
-            .collect(),
-        Op::Array { elements } => elements.clone(),
-        _ => Vec::new(),
-    }
-}
-fn sink_operands(sink: &Sink) -> Vec<NodeId> {
-    match sink {
-        Sink::Field { value, .. }
-        | Sink::Return(value)
-        | Sink::Switch { value, .. }
-        | Sink::Observe(value)
-        | Sink::Discard(value) => vec![*value],
-        Sink::Store {
-            array,
-            index,
-            value,
-        } => vec![*array, *index, *value],
-        Sink::Compare { left, right, .. } => vec![*left, *right],
     }
 }
