@@ -269,6 +269,54 @@ fn graph(ends: Vec<FlowEnd>) -> FlowGraph {
 }
 
 #[test]
+fn optional_join_copies_are_confined_to_the_outer_lexical_graph() {
+    use crate::structure::{structure_graph_with_budget, tree::walk};
+    use FlowEnd::*;
+
+    let branch = |then_target, else_target| Branch {
+        then_target,
+        else_target,
+    };
+    let mut input = graph(vec![
+        branch(B1, B2),
+        branch(B3, B4),
+        branch(B3, B4),
+        Goto(B4),
+        Return,
+        branch(B6, B7),
+        Goto(B7),
+        branch(B6, B0),
+        Return, // catch handler
+    ]);
+    input.blocks[B3].duplication_cost = Some(2);
+    let copies = |graph: &FlowGraph| {
+        let result = structure_graph_with_budget(graph, &Default::default(), 512).unwrap();
+        assert_eq!(result.statistics.dispatch_regions, 0);
+        walk(&result.body)
+            .filter(|s| matches!(s, Stmt::Basic(B3)))
+            .count()
+    };
+    assert_eq!(copies(&input), 2);
+
+    let handler = input.blocks.ids().last().unwrap();
+    let mut protected = input.clone();
+    for block in protected.blocks.iter_mut().take(5) {
+        block.may_throw = true;
+        block.handlers.push(crate::cfg::HandlerEdge {
+            target: handler,
+            catch_type: None,
+            table_index: 0,
+        });
+    }
+    assert_eq!(copies(&protected), 1);
+
+    // Reach the same join after a loop with two entries.
+    input.blocks[B6].duplication_cost = Some(2);
+    input.entry = B5;
+    assert_eq!(copies(&input), 1);
+}
+
+#[test]
 fn conditional_case_entry_emits_the_next_case_body_once() {
     use FlowEnd::*;
     let graph = graph(vec![

@@ -486,15 +486,12 @@ pub(crate) fn structure_with_filter(
         analysis: &analysis,
         filter,
     });
-    let max_pc = analysis
-        .ir
-        .values
-        .iter()
-        .map(|value| value.pc)
-        .chain(analysis.ir.blocks.iter().map(|block| block.pc))
-        .max()
-        .unwrap_or(0);
-    let leaf_budget = if max_pc > 48_000 { 0 } else { 512 };
+    // Only the outer lexical graph may spend this method's optional join budget.
+    // Subregions and recovery overlays already own separate source occurrences.
+    let leaf_budget = match method.and_then(crate::program::MethodFacts::code_len) {
+        Some(0..=48_000) => 512,
+        _ => 0,
+    };
     let result = cleanup::recover(&analysis, source).lower(source, leaf_budget)?;
     finalize_source(analysis.ir, result)
 }
@@ -527,7 +524,7 @@ fn structure_graph_inner(
     graph: &FlowGraph,
     eligibility: &eligibility::Eligibility<'_>,
 ) -> crate::Result<StructuredMethod> {
-    structure_graph_with_budget(graph, eligibility, 512)
+    structure_graph_with_budget(graph, eligibility, 0)
 }
 
 fn structure_graph_with_budget(
@@ -546,12 +543,8 @@ fn structure_graph_with_budget(
         });
     }
     if graph.blocks.iter().any(|block| !block.handlers.is_empty())
-        && let Some(body) = exception::recover_with_eligibility(
-            graph,
-            eligibility,
-            &mut recovery_attempts,
-            leaf_budget,
-        )
+        && let Some(body) =
+            exception::recover_with_eligibility(graph, eligibility, &mut recovery_attempts)
     {
         let labeled_regions = count_labels(&body);
         return Ok(StructuredMethod {

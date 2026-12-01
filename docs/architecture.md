@@ -121,9 +121,11 @@ the value of a local saved before an update. An exception edge observes the stat
 at its throwing instruction, with earlier writes committed and later writes
 absent. Expression movement must also preserve class initialization: Java lowering
 supplies explicit trigger sites when moving an allocation or inlining a constant
-field read would move the original active use. Discovery and native analysis do
-not insert those source triggers. A graph built for one of these contexts is not
-a reusable result for every other analysis.
+field read would move the original active use. For external constructors, a
+first-argument helper can keep straight-line effects after `NEW`. Other shapes
+resolve and initialize the class at the original boundary and report that a
+runtime replacement with an abstract class can delay `InstantiationError`.
+Discovery and native analysis do not insert those source triggers.
 
 Exception handling has three views, with different consumers:
 
@@ -179,6 +181,9 @@ expressions and narrow storage. `ir::type_facts::CanonicalBooleans` combines an
 inductive whole-application check (for closed applications) with an intra-method
 fallback for partial inputs or JARs that store non-`0`/`1` integers in `Z` slots,
 preserving exact-one equality and bitwise operations when a producer is unverified.
+Integer writes to Boolean fields, array elements and return slots use the JVM's
+low-bit conversion. A diagnostic identifies raw literals whose bits a legacy
+VM could retain, or a call argument that Java must normalize to a Boolean.
 The text writer has no program-analysis context and must not make these decisions.
 
 Lowering constructs bound source directly, retaining local identities, apparent
@@ -290,8 +295,9 @@ original filename.
 
 Control-flow recovery collapses natural loops, assigns forward joins to their
 immediate dominators, emits unique-entry branch and switch arms directly, and
-inlines non-chained small handler-free leaf merges under a per-method cost
-budget when a later non-return merge would otherwise force an outer label.
+can inline a small handler-free leaf merge when a later join would otherwise
+force an outer label. Only the outer lexical graph of a method with known
+bytecode headroom may spend this duplication budget.
 Loop ownership includes dominated exit corridors and whole subsequent natural
 loops belonging to a terminal branch. Their certified backedges remain inside
 the admitted region; partial ownership is rejected. Handler and opaque-region

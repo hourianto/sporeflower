@@ -2,6 +2,8 @@
 use super::{context::EmissionContext, linkage::LinkagePlan, local_names};
 use crate::{Result, program::MemberId, structure::PreparedIr};
 
+mod allocation;
+
 pub(super) fn body(
     cx: &EmissionContext<'_, '_>,
     linkage: &LinkagePlan,
@@ -16,5 +18,6 @@ pub(super) fn body(
     super::enclosing::lower(cx, member, &mut ir);
     linkage.lower(cx, member, &mut ir)?;
     local_names::apply(&mut ir, parameters, cx.types);
+    allocation::arguments(cx, member, &mut ir)?;
     Ok(PreparedIr::new(ir))
 }

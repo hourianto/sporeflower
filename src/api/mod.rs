@@ -105,6 +105,15 @@ impl ApiCatalog {
         self.providers.len()
     }
 
+    pub(crate) fn core_platform_class(&self, name: &str) -> bool {
+        self.providers.get(name).is_some_and(|providers| {
+            providers.iter().any(|candidate| {
+                let library = self.libraries[candidate.library].name;
+                library.starts_with("cldcapi") || library.starts_with("midpapi")
+            })
+        })
+    }
+
     fn definition(&self, candidate: Candidate) -> &Definition {
         &self.libraries[candidate.library].classes[candidate.class]
     }

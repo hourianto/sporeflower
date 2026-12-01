@@ -281,7 +281,7 @@ impl Number {
 
     fn cast(self, ty: &JvmType) -> Option<Self> {
         Some(match ty {
-            JvmType::Boolean => Self::Int(i32::from(self.int() != 0)),
+            JvmType::Boolean => Self::Int(self.int() & 1),
             JvmType::Byte => Self::Int(self.int() as i8 as i32),
             JvmType::Short => Self::Int(self.int() as i16 as i32),
             JvmType::Char => Self::Int(self.int() as u16 as i32),

@@ -50,9 +50,9 @@ pub(super) fn constant_field(program: &Program<'_>, id: MemberId) -> ConstantFie
     }
 }
 
-/// The JVM installs ConstantValue before running any superclass initializer.
+/// The JVM installs ConstantValue before running superclass and default-interface initializers.
 /// A mutable Java declaration cannot express that timing. A default value needs
-/// no store at all; otherwise require a quiet superclass initialization chain.
+/// no store at all; otherwise require quiet parent initialization.
 pub(super) fn constant_initializer(
     program: &Program<'_>,
     id: MemberId,
@@ -68,6 +68,7 @@ pub(super) fn constant_initializer(
     if flags & 0x0010 == 0 {
         let class = program.class(id.class);
         let is_default = match class.constant_pool.get(constant)? {
+            Constant::Integer(value) if field.descriptor == "Z" => value & 1 == 0,
             Constant::Integer(value) => *value == 0,
             Constant::Long(value) => *value == 0,
             Constant::Float(value) => value.to_bits() == 0,
@@ -78,8 +79,8 @@ pub(super) fn constant_initializer(
             return Ok(None);
         }
         anyhow::ensure!(
-            crate::initialization::superclass_initialization_is_quiet(program, id.class),
-            "cannot preserve early ConstantValue of mutable field {}.{} before potentially observable superclass initialization",
+            crate::initialization::parent_initialization_is_quiet(program, id.class),
+            "cannot preserve early ConstantValue of mutable field {}.{} before potentially observable superclass initialization or default-interface initialization",
             class.name,
             field.name,
         );

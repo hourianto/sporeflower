@@ -263,7 +263,7 @@ impl<'a, 'b, 'c> Binder<'a, 'b, 'c> {
                 } else {
                     let mut value = self
                         .expr
-                        .assigned(*value, &JvmType::parse(&field.descriptor)?)?;
+                        .stored(*value, &JvmType::parse(&field.descriptor)?)?;
                     if let Some(pc) = pc {
                         value = self.expr.class_name_field(*pc, value);
                     }

@@ -52,14 +52,13 @@ struct Builder<'a> {
     graph: &'a FlowGraph,
     analysis: &'a Analysis,
     next_region: usize,
-    duplicated_cost: usize,
-    leaf_budget: usize,
+    remaining_leaf_cost: usize,
     scopes: Vec<LoopScope>,
     labels: BTreeMap<BlockId, RegionId>,
 }
 
 pub(super) fn stackify(graph: &FlowGraph, analysis: &Analysis) -> RecoveryResult<Vec<Stmt>> {
-    stackify_with_budget(graph, analysis, 512)
+    stackify_with_budget(graph, analysis, 0)
 }
 
 pub(super) fn stackify_with_budget(
@@ -76,8 +75,7 @@ pub(super) fn stackify_with_budget(
         graph,
         analysis,
         next_region: 0,
-        duplicated_cost: 0,
-        leaf_budget,
+        remaining_leaf_cost: leaf_budget,
         scopes: Vec::new(),
         labels: BTreeMap::new(),
     };
@@ -226,7 +224,10 @@ impl Builder<'_> {
                 if self.graph.blocks[b].statements_empty
                     && matches!(self.graph.blocks[b].end, FlowEnd::Return))
         };
-        for owner in 0..if self.leaf_budget == 0 { 0 } else { count } {
+        for owner in 0..count {
+            if self.remaining_leaf_cost == 0 {
+                break;
+            }
             let Item::Block(owner_block) = items[owner] else {
                 continue;
             };
@@ -293,8 +294,8 @@ impl Builder<'_> {
                     .filter(|&&pred| self.analysis.reachable[pred])
                     .count();
                 let extra = usize::from(cost) * copies.saturating_sub(1);
-                if self.duplicated_cost + extra <= self.leaf_budget {
-                    self.duplicated_cost += extra;
+                if extra <= self.remaining_leaf_cost {
+                    self.remaining_leaf_cost -= extra;
                     inline[child] = true;
                     duplicated[child] = true;
                     keep[index] = false;

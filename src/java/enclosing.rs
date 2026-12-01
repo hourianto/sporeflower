@@ -33,7 +33,7 @@ pub(super) fn capture(
         .id(parent)
         .and_then(|id| program.enclosing_class(id))
         .is_some_and(|(_, entry, _)| entry.access_flags & STATIC == 0)
-        || !crate::initialization::superclass_initialization_is_quiet(program, owner)
+        || !crate::initialization::parent_initialization_is_quiet(program, owner)
         || program.descendants(owner).len() > 1
         || program.class(enclosing).access_flags & INTERFACE != 0
     {

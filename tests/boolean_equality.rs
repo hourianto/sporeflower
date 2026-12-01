@@ -452,3 +452,116 @@ fn partial_input_keeps_public_boolean_normalization_with_an_internal_caller() {
         assert_eq!(run(&rebuilt), expected);
     }
 }
+
+#[test]
+fn integer_boolean_storage_narrows_and_only_call_arguments_warn() {
+    use crate::common::{compile, execute, sources};
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let source = dir.join("Bits.java");
+    fs::write(
+        &source,
+        r#"
+public class Bits {
+    static final int marker = 2;
+    static int field;
+    static byte[] array = new byte[1];
+    static int result(int value) { return value; }
+    static void accept(int value, int ignored) {}
+    static boolean test(boolean selected, int x) { return (selected ? x : 0) != 0; }
+    public static void main(String[] args) {
+        for (int i = -2; i < 4; i++) {
+            field = i;
+            array[0] = (byte)i;
+            System.out.println(field + array[0] + result(i));
+        }
+        accept(2, 0);
+    }
+}
+"#,
+    )
+    .unwrap();
+    let original = dir.join("original");
+    compile(&[source], &original, None);
+    boolean_projection_descriptors(&original.join("Bits.class"));
+    let expected = execute(&original, "Bits");
+    assert_eq!(expected, b"0\n3\n0\n3\n0\n3\n");
+    let generated = dir.join("generated");
+    let report = dir.join("report.json");
+    checked(
+        Command::new(env!("CARGO_BIN_EXE_sporeflower"))
+            .arg(&original)
+            .arg(&generated)
+            .arg("--json")
+            .arg(&report),
+    );
+    let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
+    let warnings = report["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v.as_str())
+        .filter(|s| s.contains("boolean"))
+        .collect::<Vec<_>>();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].contains("Bits.main([Ljava/lang/String;)V at bytecode")
+            && warnings[0].contains("raw boolean integer 2"),
+        "{warnings:?}"
+    );
+    assert!(
+        fs::read_to_string(generated.join("Bits.java"))
+            .unwrap()
+            .contains("boolean marker = false;")
+    );
+    let rebuilt = dir.join("rebuilt");
+    compile(&sources(&generated), &rebuilt, None);
+    assert_eq!(execute(&rebuilt, "Bits"), expected);
+}
+
+#[test]
+fn inherited_framework_callback_preserves_exact_boolean_comparison() {
+    use crate::common::{compile, execute, sources};
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let input = dir.join("input");
+    let lib = dir.join("lib");
+    let file = dir.join("Main.java");
+    fs::write(
+        &file,
+        r#"
+interface Callback { int value(int raw, int unused); }
+class Framework { static int call(Callback cb) { return cb.value(2, 0); } }
+class Base { public int value(int raw, int unused) { return raw == 1 ? 1 : 0; } }
+public class Main extends Base implements Callback {
+    public static void main(String[] args) { System.out.println(Framework.call(new Main())); }
+}
+"#,
+    )
+    .unwrap();
+    compile(&[file], &input, None);
+    for name in ["Base", "Callback", "Framework"] {
+        boolean_descriptor(&input.join(format!("{name}.class")));
+    }
+    assert_eq!(execute(&input, "Main"), b"0\n");
+    fs::create_dir(&lib).unwrap();
+    for file in ["Callback.class", "Framework.class"] {
+        fs::rename(input.join(file), lib.join(file)).unwrap();
+    }
+    fs::create_dir(input.join("META-INF")).unwrap();
+    fs::write(
+        input.join("META-INF/MANIFEST.MF"),
+        "Manifest-Version: 1.0\nMain-Class: Main\n",
+    )
+    .unwrap();
+    let generated = dir.join("generated");
+    checked(
+        Command::new(env!("CARGO_BIN_EXE_sporeflower"))
+            .arg(input)
+            .arg(&generated)
+            .arg("--classpath")
+            .arg(&lib),
+    );
+    compile(&sources(&generated), &lib, Some(&lib));
+    assert_eq!(execute(&lib, "Main"), b"0\n");
+}

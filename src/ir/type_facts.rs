@@ -127,6 +127,12 @@ impl CanonicalBooleans {
                     if trust_z_inputs
                         && value.ty == JvmType::Boolean
                         && trusted_owner(&method.owner) => {}
+                ValueKind::Parameter { .. } if trust_z_inputs && value.ty == JvmType::Boolean => {}
+                ValueKind::Phi { inputs, .. } if !inputs.is_empty() => {
+                    for input in inputs {
+                        graph.require(ir, id.index(), ValueUse::Reference(input.value));
+                    }
+                }
                 ValueKind::Binary {
                     op: BinaryOp::And,
                     left,
@@ -214,147 +220,136 @@ impl CanonicalBooleans {
 /// argument, `Z` return) receives a value proved `0`/`1` under canonical `Z`
 /// inputs, then no execution can ever place a non-`0`/`1` value in a `Z` slot.
 pub(crate) fn all_booleans_canonical(program: &Program<'_>, scans: MethodScans) -> bool {
-    if !program.application_scope() {
+    if !program.application_scope() || program.has_explicit_libraries() {
+        // Library bodies can call back into the application, including through
+        // inherited interface implementations and external class initializers.
         return false;
     }
-    let mut members = Vec::new();
-    for class_id in 0..program.classes().len() {
-        if !program.is_own(class_id) {
-            break;
-        }
-        let class = program.class(class_id);
-        let incomplete = !program.complete_hierarchy(class_id);
-        for (index, method) in class.methods.iter().enumerate() {
-            if method.code.is_none() {
-                if method.access_flags & crate::classfile::NATIVE != 0
-                    && method.descriptor.ends_with(")Z")
-                {
-                    return false;
-                }
-                continue;
-            }
-            // A non-private, non-static method taking a boolean parameter can
-            // be invoked by an unseen framework or classpath caller when the
-            // class hierarchy is incomplete or overrides a non-own, non-bundled
-            // ancestor method.
-            if method.access_flags & (crate::classfile::PRIVATE | crate::classfile::STATIC) == 0
-                && !method.name.starts_with('<')
-                && method
-                    .descriptor
-                    .split(')')
-                    .next()
-                    .is_some_and(|params| params.contains('Z'))
-                && (incomplete
-                    || program.ancestors(class_id).iter().any(|&ancestor| {
-                        !program.is_own(ancestor)
-                            && !program.is_bundled(ancestor)
-                            && program
-                                .declared_method(ancestor, &method.name, &method.descriptor)
-                                .is_some()
-                    }))
-            {
-                return false;
-            }
-            members.push(MemberId {
-                class: class_id,
-                index,
-            });
-        }
+    if (0..program.own_count()).any(|id| {
+        let class = program.class(id);
+        !program.complete_hierarchy(id)
+            || class.constant_pool.class_constants().any(|name| {
+                !name.starts_with('[') && !name.starts_with("java/") && program.id(name).is_none()
+            })
+            || class.fields.iter().any(|field| {
+                field.descriptor == "Z"
+                    && field.constant_value.is_some_and(|index| {
+                        !matches!(
+                            class.constant_pool.get(index),
+                            Ok(crate::classfile::Constant::Integer(0 | 1))
+                        )
+                    })
+            })
+    }) {
+        return false;
     }
     scans
-        .map(members.into_iter(), |member| {
-            method_sinks_canonical(program, member)
+        .map(program.owned_methods(), |member| {
+            method_sinks_canonical(program, member).unwrap_or(false)
         })
         .all(|ok| ok)
 }
 
-fn method_sinks_canonical(program: &Program<'_>, member: MemberId) -> bool {
+fn method_sinks_canonical(program: &Program<'_>, member: MemberId) -> crate::Result<bool> {
     let class = program.class(member.class);
-    let method = &class.methods[member.index];
-    let Ok(ir) = crate::ir::decompile_method(class, method) else {
-        return false;
+    let method = program.method(member);
+    let Some(code) = &method.code else {
+        return Ok(method.access_flags & crate::classfile::NATIVE == 0);
     };
-    let facts = CanonicalBooleans::build(&ir, program, true);
-    let check = |value: ValueId| facts.value(&ir, ValueUse::Reference(value));
-    let check_args = |descriptor: &str, args: &[ValueId]| -> bool {
-        if !descriptor.contains('Z') {
-            return true;
-        }
-        let Ok(parsed) = MethodDescriptor::parse(descriptor) else {
-            return false;
-        };
-        parsed
-            .parameters
-            .iter()
-            .zip(args)
-            .all(|(ty, &arg)| *ty != JvmType::Boolean || check(arg))
-    };
-    for (id, value) in ir.values.iter_enumerated() {
-        match &value.kind {
-            ValueKind::Call { method, args, .. } => {
-                if !check_args(&method.descriptor, args) {
-                    return false;
+    let instructions = crate::bytecode::decode(&code.bytes)?;
+    let mut has_sink = method.descriptor.ends_with(")Z");
+    for instruction in &instructions {
+        match instruction.opcode {
+            0x54 => has_sink = true, // BASTORE shares an opcode for byte[] and boolean[].
+            0xb3 | 0xb5..=0xb9 => {
+                let target = class
+                    .constant_pool
+                    .member_ref(instruction.constant_index()?)?;
+                if target.owner == "java/lang/Class"
+                    && matches!(target.name, "forName" | "newInstance")
+                    || target.owner.starts_with("java/lang/reflect/")
+                    || target.name == "loadClass"
+                        && target.descriptor.ends_with(")Ljava/lang/Class;")
+                {
+                    return Ok(false);
                 }
+                has_sink |= target
+                    .descriptor
+                    .split(')')
+                    .next()
+                    .is_some_and(|p| p.contains('Z'));
             }
-            ValueKind::New {
-                descriptor, args, ..
-            } => {
-                if !check_args(descriptor, args) {
-                    return false;
-                }
-            }
-            ValueKind::ArrayInitializer {
-                element_type: JvmType::Boolean,
-                values,
-                ..
-            } => {
-                if !values.iter().copied().all(check) {
-                    return false;
-                }
-            }
-            ValueKind::Update { target, .. } | ValueKind::CompoundUpdate { target, .. } => {
-                let writes_bool = match target {
-                    UpdateTarget::Field { field, .. } => field.descriptor == "Z",
-                    UpdateTarget::Array { array, .. } => {
-                        matches!(&ir.values[*array].ty, JvmType::Array(inner) if **inner == JvmType::Boolean)
-                    }
-                };
-                if writes_bool && !facts.value(&ir, ValueUse::Definition(id)) {
-                    return false;
-                }
-            }
+            0xba => return Ok(false),
             _ => {}
         }
     }
-    for block in &ir.blocks {
-        for statement in &block.statements {
-            match statement {
-                Statement::PutField { field, value, .. } if field.descriptor == "Z" => {
-                    if !check(*value) {
-                        return false;
-                    }
-                }
-                Statement::ArrayStore { array, value, .. } if matches!(&ir.values[*array].ty, JvmType::Array(inner) if **inner == JvmType::Boolean) => {
-                    if !check(*value) {
-                        return false;
-                    }
-                }
-                Statement::ConstructorCall { method, args, .. }
-                    if !check_args(&method.descriptor, args) =>
-                {
-                    return false;
-                }
-                _ => {}
-            }
-        }
-        if ir.return_type == JvmType::Boolean
-            && let Terminator::Return(Some(value)) = block.terminator
-            && !check(value)
-        {
-            return false;
+    if !has_sink {
+        return Ok(true);
+    }
+    let prepared = crate::cfg::PreparedCode::from_decoded(code, instructions)?;
+    // Raw SSA already contains the original arguments, returns and stores.
+    // Source scheduling, expression recovery and local placement are unnecessary.
+    let raw = super::lift::lift(
+        class,
+        method,
+        &prepared.instructions,
+        &prepared.graph,
+        false,
+    )?;
+    let ir = &raw.ir;
+    let facts = CanonicalBooleans::build(ir, program, true);
+    let check = |value| facts.value(ir, ValueUse::Reference(value));
+    let check_args = |descriptor: &str, args: &[ValueId]| -> bool {
+        !descriptor.contains('Z')
+            || MethodDescriptor::parse(descriptor).is_ok_and(|parsed| {
+                parsed
+                    .parameters
+                    .iter()
+                    .zip(args)
+                    .all(|(ty, &arg)| *ty != JvmType::Boolean || check(arg))
+            })
+    };
+    for value in &ir.values {
+        let ok = match &value.kind {
+            ValueKind::Call { method, args, .. } => check_args(&method.descriptor, args),
+            ValueKind::New {
+                descriptor, args, ..
+            } => check_args(descriptor, args),
+            _ => true,
+        };
+        if !ok {
+            return Ok(false);
         }
     }
-    true
+    for events in &raw.events {
+        for event in events {
+            use super::lift::EventKind::Action;
+            let ok = match &event.kind {
+                Action(Statement::PutField { field, value, .. }) if field.descriptor == "Z" => {
+                    check(*value)
+                }
+                Action(Statement::ArrayStore {
+                    array,
+                    element_type: JvmType::Boolean | JvmType::Byte,
+                    value,
+                    ..
+                }) if !matches!(&ir.values[*array].ty, JvmType::Array(ty) if **ty == JvmType::Byte) => {
+                    check(*value)
+                }
+                Action(Statement::ConstructorCall { method, args, .. }) => {
+                    check_args(&method.descriptor, args)
+                }
+                _ => true,
+            };
+            if !ok {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(ir.return_type != JvmType::Boolean
+        || ir.blocks.iter().all(
+            |block| !matches!(block.terminator, Terminator::Return(Some(value)) if !check(value)),
+        ))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

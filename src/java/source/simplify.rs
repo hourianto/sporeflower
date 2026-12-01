@@ -337,291 +337,6 @@ fn live_before_statement(statement: &mut Statement, after: &Live, scope: &Scope)
     live
 }
 
-/// Monotone single-local liveness transfer across a statement or slice:
-/// `Live` (reads before any kill), `Dead` (kills or exits without reading),
-/// or `Pass` (depends on whether the local is live afterward).
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum LiveEffect {
-    Live,
-    Dead,
-    Pass,
-}
-
-impl LiveEffect {
-    fn from_bool(live: bool) -> Self {
-        if live { Self::Live } else { Self::Dead }
-    }
-
-    fn apply(self, after: bool) -> bool {
-        match self {
-            Self::Live => true,
-            Self::Dead => false,
-            Self::Pass => after,
-        }
-    }
-
-    fn compose(self, next: Self) -> Self {
-        match self {
-            Self::Live => Self::Live,
-            Self::Dead => Self::Dead,
-            Self::Pass => next,
-        }
-    }
-
-    fn join(self, other: Self) -> Self {
-        match (self, other) {
-            (Self::Live, _) | (_, Self::Live) => Self::Live,
-            (Self::Dead, Self::Dead) => Self::Dead,
-            _ => Self::Pass,
-        }
-    }
-}
-
-/// Forward short-circuiting single-local liveness check used by
-/// `inline_bindings` when a local is reused elsewhere in the method.
-fn slice_effect(body: &mut [Statement], local: LocalId, scope: &SingleScope<'_>) -> LiveEffect {
-    for statement in body {
-        match statement_effect(statement, local, scope) {
-            LiveEffect::Live => return LiveEffect::Live,
-            LiveEffect::Dead => return LiveEffect::Dead,
-            LiveEffect::Pass => {}
-        }
-    }
-    LiveEffect::Pass
-}
-
-#[derive(Clone, Copy)]
-struct SingleScope<'a> {
-    outer: &'a Scope,
-    observers: LiveEffect,
-    breaks: &'a [(Option<String>, LiveEffect)],
-    continues: &'a [(Option<String>, LiveEffect)],
-}
-
-impl<'a> SingleScope<'a> {
-    fn from_scope(outer: &'a Scope, local: LocalId) -> Self {
-        Self {
-            outer,
-            observers: LiveEffect::from_bool(outer.observers.contains(local)),
-            breaks: &[],
-            continues: &[],
-        }
-    }
-
-    fn lookup_break(&self, label: &Option<String>, local: LocalId) -> LiveEffect {
-        self.breaks
-            .iter()
-            .rev()
-            .find(|(name, _)| name == label)
-            .map_or_else(
-                || LiveEffect::from_bool(Scope::lookup(&self.outer.breaks, label).contains(local)),
-                |&(_, live)| live,
-            )
-    }
-
-    fn lookup_continue(&self, label: &Option<String>, local: LocalId) -> LiveEffect {
-        self.continues
-            .iter()
-            .rev()
-            .find(|(name, _)| name == label)
-            .map_or_else(
-                || {
-                    LiveEffect::from_bool(
-                        Scope::lookup(&self.outer.continues, label).contains(local),
-                    )
-                },
-                |&(_, live)| live,
-            )
-    }
-}
-
-fn after_head_effect(
-    statement: &mut Statement,
-    local: LocalId,
-    scope: &SingleScope<'_>,
-) -> LiveEffect {
-    match statement {
-        Statement::Simple(
-            Simple::Assign { binding, .. }
-            | Simple::Declare {
-                binding,
-                initialize: true,
-            },
-        ) => {
-            let normal = if binding.local == local {
-                LiveEffect::Dead
-            } else {
-                LiveEffect::Pass
-            };
-            normal.join(scope.observers)
-        }
-        Statement::Simple(_) => LiveEffect::Pass.join(scope.observers),
-        Statement::Return(_) | Statement::Throw(_) => scope.observers,
-        Statement::Break(label) => scope.lookup_break(label, local).join(scope.observers),
-        Statement::Continue(label) => scope.lookup_continue(label, local).join(scope.observers),
-        Statement::If { yes, no, .. } => {
-            if scope.observers == LiveEffect::Live {
-                return LiveEffect::Live;
-            }
-            let yes_eff = slice_effect(yes, local, scope);
-            if yes_eff == LiveEffect::Live {
-                return LiveEffect::Live;
-            }
-            yes_eff
-                .join(slice_effect(no, local, scope))
-                .join(scope.observers)
-        }
-        Statement::Block { label, body } => {
-            if label.is_some() {
-                let mut breaks = scope.breaks.to_vec();
-                breaks.push((label.clone(), LiveEffect::Pass));
-                let nested = SingleScope {
-                    breaks: &breaks,
-                    ..*scope
-                };
-                slice_effect(body, local, &nested)
-            } else {
-                slice_effect(body, local, scope)
-            }
-        }
-        Statement::Synchronized { body, .. } => {
-            if scope.observers == LiveEffect::Live {
-                return LiveEffect::Live;
-            }
-            slice_effect(body, local, scope).join(scope.observers)
-        }
-        Statement::Switch { label, cases, .. } => {
-            if scope.observers == LiveEffect::Live {
-                return LiveEffect::Live;
-            }
-            let mut breaks = scope.breaks.to_vec();
-            breaks.push((None, LiveEffect::Pass));
-            if label.is_some() {
-                breaks.push((label.clone(), LiveEffect::Pass));
-            }
-            let nested = SingleScope {
-                breaks: &breaks,
-                ..*scope
-            };
-            let mut live = if cases.iter().any(|case| case.default) {
-                LiveEffect::Dead
-            } else {
-                LiveEffect::Pass
-            };
-            let mut next = LiveEffect::Pass;
-            for case in cases.iter_mut().rev() {
-                next = slice_effect(&mut case.body, local, &nested).compose(next);
-                live = live.join(next);
-                if live == LiveEffect::Live {
-                    return LiveEffect::Live;
-                }
-            }
-            live.join(scope.observers)
-        }
-        Statement::Loop {
-            label,
-            header,
-            body,
-        } => {
-            let mut header_reads = Effects::default();
-            evaluate_header(header, &mut header_reads);
-            if header_reads.reads.contains_key(&local) {
-                return LiveEffect::Live;
-            }
-            let mut breaks = scope.breaks.to_vec();
-            breaks.push((None, LiveEffect::Pass));
-            if label.is_some() {
-                breaks.push((label.clone(), LiveEffect::Pass));
-            }
-            let mut continues = scope.continues.to_vec();
-            continues.push((None, LiveEffect::Pass));
-            if label.is_some() {
-                continues.push((label.clone(), LiveEffect::Pass));
-            }
-            let nested = SingleScope {
-                breaks: &breaks,
-                continues: &continues,
-                ..*scope
-            };
-            let body_eff = slice_effect(body, local, &nested);
-            if matches!(header, super::LoopHeader::DoWhile(_)) {
-                body_eff
-            } else {
-                body_eff.join(LiveEffect::Pass)
-            }
-        }
-        Statement::Try {
-            body,
-            catches,
-            cleanup,
-        } => {
-            let (cont, obs, breaks_buf, continues_buf) = if let Some(cleanup) = cleanup {
-                let c_eff = slice_effect(cleanup, local, scope);
-                let obs = c_eff.compose(scope.observers);
-                let mut breaks = Vec::new();
-                for (name, live) in &scope.outer.breaks {
-                    breaks.push((
-                        name.clone(),
-                        c_eff.compose(LiveEffect::from_bool(live.contains(local))),
-                    ));
-                }
-                for (name, live) in scope.breaks {
-                    breaks.push((name.clone(), c_eff.compose(*live)));
-                }
-                let mut continues = Vec::new();
-                for (name, live) in &scope.outer.continues {
-                    continues.push((
-                        name.clone(),
-                        c_eff.compose(LiveEffect::from_bool(live.contains(local))),
-                    ));
-                }
-                for (name, live) in scope.continues {
-                    continues.push((name.clone(), c_eff.compose(*live)));
-                }
-                (c_eff, obs, Some(breaks), Some(continues))
-            } else {
-                (LiveEffect::Pass, scope.observers, None, None)
-            };
-            let catch_scope = SingleScope {
-                outer: scope.outer,
-                observers: obs,
-                breaks: breaks_buf.as_deref().unwrap_or(scope.breaks),
-                continues: continues_buf.as_deref().unwrap_or(scope.continues),
-            };
-            let mut protected_obs = obs;
-            for catch in catches.iter_mut() {
-                if protected_obs != LiveEffect::Live && catch.local != Some(local) {
-                    let entry = slice_effect(&mut catch.body, local, &catch_scope).compose(cont);
-                    protected_obs = protected_obs.join(entry);
-                }
-            }
-            if protected_obs == LiveEffect::Live {
-                return LiveEffect::Live;
-            }
-            let protected = SingleScope {
-                observers: protected_obs,
-                ..catch_scope
-            };
-            slice_effect(body, local, &protected)
-                .compose(cont)
-                .join(protected_obs)
-        }
-    }
-}
-
-fn statement_effect(
-    statement: &mut Statement,
-    local: LocalId,
-    scope: &SingleScope<'_>,
-) -> LiveEffect {
-    let mut accesses = Effects::default();
-    immediate(statement, &mut accesses);
-    if accesses.reads.contains_key(&local) {
-        return LiveEffect::Live;
-    }
-    after_head_effect(statement, local, scope)
-}
-
 fn inline_body(
     body: &mut Body,
     continuation: &Live,
@@ -684,9 +399,11 @@ fn inline_bindings(
     {
         return false;
     }
+    let last_reads = last_head_reads(body, continuation, scope);
+    let mut keep = vec![true; body.len()];
     let mut changed = false;
     let mut index = 0;
-    while index + 1 < body.len() {
+    'assignments: while index + 1 < body.len() {
         if !inline_candidate(&body[index], &body[index + 1]) {
             index += 1;
             continue;
@@ -711,12 +428,8 @@ fn inline_bindings(
             fits: true,
         };
         let unique = accesses.get(&local) == Some(&2);
-        let single_scope = SingleScope::from_scope(scope, local);
-        let cont_live = continuation.contains(local);
-        for offset in 0..body.len() - (index + 1) {
-            let next = index + offset + 1;
-            let (statement, tail) = body[next..].split_first_mut().unwrap();
-            let returned = offset == 0
+        for (next, statement) in body.iter_mut().enumerate().skip(index + 1) {
+            let returned = next == index + 1
                 && !scope.cleanup
                 && matches!(statement, Statement::Return(Some(Expr {
                     kind: Expression::Local { id, .. }, ..
@@ -724,25 +437,24 @@ fn inline_bindings(
             let mut head = Effects::default();
             immediate(statement, &mut head);
             let single_read = head.reads.get(&local) == Some(&1);
-            let dead_after = single_read
-                && (returned
-                    || unique
-                    || match after_head_effect(statement, local, &single_scope) {
-                        LiveEffect::Live => false,
-                        LiveEffect::Dead => true,
-                        LiveEffect::Pass => {
-                            !slice_effect(tail, local, &single_scope).apply(cont_live)
-                        }
-                    });
-            substitute.fits = dead_after;
+            substitute.fits = single_read
+                && (returned || unique || last_reads.binary_search(&(next, local)).is_ok());
             if substitute.fits {
                 let mut size = Cost::default();
                 immediate(statement, &mut size);
                 substitute.fits = replacement_cost.fits_into(&size);
             }
             immediate(statement, &mut substitute);
-            if substitute.replaced
-                || !moving.commutes(&substitute.prefix)
+            if substitute.replaced {
+                subtract_counts(accesses, [(local, 2)]);
+                keep[index] = false;
+                changed = true;
+                // All later consumers still have their original heads and tails.
+                // Revisit candidates crossed by this move on the next pass.
+                index = next;
+                continue 'assignments;
+            }
+            if !moving.commutes(&substitute.prefix)
                 || !matches!(statement, Statement::Simple(_))
                 || substitute.prefix.reads.contains_key(&local)
                 || substitute.prefix.writes.contains_key(&local)
@@ -751,16 +463,35 @@ fn inline_bindings(
                 break;
             }
         }
-        if substitute.replaced {
-            subtract_counts(accesses, [(local, 2)]);
-            body.remove(index);
-            owners.remove(index);
-            changed = true;
-        } else {
-            index += 1;
-        }
+        index += 1;
+    }
+    if changed {
+        let mut retained = keep.iter();
+        body.retain(|_| *retained.next().unwrap());
+        let mut retained = keep.iter();
+        owners.retain(|_| *retained.next().unwrap());
     }
     changed
+}
+
+/// Only the final reads in statement heads can consume a moved assignment.
+/// Recording these positions avoids saving a full live set per statement.
+fn last_head_reads(body: &mut Body, continuation: &Live, scope: &Scope) -> Vec<(usize, LocalId)> {
+    let mut last_reads = Vec::new();
+    let mut live = continuation.clone();
+    for (index, statement) in body.iter_mut().enumerate().rev() {
+        live = live_after_head(statement, &live, scope, None);
+        let mut head = Effects::default();
+        immediate(statement, &mut head);
+        for (local, count) in head.reads.into_iter().rev() {
+            if count == 1 && !live.contains(local) {
+                last_reads.push((index, local));
+            }
+            live.insert(local);
+        }
+    }
+    last_reads.reverse();
+    last_reads
 }
 
 fn inline_candidate(statement: &Statement, next: &Statement) -> bool {

@@ -184,3 +184,71 @@ fn absolute_resource_names_keep_direct_calls_and_relative_names_keep_relocation(
         );
     }
 }
+
+#[test]
+fn displaced_optional_allocation_fails_before_its_arguments_on_cldc_10() {
+    let work = tempfile::tempdir().unwrap();
+    let original = work.path().join("original");
+    let sdk = work.path().join("sdk");
+    let input = work.path().join("Probe.java");
+    let exception = work.path().join("ConnectionClosedException.java");
+    fs::write(&exception, "package javax.microedition.io.file; public class ConnectionClosedException extends RuntimeException { public ConnectionClosedException() {} public ConnectionClosedException(String s) {} }").unwrap();
+    fs::write(&input, r#"
+        class Probe {
+            static void touch() { System.out.print("touch;"); }
+            static void run() { touch(); new javax.microedition.io.file.ConnectionClosedException("file"); }
+            static void empty() { touch(); new javax.microedition.io.file.ConnectionClosedException(); }
+            public static void main(String[] args) {
+                try { run(); } catch (Error e) { System.out.println(e.getClass().getName()); }
+                try { empty(); } catch (Error e) { System.out.println(e.getClass().getName()); }
+            }
+        }
+    "#).unwrap();
+    compile(&[exception], &sdk, None);
+    compile(&[input], &original, Some(&sdk));
+    let path = original.join("Probe.class");
+    let mut bytes = fs::read(&path).unwrap();
+    let class = sporeflower::classfile::ClassFile::parse(&bytes).unwrap();
+    for method in class
+        .methods
+        .iter()
+        .filter(|m| matches!(m.name.as_str(), "run" | "empty"))
+    {
+        let code = &method.code.as_ref().unwrap().bytes;
+        // Move NEW/DUP before the call without changing stacks at the remaining PCs.
+        assert_eq!((code[0], code[3], code[6]), (0xb8, 0xbb, 0x59));
+        let start = bytes
+            .windows(code.len())
+            .position(|slice| slice == code)
+            .unwrap();
+        bytes[start..start + 7].rotate_left(3);
+    }
+    fs::write(path, bytes).unwrap();
+    fs::create_dir(original.join("META-INF")).unwrap();
+    fs::write(
+        original.join("META-INF/MANIFEST.MF"),
+        "Manifest-Version: 1.0\r\nMicroEdition-Configuration: CLDC-1.0\r\n\r\n",
+    )
+    .unwrap();
+    let expected = execute(&original, "Probe");
+    assert_eq!(
+        String::from_utf8_lossy(&expected).trim(),
+        "java.lang.NoClassDefFoundError\njava.lang.NoClassDefFoundError"
+    );
+    let source = work.path().join("source");
+    let api = work.path().join("api.jar");
+    checked(
+        Command::new(env!("CARGO_BIN_EXE_sporeflower"))
+            .arg(&original)
+            .arg(&source)
+            .arg("--stubs")
+            .arg(&api),
+    );
+    let sources = files(&source, "java");
+    let rebuilt = work.path().join("rebuilt");
+    compile(&sources, &rebuilt, Some(&api));
+    assert_eq!(execute(&rebuilt, "Probe"), expected);
+    if legacy_compile(&sources, &rebuilt, &api) {
+        assert_eq!(execute(&rebuilt, "Probe"), expected);
+    }
+}

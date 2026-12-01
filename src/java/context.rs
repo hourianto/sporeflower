@@ -28,6 +28,7 @@ struct Support {
     boundary: Option<BoundarySupport>,
     class_names: super::class_names::Support,
     constructor_failure_markers: BTreeMap<String, String>,
+    allocation_arguments: BTreeSet<String>,
     diagnostics: BTreeSet<String>,
     relaxed_finals: BTreeSet<MemberId>,
     simplifications: crate::ir::SimplificationCounts,
@@ -249,6 +250,13 @@ impl<'a, 'b> EmissionContext<'a, 'b> {
         self.support_call(name)
     }
 
+    pub(super) fn allocation_argument(&self, source: String) {
+        self.support
+            .borrow_mut()
+            .allocation_arguments
+            .insert(source);
+    }
+
     pub fn record_diagnostics(&self, diagnostics: impl IntoIterator<Item = String>) {
         self.support.borrow_mut().diagnostics.extend(diagnostics);
     }
@@ -309,6 +317,12 @@ impl<'a, 'b> EmissionContext<'a, 'b> {
             out.line(format!("throw new java.lang.Error({diagnostic});"));
             out.close("}");
             out.close("}");
+        }
+        for source in &support.allocation_arguments {
+            out.line("");
+            for line in source.lines() {
+                out.line(line);
+            }
         }
         for helper in &support.helpers {
             out.line("");

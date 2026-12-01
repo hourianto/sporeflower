@@ -51,7 +51,7 @@ impl Helper {
             Self::ResourceLookup => return super::resources::helper_source(name, names),
             Self::InitializeClass => {
                 return format!(
-                    "private static void {name}(java.lang.Class c) {{ try {{ ((java.lang.Class) null).forName(c.getName()); }} catch (java.lang.ClassNotFoundException e) {{ throw new java.lang.Error(e.getMessage()); }} }}"
+                    "private static void {name}(java.lang.Object[] component) {{\n    java.lang.String type = component.getClass().getName();\n    try {{ ((java.lang.Class) null).forName(type.substring(2, type.length() - 1)); }}\n    catch (java.lang.ClassNotFoundException e) {{ throw new java.lang.Error(e.getMessage()); }}\n}}"
                 );
             }
         };
@@ -305,8 +305,58 @@ impl ExprPlanner<'_, '_> {
     ) -> Result<(Expr, SourceType<'a>)> {
         self.coerced_with_type(id, expected, false, 0)
     }
-    pub fn assigned(&self, id: ValueId, expected: &JvmType) -> Result<Expr> {
-        self.assigned_at(id, expected, false, 0)
+    pub fn stored(&self, id: ValueId, expected: &JvmType) -> Result<Expr> {
+        self.stored_at(id, expected, false, 0)
+    }
+
+    fn boolean_diagnostic(&self, id: ValueId, detail: std::fmt::Arguments<'_>) {
+        if let Some(member) = self.member {
+            let method = self.cx.program.method(member);
+            self.cx.record_diagnostics([format!(
+                "{}.{}{} at bytecode {}: {detail}",
+                self.cx.program.class(member.class).name,
+                method.name,
+                method.descriptor,
+                self.ir.values[id].pc
+            )]);
+        }
+    }
+
+    /// JVM boolean field/array stores and boolean ireturn narrow an integer
+    /// to its low bit. A Java boolean expression already goes through that
+    /// narrowing in the rebuilt bytecode.
+    fn stored_at(&self, id: ValueId, expected: &JvmType, root: bool, depth: usize) -> Result<Expr> {
+        let value = &self.ir.values[id];
+        let usage = if root {
+            ValueUse::Definition(id)
+        } else {
+            ValueUse::Reference(id)
+        };
+        if *expected == JvmType::Boolean
+            && usage
+                .local(self.ir)
+                .map_or(&value.ty, |local| &self.ir.locals[local].ty)
+                != expected
+        {
+            if usage.local(self.ir).is_none()
+                && let ValueKind::Literal(Literal::Int(v)) = value.kind
+            {
+                let bit = v & 1 != 0;
+                if !matches!(v, 0 | 1) {
+                    self.boolean_diagnostic(id, format_args!("raw boolean integer {v} narrowed to {bit} (legacy VMs can retain the original bits)"));
+                }
+                return Ok(Expr::boolean(bit));
+            }
+            if !self.canonical_boolean(usage) {
+                let bits = self.expression(id, root, depth + 1)?;
+                return Ok(Expr::binary(
+                    Operator::NotEqual,
+                    Expr::binary(Operator::And, bits, literal_expression(&Literal::Int(1))),
+                    literal_expression(&Literal::Int(0)),
+                ));
+            }
+        }
+        self.assigned_at(id, expected, root, depth)
     }
 
     pub(super) fn array_element(&self, id: ValueId, element_type: &JvmType) -> Result<Expr> {
@@ -327,7 +377,7 @@ impl ExprPlanner<'_, '_> {
             // initializer or stored separately. Semantic names still win.
             return Ok(literal_expression(&Literal::Int(literal)));
         }
-        self.assigned_at(id, element_type, false, depth)
+        self.stored_at(id, element_type, false, depth)
     }
 
     /// Source statement choices preserve the assignment conversion in each arm.
@@ -341,6 +391,9 @@ impl ExprPlanner<'_, '_> {
         let id = usage.value();
         let root = matches!(usage, ValueUse::Definition(_));
         let expected = context.ty();
+        if matches!(context, super::source::Context::Storage(_)) {
+            return self.stored_at(id, expected, root, 0);
+        }
         if matches!(context, super::source::Context::Assignment(_)) {
             return self.assigned_at(id, expected, root, 0);
         }
@@ -428,19 +481,7 @@ impl ExprPlanner<'_, '_> {
             if (root || self.ir.values[id].local.is_none())
                 && let ValueKind::Literal(Literal::Int(v)) = value.kind
             {
-                if !matches!(v, 0 | 1) {
-                    self.cx.record_diagnostics([format!(
-                        "raw boolean integer {v} at bytecode {} normalized to true",
-                        value.pc
-                    )]);
-                }
                 return Ok((Expr::boolean(v != 0), SourceType::value(expected)));
-            }
-            if !self.canonical_boolean(ValueUse::Reference(id)) {
-                self.cx.record_diagnostics([format!(
-                    "non-canonical integer value at bytecode {} normalized to boolean",
-                    value.pc
-                )]);
             }
             return Ok((
                 Expr::binary(
@@ -679,9 +720,20 @@ impl ExprPlanner<'_, '_> {
                         target.member(helper).invoke(Vec::new())
                     }
                 } else {
+                    if let Some(member) = self.member {
+                        let method = self.cx.program.method(member);
+                        self.cx.record_diagnostics([format!(
+                            "{}.{}{}: NEW {class} at bytecode {} initializes separately; an abstract or interface replacement at runtime can delay InstantiationError",
+                            self.cx.program.class(member.class).name, method.name, method.descriptor, value.pc
+                        )]);
+                    }
                     let helper = self.cx.helper(Helper::InitializeClass);
                     let target = self.cx.types.class(class);
-                    Expr::atom(helper).invoke(vec![Expr::atom(format!("{target}.class"))])
+                    Expr::atom(helper).invoke(vec![Expr::new_array(
+                        target,
+                        vec![Expr::integer(0, JvmType::Int, "0")],
+                        0,
+                    )])
                 }
             }
             ValueKind::ArrayInitializer {
@@ -1147,8 +1199,24 @@ impl ExprPlanner<'_, '_> {
                     return Ok((Expr::atom(first), SourceType::value(&JvmType::Char)));
                 }
                 let id = super::conversions::widened_operand(self.ir, id, ty, false).unwrap_or(id);
-                let (expression, actual) = self.coerced_with_type(id, ty, false, depth + 1)?;
-                Ok((expression, actual))
+                if *ty == JvmType::Boolean
+                    && self.value_type(id) != ty
+                    && !self.canonical_boolean(ValueUse::Reference(id))
+                {
+                    let raw = match &self.ir.values[id].kind {
+                        ValueKind::Literal(Literal::Int(v))
+                            if self.ir.values[id].local.is_none() =>
+                        {
+                            format!("raw boolean integer {v}")
+                        }
+                        _ => "unproved integer".into(),
+                    };
+                    self.boolean_diagnostic(
+                        id,
+                        format_args!("{raw} normalized for boolean argument {}", index + 1),
+                    );
+                }
+                self.coerced_with_type(id, ty, false, depth + 1)
             })
             .collect::<Result<Vec<_>>>()?;
         let arguments = planned

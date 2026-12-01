@@ -303,6 +303,9 @@ impl<'a> Program<'a> {
     pub fn is_own(&self, id: ClassId) -> bool {
         id < self.own_count
     }
+    pub(crate) fn has_explicit_libraries(&self) -> bool {
+        self.bundled_start > self.own_count
+    }
     pub(crate) fn is_bundled(&self, id: ClassId) -> bool {
         id >= self.bundled_start
     }

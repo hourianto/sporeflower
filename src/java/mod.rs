@@ -854,9 +854,7 @@ fn constant_value(
     }
     Ok(
         match class.constant_pool.get(index).context("field constant")? {
-            Constant::Integer(value) if *ty == JvmType::Boolean => {
-                if *value == 0 { "false" } else { "true" }.into()
-            }
+            Constant::Integer(value) if *ty == JvmType::Boolean => (value & 1 != 0).to_string(),
             Constant::Integer(value) if *ty == JvmType::Char => {
                 literals::char_literal(*value as u16)
             }

@@ -256,7 +256,9 @@ fn needs_trigger(
             program.class(id).access_flags & crate::classfile::INTERFACE == 0
                 && program.ancestors(owner).contains(&id)
         })
-        && !quiet_initialization(program, name)
+        // An explicitly supplied library may be absent or replaced at runtime.
+        && (target.is_some_and(|id| !program.is_own(id) && !program.is_bundled(id))
+            || !quiet_initialization(program, name))
 }
 
 /// Core `java/lang/*` classes with no user-observable `<clinit>` when boot
@@ -287,63 +289,45 @@ fn core_initialization_is_quiet(name: &str) -> bool {
     )
 }
 
-/// Core CLDC/MIDP platform packages that are guaranteed present on MIDP
-/// runtimes and expose no user-observable `<clinit>` callbacks. Optional JSRs
-/// (such as JSR-82 Bluetooth) are excluded because they may be absent at runtime.
-fn core_platform_package(name: &str) -> bool {
-    name.starts_with("java/")
-        || name.starts_with("javax/microedition/lcdui/")
-        || name.starts_with("javax/microedition/midlet/")
-        || name.starts_with("javax/microedition/io/")
-        || name.starts_with("javax/microedition/rms/")
-}
-
 pub(crate) fn quiet_initialization(program: &Program<'_>, name: &str) -> bool {
-    // Program construction has already checked the superclass chain for cycles.
-    let mut current = Some(name);
-    while let Some(name) = current {
-        let Some(id) = program.id(name) else {
-            return core_initialization_is_quiet(name);
-        };
-        let class = program.class(id);
-        if program.is_bundled(id) {
-            if !core_platform_package(name) {
-                return false;
-            }
-            current = class.super_name.as_deref();
-            continue;
-        }
-        if class.methods.iter().any(|method| method.name == "<clinit>") {
-            return false;
-        }
-        if class.interfaces.iter().any(|iface| {
-            program.id(iface).is_some_and(|iface_id| {
-                !program.is_bundled(iface_id) && {
-                    let iface = program.class(iface_id);
-                    iface.methods.iter().any(|m| m.name == "<clinit>")
-                        && iface.methods.iter().any(|m| {
-                            m.access_flags & (crate::classfile::ABSTRACT | crate::classfile::STATIC)
-                                == 0
-                        })
-                }
-            })
-        }) {
-            return false;
-        }
-        current = class.super_name.as_deref();
-    }
-    true
+    program.id(name).map_or_else(
+        || core_initialization_is_quiet(name),
+        |root| initialization_is_quiet(program, root, true),
+    )
 }
 
-/// A Java field initializer runs after superclass initialization, whereas a
-/// ConstantValue is installed before it. Moving a mutable constant's value is
-/// safe only when no superclass initialization code can observe that interval.
-pub(crate) fn superclass_initialization_is_quiet(program: &Program<'_>, owner: ClassId) -> bool {
-    program
-        .class(owner)
-        .super_name
-        .as_deref()
-        .is_none_or(|parent| quiet_initialization(program, parent))
+/// ConstantValue is installed before superclass and default-interface
+/// initialization. A Java field initializer runs afterward.
+pub(crate) fn parent_initialization_is_quiet(program: &Program<'_>, owner: ClassId) -> bool {
+    initialization_is_quiet(program, owner, false)
+}
+
+fn initialization_is_quiet(program: &Program<'_>, root: ClassId, include_root: bool) -> bool {
+    let ancestors = if program.class(root).access_flags & crate::classfile::INTERFACE == 0 {
+        program.ancestors(root)
+    } else {
+        &[] // Initializing an interface does not initialize its superinterfaces.
+    };
+    program.complete_hierarchy(root)
+        && include_root
+            .then_some(root)
+            .into_iter()
+            .chain(ancestors.iter().copied())
+            .all(|id| {
+                let class = program.class(id);
+                if program.is_bundled(id) {
+                    // Optional SDKs can be absent, even in a subpackage of a core API.
+                    return crate::api::ApiCatalog::bundled()
+                        .is_ok_and(|api| api.core_platform_class(&class.name));
+                }
+                !class.methods.iter().any(|m| m.name == "<clinit>")
+                    || id != root
+                        && class.access_flags & crate::classfile::INTERFACE != 0
+                        && !class
+                            .methods
+                            .iter()
+                            .any(|m| m.access_flags & (crate::classfile::ABSTRACT | STATIC) == 0)
+            })
 }
 
 fn candidate(

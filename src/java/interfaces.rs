@@ -110,7 +110,7 @@ impl InterfacePlan {
                         .as_ref()
                         .unwrap()
                         .with_context(probe)
-                        .assigned(value, ty)
+                        .stored(value, ty)
                 }) && !candidate.needs_helpers()
                 {
                     let expression = direct.commit(candidate);

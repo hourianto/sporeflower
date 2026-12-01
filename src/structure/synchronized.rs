@@ -191,7 +191,7 @@ pub(super) fn recover(
             super::finally::plan_candidate(analysis, regions, candidate, source)
         });
         let nested_cleanups = nested.cleanups.clone();
-        let mut body = nested.lower(source, 512).ok()?.body;
+        let mut body = nested.lower(source, 0).ok()?.body;
         if !multiple_exits && let Some(target) = follow {
             body = super::bindings::bind(body, &[(target, Vec::new())]);
         }

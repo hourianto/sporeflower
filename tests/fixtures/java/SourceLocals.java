@@ -318,6 +318,22 @@ public class SourceLocals {
         return result;
     }
 
+    static int switchBreak(int key, int rounds) {
+        int value = 73;
+        while (rounds-- > 0) {
+            step(value);
+            value = step(key + 1);
+            step(value);
+            switch (key) {
+                case 0: step(7); break;
+                case 1: value = 9; step(8);
+                default: value = 11; step(11);
+            }
+            step(31);
+        }
+        return value;
+    }
+
     public static void main(String[] args) {
         System.out.println(straight());
         for (int i = -2; i < 7; i++) {
@@ -334,6 +350,7 @@ public class SourceLocals {
             System.out.println(finalizedAcquisition(i));
             System.out.println(narrowAcquisitionHandler(i));
             System.out.println(switching(i));
+            System.out.println(switchBreak(i & 3, 2));
             System.out.println(branches(i % 2 == 0));
             System.out.println(delayedBranches(i % 2 == 0));
             System.out.println(optionalLiteral(false, i));

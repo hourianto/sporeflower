@@ -28,6 +28,14 @@ impl Program<'_> {
 }
 
 impl MethodFacts<'_> {
+    pub(crate) fn code_len(self) -> Option<usize> {
+        self.program
+            .method(self.method)
+            .code
+            .as_ref()
+            .map(|code| code.bytes.len())
+    }
+
     pub(crate) fn can_use_platform_contract(self, name: &str) -> bool {
         self.program.can_use_platform_contract(name)
     }

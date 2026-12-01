@@ -142,6 +142,7 @@ pub(super) struct Catch {
 pub(super) enum Context<'a> {
     Test,
     Assignment(&'a JvmType),
+    Storage(&'a JvmType),
     Operand(&'a JvmType),
 }
 
@@ -149,7 +150,7 @@ impl<'a> Context<'a> {
     pub(super) fn ty(self) -> &'a JvmType {
         match self {
             Self::Test => &JvmType::Boolean,
-            Self::Assignment(ty) | Self::Operand(ty) => ty,
+            Self::Assignment(ty) | Self::Storage(ty) | Self::Operand(ty) => ty,
         }
     }
 
@@ -159,7 +160,8 @@ impl<'a> Context<'a> {
 
     fn arm(self) -> Self {
         match self {
-            Self::Assignment(ty) => Self::Operand(ty),
+            Self::Storage(&JvmType::Boolean) => self,
+            Self::Assignment(ty) | Self::Storage(ty) => Self::Operand(ty),
             context => context,
         }
     }

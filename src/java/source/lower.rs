@@ -390,7 +390,7 @@ impl Lowerer<'_, '_, '_> {
                             super::value(
                                 self.expr,
                                 ValueUse::Reference(value),
-                                Context::Assignment(&self.expr.ir.return_type),
+                                Context::Storage(&self.expr.ir.return_type),
                                 false,
                             )
                         })
