@@ -225,8 +225,9 @@ impl CodeWriter {
             Statement::Loop {
                 label,
                 header,
-                body,
+                mut body,
             } => {
+                super::loops::group_loop_cases(&mut body, &label);
                 let (opening, closing) = match header {
                     LoopHeader::While(condition) => {
                         (format!("while ({})", condition.render()), String::from("}"))
@@ -350,7 +351,7 @@ impl CodeWriter {
 }
 
 impl Statement {
-    fn is_declaration(&self) -> bool {
+    pub(super) fn is_declaration(&self) -> bool {
         matches!(
             self,
             Self::Simple(

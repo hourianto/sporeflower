@@ -35,6 +35,26 @@ class FinalBranch {
     FinalBranch(boolean choose) {
         if (choose) value = 3;
         else value = 5;
+        try {
+            for (int i = 0; i < value; i++) FinalContexts.note(i);
+        } catch (RuntimeException failed) {
+            FinalContexts.note(value);
+        }
+    }
+    FinalBranch() {
+        this(false);
+        FinalContexts.note(value);
+    }
+}
+class FinalHandlerRead {
+    int value;
+    FinalHandlerRead(boolean fail) {
+        try {
+            if (fail) throw new IllegalStateException();
+        } catch (IllegalStateException expected) {
+            FinalContexts.note(value);
+        }
+        value = 7;
     }
 }
 public class FinalContexts {
@@ -49,6 +69,8 @@ public class FinalContexts {
         System.out.println(new FinalOnce(9).value);
         System.out.println(new FinalBranch(false).value);
         System.out.println(new FinalBranch(true).value);
+        System.out.println(new FinalBranch().value);
+        System.out.println(new FinalHandlerRead(true).value);
         System.out.println(trace);
     }
 }

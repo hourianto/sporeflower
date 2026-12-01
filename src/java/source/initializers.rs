@@ -8,7 +8,7 @@ use super::{
 };
 use crate::java::{
     expr::ExprPlanner,
-    syntax::{Expr, Expression},
+    syntax::{Expr, Expression, InitializerAccess},
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -58,11 +58,11 @@ pub(super) fn extract(expr: &ExprPlanner<'_, '_>, body: &mut Body) -> Vec<Initia
         let Statement::Simple(Simple::Expression(expression)) = statement else {
             continue;
         };
-        let Some((field, true)) = expression
+        let Some(InitializerAccess::Publication(field, true)) = expression
             .facts
             .details
             .as_ref()
-            .and_then(|details| details.publication)
+            .and_then(|details| details.initializer_access)
         else {
             continue;
         };

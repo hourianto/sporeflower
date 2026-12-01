@@ -88,15 +88,19 @@ impl ValueGraph {
 }
 
 /// Intra-method proof that a scheduled value or local only produces `0`/`1`.
-/// When `trust_z_inputs` is true (established by `all_booleans_canonical` for a
-/// closed application), `Z` parameters, fields, `[Z` loads and own/bundled `Z`
-/// calls are assumed canonical `0`/`1`; otherwise only locally proved values are.
+/// A closed application can also establish canonical incoming slots. For open
+/// inputs, source planning can query independently proved exact callees.
 pub(crate) struct CanonicalBooleans {
     canonical: Vec<bool>,
 }
 
 impl CanonicalBooleans {
-    pub(crate) fn build(ir: &MethodIr, program: &Program<'_>, trust_z_inputs: bool) -> Self {
+    pub(crate) fn build(
+        ir: &MethodIr,
+        program: &Program<'_>,
+        trust_z_inputs: bool,
+        caller: Option<MemberId>,
+    ) -> Self {
         let mut graph = ValueGraph::new(ir);
         let count = graph.inputs.len();
         let mut canonical = vec![true; count];
@@ -123,10 +127,12 @@ impl CanonicalBooleans {
                         && value.ty == JvmType::Boolean
                         && trusted_owner(&field.owner) => {}
                 ValueKind::ArrayLoad { .. } if trust_z_inputs && value.ty == JvmType::Boolean => {}
-                ValueKind::Call { method, .. }
-                    if trust_z_inputs
-                        && value.ty == JvmType::Boolean
-                        && trusted_owner(&method.owner) => {}
+                ValueKind::Call { kind, method, .. }
+                    if value.ty == JvmType::Boolean
+                        && ((trust_z_inputs && trusted_owner(&method.owner))
+                            || caller.is_some_and(|id| {
+                                program.canonical_boolean_return(id, *kind, method)
+                            })) => {}
                 ValueKind::Parameter { .. } if trust_z_inputs && value.ty == JvmType::Boolean => {}
                 ValueKind::Phi { inputs, .. } if !inputs.is_empty() => {
                     for input in inputs {
@@ -213,6 +219,29 @@ impl CanonicalBooleans {
     pub(crate) fn local(&self, ir: &MethodIr, local: LocalId) -> bool {
         self.canonical[ir.values.len() + local.index()]
     }
+
+    fn returns(&self, ir: &MethodIr) -> bool {
+        ir.blocks.iter().all(|block| {
+            !matches!(block.terminator, Terminator::Return(Some(value))
+                if !self.value(ir, ValueUse::Reference(value)))
+        })
+    }
+}
+
+/// Prove an exact callee's return from its own bytecode, independently of
+/// incoming slots, other calls and the application's closure.
+pub(crate) fn local_boolean_return(program: &Program<'_>, member: MemberId) -> crate::Result<bool> {
+    let method = program.method(member);
+    let prepared = crate::cfg::PreparedCode::for_method(method)?;
+    let ir = super::lift::lift(
+        program.class(member.class),
+        method,
+        &prepared.instructions,
+        &prepared.graph,
+        false,
+    )?
+    .ir;
+    Ok(CanonicalBooleans::build(&ir, program, false, None).returns(&ir))
 }
 
 /// Inductive whole-application proof: if a closed application has no external
@@ -297,7 +326,7 @@ fn method_sinks_canonical(program: &Program<'_>, member: MemberId) -> crate::Res
         false,
     )?;
     let ir = &raw.ir;
-    let facts = CanonicalBooleans::build(ir, program, true);
+    let facts = CanonicalBooleans::build(ir, program, true, None);
     let check = |value| facts.value(ir, ValueUse::Reference(value));
     let check_args = |descriptor: &str, args: &[ValueId]| -> bool {
         !descriptor.contains('Z')
@@ -346,10 +375,7 @@ fn method_sinks_canonical(program: &Program<'_>, member: MemberId) -> crate::Res
             }
         }
     }
-    Ok(ir.return_type != JvmType::Boolean
-        || ir.blocks.iter().all(
-            |block| !matches!(block.terminator, Terminator::Return(Some(value)) if !check(value)),
-        ))
+    Ok(ir.return_type != JvmType::Boolean || facts.returns(ir))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

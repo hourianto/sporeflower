@@ -27,6 +27,13 @@ public class BooleanProjection {
     public static int normalizeChoice(int raw, int mode) {
         return raw != 0 ? 1 : 0;
     }
+    public static int exactPredicate(int raw, int mode) {
+        return normalizeChoice(raw, mode) == 1 ? 1 : 0;
+    }
+    public int overridable(int raw, int mode) { return 1; }
+    public int virtualPredicate(int raw, int mode) {
+        return overridable(raw, mode) == 1 ? 1 : 0;
+    }
     public static int normalizeSelected(int raw, int mode) {
         return (mode < 0 ? raw : BooleanProjection.raw) != 0 ? 1 : 0;
     }
@@ -150,6 +157,28 @@ public class BooleanProjection {
         trace += "p";
         if (mode == 1) copy = 1;
         return copy != 0 ? "hit" : "miss";
+    }
+    public static String truthArgument(int raw, int mode) {
+        int copy = raw != 0 ? 1 : 0;
+        trace += "n";
+        if (mode == 1) copy = 1;
+        if (copy != 0) trace += "t";
+        return exactArgument(copy == 0 ? 1 : 0, mode);
+    }
+    public static String exactArgument(int value, int mode) {
+        return value == 1 ? "one" : "other";
+    }
+    public static String updatedProjection(int raw, int mode) {
+        int copy = raw != 0 ? 1 : 0;
+        trace += "u";
+        if (mode == 1) copy ^= raw;
+        return copy == 1 ? "one" : "other";
+    }
+    public static String comparedProjection(int raw, int mode) {
+        int copy = raw != 0 ? 1 : 0;
+        trace += "x";
+        if (mode == 1) copy = 1;
+        return copy == raw ? "same" : "different";
     }
     public static String predicateArrayCapture(byte[] raw, int mode) {
         int copy = raw[0] != 0 ? 1 : 0;

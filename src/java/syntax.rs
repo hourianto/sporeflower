@@ -18,17 +18,22 @@ pub(super) struct ExpressionFacts {
     pub ty: Option<JvmType>,
     pub canonical_boolean: bool,
     pub integer_literal: Option<i64>,
+    pub floating_literal: bool,
     /// Sparse operation facts keep ordinary expression nodes compact.
     pub details: Option<Box<ExpressionDetails>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct ExpressionDetails {
-    /// A selected publication survives source simplification so class initializers
-    /// can consume its already-bound right-hand expression at a declaration.
-    pub publication: Option<(crate::program::MemberId, bool)>,
+    pub initializer_access: Option<InitializerAccess>,
     /// Intrinsic contract only; descendants retain their own effects.
     pub throws: super::exceptions::Thrown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum InitializerAccess {
+    ConstructorRead(crate::program::MemberId),
+    Publication(crate::program::MemberId, bool),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -267,6 +272,7 @@ impl Expr {
                 ty,
                 canonical_boolean: canonical,
                 integer_literal: integer,
+                floating_literal: false,
                 details: None,
             },
         }

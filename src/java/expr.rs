@@ -1,7 +1,7 @@
 use super::{
     conversions::SourceType,
     literals,
-    syntax::{Expr, Operator, Prefix},
+    syntax::{Expr, InitializerAccess, Operator, Prefix},
     types::TypeNames,
 };
 use crate::Result;
@@ -219,6 +219,7 @@ impl ExprPlanner<'_, '_> {
                 self.ir,
                 self.cx.program,
                 self.cx.program.canonical_booleans(),
+                self.member,
             )
         })
     }
@@ -1070,8 +1071,12 @@ impl ExprPlanner<'_, '_> {
                 bail!("unscheduled phi value {id} reached Java expression planning")
             }
         };
-        let expression = expression.with_canonical_boolean(
+        let mut expression = expression.with_canonical_boolean(
             actual.ty == &JvmType::Boolean && self.canonical_boolean(ValueUse::Definition(id)),
+        );
+        expression.facts.floating_literal = matches!(
+            value.kind,
+            ValueKind::Literal(Literal::Float(_) | Literal::Double(_))
         );
         let expression = match value.kind {
             ValueKind::Literal(Literal::Int(value)) if actual.ty != &JvmType::Boolean => {
@@ -1462,7 +1467,22 @@ impl ExprPlanner<'_, '_> {
             }
             None => self.cx.types.qualifier(owner),
         };
-        Ok(qualifier.member(name))
+        let mut access = qualifier.member(name);
+        if let Some(target) = declaration
+            && target.class == self.cx.types.owner
+            && self.cx.program.field(target).access_flags & crate::classfile::FINAL != 0
+            && self
+                .member
+                .is_some_and(|id| self.cx.program.method(id).name == "<init>")
+            && receiver.is_some_and(|value| self.ir.aliases_this(value))
+        {
+            access
+                .facts
+                .details
+                .get_or_insert_with(Default::default)
+                .initializer_access = Some(InitializerAccess::ConstructorRead(target));
+        }
+        Ok(access)
     }
 
     /// A declaration hides fields above it, not below it. Looking through the

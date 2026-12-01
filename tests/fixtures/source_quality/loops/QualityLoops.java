@@ -103,6 +103,49 @@ public final class QualityLoops {
         return index;
     }
 
+    public static void loopCases(int[] values) {
+        for (int i = 0; i < values.length; i++) {
+            if (mark(values[i]) == 3) {
+                int result = mark(i + 70);
+                if (values[i] > 4) result++;
+                mark(result);
+                continue;
+            }
+            if (mark(values[i]) == 0) {
+                int result = mark(i + 80);
+                mark(result);
+                continue;
+            }
+            if (mark(values[i]) != 4) continue;
+            int result = mark(i + 90);
+            mark(result);
+        }
+    }
+
+    public static void nestedLoopCases(int[] values) {
+        for (int i = 0; i < 12; i++) {
+            int value = values[i % values.length];
+            switch (i % 3) {
+                case 0:
+                    if (mark(value) < 0) { mark(100); continue; }
+                    if (mark(value) == 0) { mark(101); continue; }
+                    mark(102);
+                    continue;
+                case 1:
+                    if (mark(value) >= 0) {
+                        if (mark(value) == 3) { mark(103); continue; }
+                        if (mark(value) == 4) { mark(104); continue; }
+                        mark(105);
+                        continue;
+                    }
+                    mark(106);
+                default:
+                    mark(107);
+            }
+            mark(108);
+        }
+    }
+
     public static void effectfulInitializer() {
         for (int index = mark(0); index < 1; index++) {
             mark(23);
@@ -225,6 +268,8 @@ public final class QualityLoops {
 
     public static void main(String[] args) {
         int[] values = new int[] { 3, 0, 4, -1 };
+        loopCases(values);
+        nestedLoopCases(values);
         drawOnce(values);
         ascendingOnce();
         inclusiveOnce();

@@ -1,6 +1,44 @@
 use super::*;
 
 #[test]
+fn adjacent_guards_share_only_an_identical_abrupt_path() {
+    let guard = |test: &str, transfer: Option<&str>| {
+        let mut yes = vec![Statement::Simple(Simple::Expression(
+            Expr::atom("observe").invoke(vec![]),
+        ))];
+        if let Some(label) = transfer {
+            yes.push(Statement::Break(Some(label.to_owned())));
+        }
+        Statement::If {
+            condition: Expr::atom(test).invoke(vec![]),
+            yes,
+            no: vec![],
+        }
+    };
+    let mut statements = vec![
+        guard("a", Some("done")),
+        guard("b", Some("done")),
+        guard("c", Some("done")),
+        guard("d", Some("outer")),
+        guard("e", None),
+        guard("f", None),
+    ];
+    body(
+        &mut statements,
+        &super::super::bound::ValueType {
+            ty: JvmType::Void,
+            name: "void".into(),
+        },
+    );
+    assert_eq!(statements.len(), 4);
+    let Statement::If { condition, yes, .. } = &statements[0] else {
+        panic!("guard");
+    };
+    assert_eq!(condition.render(), "a() || b() || c()");
+    assert_eq!(yes.len(), 2);
+}
+
+#[test]
 fn integral_literal_comparisons_normalize_after_substitution() {
     for (left, expected) in [(0, "false"), (1, "true"), (-1, "true"), (2, "true")] {
         let mut expression = Expr::binary(

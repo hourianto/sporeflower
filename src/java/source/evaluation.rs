@@ -66,6 +66,9 @@ pub(super) trait Evaluation {
     fn statement(&mut self) {}
     fn enter(&mut self, _expression: &Expr) {}
     fn read(&mut self, _expression: &mut Expr, _local: LocalId, _conditional: bool) {}
+    fn truth_read(&mut self, expression: &mut Expr, local: LocalId, conditional: bool) {
+        self.read(expression, local, conditional);
+    }
     fn target_read(&mut self, expression: &mut Expr, local: LocalId, conditional: bool) {
         self.read(expression, local, conditional);
     }
@@ -95,6 +98,7 @@ impl Evaluation for Effects {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Role {
     Value,
+    Truth,
     Address,
     ReadWrite,
 }
@@ -106,6 +110,7 @@ fn evaluate(expression: &mut Expr, role: Role, conditional: bool, visitor: &mut 
     if let Expression::Local { id, .. } = expression.kind {
         match role {
             Role::Value => visitor.read(expression, id, conditional),
+            Role::Truth => visitor.truth_read(expression, id, conditional),
             Role::ReadWrite => visitor.target_read(expression, id, conditional),
             Role::Address => (),
         }
@@ -126,6 +131,9 @@ fn evaluate(expression: &mut Expr, role: Role, conditional: bool, visitor: &mut 
             if role != Role::Address {
                 visitor.operation(Operation::ReadHeap);
             }
+        }
+        Expression::Prefix(crate::java::syntax::Prefix::Not, value) => {
+            evaluate(value, Role::Truth, conditional, visitor)
         }
         Expression::Prefix(_, value) => evaluate(value, Role::Value, conditional, visitor),
         Expression::Cast {
@@ -214,7 +222,7 @@ fn evaluate(expression: &mut Expr, role: Role, conditional: bool, visitor: &mut 
             write_target(&operands[0], visitor);
         }
         Expression::Conditional(arms) => {
-            evaluate(&mut arms[0], Role::Value, conditional, visitor);
+            evaluate(&mut arms[0], Role::Truth, conditional, visitor);
             evaluate(&mut arms[1], Role::Value, true, visitor);
             evaluate(&mut arms[2], Role::Value, true, visitor);
         }
@@ -304,17 +312,29 @@ pub(super) fn requires_runtime(value: &Expr) -> bool {
 
 struct LocalAccess<F>(F);
 
-impl<F: FnMut(LocalId)> Evaluation for LocalAccess<F> {
+impl<F: FnMut(LocalId, bool)> Evaluation for LocalAccess<F> {
     fn read(&mut self, _expression: &mut Expr, local: LocalId, _conditional: bool) {
-        (self.0)(local);
+        (self.0)(local, true);
+    }
+    fn truth_read(&mut self, _: &mut Expr, local: LocalId, _: bool) {
+        (self.0)(local, false);
     }
     fn write(&mut self, local: LocalId) {
-        (self.0)(local);
+        (self.0)(local, false);
     }
 }
 
-pub(in crate::java) fn expression_accesses(value: &mut Expr, visit: impl FnMut(LocalId)) {
-    evaluate(value, Role::Value, false, &mut LocalAccess(visit));
+pub(in crate::java) fn expression_accesses(
+    value: &mut Expr,
+    test: bool,
+    visit: impl FnMut(LocalId, bool),
+) {
+    evaluate(
+        value,
+        if test { Role::Truth } else { Role::Value },
+        false,
+        &mut LocalAccess(visit),
+    );
 }
 
 pub(super) fn expression_mutates(value: &mut Expr) -> bool {
@@ -371,7 +391,7 @@ pub(super) fn simple(value: &mut Simple, visitor: &mut impl Evaluation) {
     }
 }
 
-pub(in crate::java) fn simple_accesses(value: &mut Simple, visit: impl FnMut(LocalId)) {
+pub(in crate::java) fn simple_accesses(value: &mut Simple, visit: impl FnMut(LocalId, bool)) {
     simple(value, &mut LocalAccess(visit));
 }
 
@@ -385,7 +405,7 @@ pub(super) fn immediate(statement: &mut Statement, visitor: &mut impl Evaluation
             evaluate(&mut value.value, Role::Value, false, visitor);
             visitor.operation(Operation::Throw);
         }
-        Statement::If { condition, .. } => evaluate(condition, Role::Value, false, visitor),
+        Statement::If { condition, .. } => evaluate(condition, Role::Truth, false, visitor),
         Statement::Switch { value, .. } => evaluate(&mut value.value, Role::Value, false, visitor),
         Statement::Synchronized { monitor, .. } => {
             evaluate(monitor, Role::Value, false, visitor);
@@ -476,7 +496,7 @@ fn walk_statement(statement: &mut Statement, result: &mut impl Evaluation) {
 pub(super) fn evaluate_header(header: &mut super::bound::LoopHeader, result: &mut impl Evaluation) {
     match header {
         super::LoopHeader::While(condition) | super::LoopHeader::DoWhile(condition) => {
-            evaluate(condition, Role::Value, false, result);
+            evaluate(condition, Role::Truth, false, result);
         }
         super::LoopHeader::For {
             initializer,
@@ -487,7 +507,7 @@ pub(super) fn evaluate_header(header: &mut super::bound::LoopHeader, result: &mu
                 result.statement();
                 simple(initializer, result);
             }
-            evaluate(condition, Role::Value, false, result);
+            evaluate(condition, Role::Truth, false, result);
             result.statement();
             simple(update, result);
         }

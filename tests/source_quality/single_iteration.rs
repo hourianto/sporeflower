@@ -129,6 +129,25 @@ fn owned_transfers_keep_their_loop_target() {
 }
 
 #[test]
+fn compact_loop_cases_keep_the_order_and_effects_of_each_test() {
+    for stripped in [false, true] {
+        let body = body("loopCases", stripped);
+        assert_eq!(body.matches("else if (").count(), 2, "{body}");
+        assert_absent(body, "continue;");
+        assert_eq!(body.matches("mark(").count(), 9, "{body}");
+    }
+}
+
+#[test]
+fn nested_loop_cases_preserve_fallthrough_and_test_order() {
+    for stripped in [false, true] {
+        let body = body("nestedLoopCases", stripped);
+        assert_eq!(body.matches("else if (").count(), 2, "{body}");
+        assert_eq!(body.matches("mark(").count(), 14, "{body}");
+    }
+}
+
+#[test]
 fn nested_loop_transfers_do_not_pin_an_unobserved_outer_counter() {
     let body = body("nestedTransfers", false);
     assert_eq!(compact(body).matches("for(").count(), 1, "{body}");

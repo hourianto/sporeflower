@@ -291,6 +291,13 @@ fn boolean_source_choices_preserve_raw_slots_and_predicate_results() {
         );
     }
     assert!(method("calls").contains('?'), "{}", method("calls"));
+    let exact = crate::common::source::method(&text, "exactPredicate");
+    assert!(
+        exact.contains("return BooleanProjection.normalizeChoice(p0, p1);"),
+        "{exact}"
+    );
+    let virtual_call = crate::common::source::method(&text, "virtualPredicate");
+    assert!(virtual_call.contains("== true"), "{virtual_call}");
     assert!(
         method("canonicalLoop").contains("||"),
         "{}",
@@ -334,18 +341,31 @@ fn boolean_source_choices_preserve_raw_slots_and_predicate_results() {
     for name in [
         "predicateCapture",
         "predicateArrayCapture",
-        "predicateCopyCapture",
         "predicateCatchCapture",
-        "exactOneCapture",
-        "catchExactOneCapture",
+        "truthArgument",
+    ] {
+        let body = method(name);
+        assert!(
+            !body.contains("? true : false") && !body.contains("!!"),
+            "{name}: {body}"
+        );
+    }
+    assert!(
+        method("truthArgument").contains("exactArgument(!"),
+        "{}",
+        method("truthArgument")
+    );
+    for name in [
         "escapingCapture",
         "maskCapture",
         "predicateResultCapture",
         "exactOneResultCapture",
+        "updatedProjection",
+        "comparedProjection",
     ] {
         assert!(
             method(name).contains("? true : false"),
-            "{name}: the captured predicate must keep its normalized value: {}",
+            "{name}: {}",
             method(name)
         );
     }

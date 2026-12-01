@@ -1,6 +1,10 @@
 use super::*;
 use crate::{classfile::JvmType, index::test_ids::*, java::syntax::Operator};
 
+fn place(body: &mut Body, declarations: Declarations) {
+    super::place(body, declarations, true);
+}
+
 fn binding(local: LocalId) -> Binding {
     Binding {
         local,

@@ -78,6 +78,109 @@ fn tail_continue_removal_keeps_finally_overrides_and_nested_targets() {
 }
 
 #[test]
+fn loop_alternatives_keep_outer_continues_and_open_suffixes() {
+    use super::super::bound::Simple;
+    let work = || Source::Simple(Simple::Expression(Expr::atom("work").invoke(Vec::new())));
+    let guard = |yes| Source::If {
+        condition: Expr::boolean(true),
+        yes,
+        no: Vec::new(),
+    };
+    for (first_target, last_ends_iteration) in [(Some("outer".to_owned()), true), (None, false)] {
+        let mut last = vec![work()];
+        if last_ends_iteration {
+            last.push(Source::Continue(None));
+        }
+        let mut body = vec![
+            guard(vec![work(), Source::Continue(first_target.clone())]),
+            guard(last),
+            work(),
+        ];
+        group_loop_cases(&mut body, &None);
+        assert_eq!(body.len(), 3);
+        assert!(matches!(&body[0], Source::If { yes, .. }
+            if matches!(yes.last(), Some(Source::Continue(target)) if *target == first_target)));
+    }
+}
+
+#[test]
+fn nested_loop_alternatives_share_only_an_explicit_common_exit() {
+    use super::super::{
+        Case,
+        bound::{Selector, Simple},
+    };
+    let work = || Source::Simple(Simple::Expression(Expr::atom("work").invoke(Vec::new())));
+    let guard = |yes| Source::If {
+        condition: Expr::boolean(true),
+        yes,
+        no: Vec::new(),
+    };
+    let ladder = |fallback| {
+        vec![
+            guard(vec![work(), Source::Continue(None)]),
+            guard(vec![work(), Source::Continue(None)]),
+            fallback,
+        ]
+    };
+    let mut cases = Vec::new();
+    for (scoped, declaration, terminal) in [
+        (false, false, Some(None)),
+        (false, false, None),
+        (false, false, Some(Some("outer".to_owned()))),
+        (false, true, Some(None)),
+        (true, true, Some(None)),
+    ] {
+        let mut body = ladder(if declaration {
+            Source::Simple(Simple::Generated {
+                type_name: "int".into(),
+                value: Expr::atom("value"),
+            })
+        } else {
+            work()
+        });
+        body.extend(terminal.map(Source::Continue));
+        cases.push(Case {
+            keys: Vec::new(),
+            default: false,
+            scoped,
+            body,
+        });
+    }
+    let mut body = vec![
+        guard(vec![Source::Switch {
+            label: None,
+            value: Selector {
+                value: Expr::atom("index"),
+                keys: Default::default(),
+            },
+            cases,
+        }]),
+        Source::Loop {
+            label: None,
+            header: LoopHeader::While(Expr::boolean(true)),
+            body: ladder(work()),
+        },
+    ];
+    group_loop_cases(&mut body, &None);
+    let Source::If { yes, .. } = &body[0] else {
+        panic!()
+    };
+    let Source::Switch { cases, .. } = &yes[0] else {
+        panic!()
+    };
+    for (case, expected) in cases.iter().zip([2, 3, 4, 4, 2]) {
+        assert_eq!(case.body.len(), expected);
+        if expected == 2 {
+            assert!(matches!(case.body.last(), Some(Source::Continue(None))));
+        }
+    }
+    let Source::Loop { body, .. } = &body[1] else {
+        panic!()
+    };
+    assert_eq!(body.len(), 3);
+}
+
+#[test]
 fn exhaustion_keeps_assignment_proof_for_a_value_selected_in_the_loop() {
     use crate::java::source::{bound, evaluation};
     use crate::java::syntax::Operator;

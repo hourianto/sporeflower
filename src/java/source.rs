@@ -29,6 +29,7 @@ pub(super) use bound::Plan;
 pub(super) use constructor::ConstructorEntry;
 pub(super) use facts::{discardable, same_local_predicate};
 pub(super) use lower::Options;
+pub(super) use normalize::remove_truth_projection;
 
 pub(super) fn plan(
     expr: &ExprPlanner<'_, '_>,
@@ -63,7 +64,7 @@ pub(super) fn plan(
         simplify::simplify(&mut body, &result);
     }
     effects::narrow(expr.cx.program, &mut body);
-    super::source_locals::place(&mut body, declarations);
+    super::source_locals::place(&mut body, declarations, expr.cx.passes().simplify_bindings);
     let thrown = effects::finalize(expr.cx.program, &mut body);
     let initializers = if initializer {
         initializers::extract(expr, &mut body)

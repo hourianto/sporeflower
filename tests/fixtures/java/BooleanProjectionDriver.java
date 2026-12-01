@@ -67,6 +67,9 @@ public class BooleanProjectionDriver {
                 System.out.println(BooleanProjection.alternateToggle(mode, raw));
                 BooleanProjection.trace = "";
                 System.out.println(BooleanProjection.predicateCapture(raw, mode));
+                System.out.println(BooleanProjection.truthArgument(raw, mode));
+                System.out.println(BooleanProjection.updatedProjection(raw, mode));
+                System.out.println(BooleanProjection.comparedProjection(raw, mode));
                 System.out.println(BooleanProjection.predicateArrayCapture(array, mode));
                 System.out.println(BooleanProjection.predicateCopyCapture(raw, mode));
                 System.out.println(BooleanProjection.predicateCatchCapture(raw, mode));

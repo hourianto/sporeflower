@@ -7,15 +7,27 @@ use crate::{
     program::Program,
 };
 
-/// Java's definite-assignment rules do not account for every nonthrowing prefix
-/// or failure intercepted by an inner catch. Put those prefixes before the try,
-/// so their completed assignments are visible at the protected entry without
-/// inventing local initial values.
+/// Narrow scopes before placing declarations. A label's straight-line prefix
+/// cannot exit the label. A protected prefix can leave its try only when the
+/// surrounding handlers cannot observe a failure there.
 pub(super) fn narrow(program: &Program<'_>, body: &mut Body) {
     let mut result = Vec::with_capacity(body.len());
     for mut statement in std::mem::take(body) {
         super::evaluation::children(&mut statement, |body| narrow(program, body));
-        if let Statement::Try {
+        if let Statement::Block {
+            label: Some(_),
+            body,
+        } = &mut statement
+        {
+            let prefix = body
+                .iter()
+                .take_while(|stmt| matches!(stmt, Statement::Simple(_)))
+                .count();
+            result.extend(body.drain(..prefix));
+            if body.is_empty() {
+                continue;
+            }
+        } else if let Statement::Try {
             body: protected,
             catches,
             cleanup: None,

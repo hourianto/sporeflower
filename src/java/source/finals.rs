@@ -1,8 +1,18 @@
 //! Final is a source property as well as a classfile flag. Check the selected
 //! Java control flow, including dispatch backedges, before emitting declarations.
 //! Relaxing a modifier never moves or suppresses an original field publication.
-use super::{Body, LoopHeader, Statement, bound::Simple, evaluation::visit_simples};
-use crate::{java::expr::ExprPlanner, program::MemberId};
+use super::{
+    Body, LoopHeader, Statement,
+    bound::Simple,
+    evaluation::{self, Evaluation, visit_simples},
+};
+use crate::{
+    java::{
+        expr::ExprPlanner,
+        syntax::{Expr, InitializerAccess},
+    },
+    program::MemberId,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 const UNASSIGNED: u8 = 1;
@@ -60,6 +70,14 @@ pub(super) fn check(
             fields.insert(field);
         }
     });
+    let mut reads = BTreeSet::new();
+    if !fields.is_empty()
+        && expr
+            .member
+            .is_some_and(|id| program.method(id).name == "<init>")
+    {
+        evaluation::visit_expressions(body, |value| reads.extend(constructor_read(value)));
+    }
     for field in fields {
         if !expr.cx.retains_final(field) {
             continue;
@@ -77,6 +95,7 @@ pub(super) fn check(
             expr,
             field,
             invalid: !legal_context,
+            read: reads.contains(&field),
         };
         let flow = check.body(body, if initialized { ASSIGNED } else { UNASSIGNED });
         let exits = flow.normal | flow.abrupt.get(&Exit::Return).copied().unwrap_or(0);
@@ -90,7 +109,11 @@ fn written(expr: &ExprPlanner<'_, '_>, simple: &Simple) -> Option<(MemberId, boo
     let Simple::Expression(value) = simple else {
         return None;
     };
-    let (member, own_receiver) = value.facts.details.as_ref()?.publication?;
+    let InitializerAccess::Publication(member, own_receiver) =
+        value.facts.details.as_ref()?.initializer_access?
+    else {
+        return None;
+    };
     (member.class == expr.cx.types.owner).then_some((member, own_receiver))
 }
 
@@ -98,10 +121,31 @@ struct Check<'a, 'b, 'c> {
     expr: &'c ExprPlanner<'a, 'b>,
     field: MemberId,
     invalid: bool,
+    read: bool,
+}
+
+fn constructor_read(value: &Expr) -> Option<MemberId> {
+    match value.facts.details.as_ref()?.initializer_access? {
+        InitializerAccess::ConstructorRead(field) => Some(field),
+        InitializerAccess::Publication(..) => None,
+    }
+}
+
+impl Evaluation for Check<'_, '_, '_> {
+    fn finish(&mut self, value: &mut Expr) {
+        self.invalid |= constructor_read(value) == Some(self.field);
+    }
 }
 
 impl Check<'_, '_, '_> {
-    fn simple(&mut self, simple: &Simple, state: u8) -> u8 {
+    fn check_reads(&self, state: u8) -> bool {
+        self.read && !self.invalid && state & UNASSIGNED != 0
+    }
+
+    fn simple(&mut self, simple: &mut Simple, state: u8) -> u8 {
+        if self.check_reads(state) {
+            evaluation::simple(simple, self);
+        }
         let Some((field, receiver)) = written(self.expr, simple) else {
             return state;
         };
@@ -126,6 +170,9 @@ impl Check<'_, '_, '_> {
 
     fn statement(&mut self, statement: &mut Statement, state: u8) -> Flow {
         let mut flow = Flow::default();
+        if self.check_reads(state) && !matches!(statement, Statement::Simple(_)) {
+            evaluation::immediate(statement, self);
+        }
         match statement {
             Statement::Simple(simple) => flow.normal = self.simple(simple, state),
             Statement::Return(_) => {
@@ -172,6 +219,7 @@ impl Check<'_, '_, '_> {
                 header,
                 body,
             } => {
+                let do_while = matches!(header, LoopHeader::DoWhile(_));
                 let (condition, initial) = match header {
                     LoopHeader::For {
                         initializer,
@@ -180,21 +228,29 @@ impl Check<'_, '_, '_> {
                     } => (
                         condition,
                         initializer
-                            .as_ref()
+                            .as_mut()
                             .map_or(state, |simple| self.simple(simple, state)),
                     ),
                     LoopHeader::While(condition) | LoopHeader::DoWhile(condition) => {
                         (condition, state)
                     }
                 };
-                let condition = condition.boolean_constant();
-                let repeats = condition != Some(false);
+                if !do_while && self.check_reads(initial) {
+                    evaluation::visit_expression(condition, |value| self.finish(value));
+                }
+                let constant = condition.boolean_constant();
+                let repeats = constant != Some(false);
                 let mut entry = initial;
                 loop {
                     let mut iteration = self.body(body, entry);
                     let mut back = iteration.normal | iteration.take(Exit::Continue(None));
                     if label.is_some() {
                         back |= iteration.take(Exit::Continue(label.clone()));
+                    }
+                    if let LoopHeader::DoWhile(condition) = header
+                        && self.check_reads(back)
+                    {
+                        evaluation::visit_expression(condition, |value| self.finish(value));
                     }
                     if let LoopHeader::For { update, .. } = header {
                         back = self.simple(update, back);
@@ -206,9 +262,9 @@ impl Check<'_, '_, '_> {
                             0
                         };
                     iteration.normal = exit;
-                    if condition != Some(true) {
+                    if constant != Some(true) {
                         iteration.normal |= back;
-                        if !matches!(header, LoopHeader::DoWhile(_)) {
+                        if !do_while {
                             iteration.normal |= initial;
                         }
                     }

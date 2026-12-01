@@ -46,6 +46,42 @@ fn render(body: Body) -> String {
 }
 
 #[test]
+fn straight_line_setup_precedes_its_label_inside_the_same_monitor() {
+    let label = Some("done".to_owned());
+    let mut body = vec![Statement::Synchronized {
+        monitor: Expr::atom("lock"),
+        body: vec![Statement::Block {
+            label: label.clone(),
+            body: vec![
+                call("prepare"),
+                Statement::If {
+                    condition: Expr::atom("skip"),
+                    yes: vec![Statement::Break(label)],
+                    no: vec![],
+                },
+                call("consume"),
+            ],
+        }],
+    }];
+    let program = crate::program::Program::new(&[], &[]).unwrap();
+    crate::java::source::effects::narrow(&program, &mut body);
+    let text = render(body);
+    let tokens = [
+        "synchronized (lock)",
+        "prepare();",
+        "done:",
+        "break done;",
+        "consume();",
+    ];
+    assert!(
+        tokens
+            .windows(2)
+            .all(|pair| text.find(pair[0]).unwrap() < text.find(pair[1]).unwrap()),
+        "{text}"
+    );
+}
+
+#[test]
 fn declaration_groups_stay_together_and_separate_from_executable_work() {
     let text = render(vec![
         call("start"),
@@ -63,6 +99,45 @@ fn declaration_groups_stay_together_and_separate_from_executable_work() {
         ),
         "{text}"
     );
+}
+
+#[test]
+fn grouped_initializers_preserve_condition_reads_and_short_circuit_writes() {
+    let value = || Expr::integer(1, JvmType::Int, "1");
+    let local = || binding(L0, "x").expression();
+    let assign = |local, name, value| {
+        Statement::Simple(Simple::Assign {
+            binding: binding(local, name),
+            value: AssignmentValue::Value(value),
+            declaration: false,
+        })
+    };
+    for operand in [local(), Expr::assignment(local(), value(), None)] {
+        let mut body = vec![Statement::If {
+            condition: Expr::logical(
+                true,
+                vec![
+                    Expr::atom("enabled"),
+                    Expr::binary(Operator::Equal, operand, value()),
+                ],
+            ),
+            yes: vec![assign(L0, "x", value()), assign(L1, "y", value())],
+            no: vec![
+                assign(L1, "y", Expr::atom("get").invoke(vec![])),
+                assign(L0, "x", value()),
+            ],
+        }];
+        let result = ValueType {
+            ty: JvmType::Void,
+            name: "void".into(),
+        };
+        assert!(!super::super::choices::place_defaults(
+            &mut body,
+            &result,
+            false,
+            &|_| false
+        ));
+    }
 }
 
 #[test]

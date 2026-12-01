@@ -15,7 +15,7 @@ pub(in crate::java) struct Declaration {
     pub entry: bool,
 }
 
-pub(super) fn place(body: &mut Body, inputs: Declarations) {
+pub(super) fn place(body: &mut Body, inputs: Declarations, simplify: bool) {
     // The bound invocation can read or update parameters. Java 1.3 starts the
     // scope for new constructor locals immediately after that first statement.
     let entry = usize::from(matches!(
@@ -61,6 +61,8 @@ pub(super) fn place(body: &mut Body, inputs: Declarations) {
         declarations[scope].push((statement, declaration));
     }
     let mut apply = Apply {
+        uses: scan.uses,
+        simplify,
         assignments,
         declarations,
         scope: 1,
@@ -70,6 +72,7 @@ pub(super) fn place(body: &mut Body, inputs: Declarations) {
 
 #[derive(Clone)]
 struct LocalUse {
+    reads_bits: bool,
     starts_with_assignment: bool,
     first_occurrence: (usize, usize),
     common_scope: usize,
@@ -86,12 +89,14 @@ struct Scan {
 }
 
 impl Scan {
-    fn local(&mut self, local: LocalId, scope: usize, assignment: bool) {
+    fn local(&mut self, local: LocalId, scope: usize, assignment: bool, reads_bits: bool) {
         let facts = self.uses[local].get_or_insert_with(|| LocalUse {
+            reads_bits: false,
             starts_with_assignment: assignment,
             first_occurrence: (scope, self.scopes[scope].statement),
             common_scope: scope,
         });
+        facts.reads_bits |= reads_bits;
         let mut left = facts.common_scope;
         let mut right = scope;
         while left != right {
@@ -109,7 +114,7 @@ trait Visitor {
     fn enter(&mut self, parent: usize, insertable: bool) -> usize;
     fn statement(&mut self, _index: usize, _scope: usize) {}
     fn simple(&mut self, _value: &mut Simple, _scope: usize) {}
-    fn expression(&mut self, _value: &mut Expr, _scope: usize) {}
+    fn expression(&mut self, _value: &mut Expr, _scope: usize, _test: bool) {}
     fn finish(&mut self, _body: &mut Body, _scope: usize) {}
 }
 impl Visitor for Scan {
@@ -134,17 +139,21 @@ impl Visitor for Scan {
         } = value
         {
             // The initializer runs before the new binding takes its value.
-            self.expression(value, scope);
-            self.local(binding.local, scope, true);
+            self.expression(value, scope, false);
+            self.local(binding.local, scope, true, false);
         } else {
-            evaluation::simple_accesses(value, |local| self.local(local, scope, false));
+            evaluation::simple_accesses(value, |local, bits| self.local(local, scope, false, bits));
         }
     }
-    fn expression(&mut self, value: &mut Expr, scope: usize) {
-        evaluation::expression_accesses(value, |local| self.local(local, scope, false));
+    fn expression(&mut self, value: &mut Expr, scope: usize, test: bool) {
+        evaluation::expression_accesses(value, test, |local, bits| {
+            self.local(local, scope, false, bits)
+        });
     }
 }
 struct Apply {
+    uses: IdVec<LocalId, Option<LocalUse>>,
+    simplify: bool,
     assignments: IdVec<LocalId, bool>,
     declarations: Vec<Vec<(usize, Declaration)>>,
     scope: usize,
@@ -158,10 +167,20 @@ impl Visitor for Apply {
     fn simple(&mut self, value: &mut Simple, _scope: usize) {
         if let Simple::Assign {
             binding,
-            value: AssignmentValue::Value(_),
+            value: AssignmentValue::Value(value),
             declaration,
         } = value
         {
+            // The final source tree can use a raw copy when every read tests
+            // zero/nonzero. Value escapes and compound updates keep the projection.
+            if self.simplify
+                && binding.ty == crate::classfile::JvmType::Boolean
+                && self.uses[binding.local]
+                    .as_ref()
+                    .is_some_and(|usage| !usage.reads_bits)
+            {
+                super::source::remove_truth_projection(value);
+            }
             *declaration = std::mem::take(&mut self.assignments[binding.local]);
         }
     }
@@ -200,10 +219,10 @@ fn walk(body: &mut Body, scope: usize, visitor: &mut impl Visitor) {
         match statement {
             Statement::Simple(value) => visitor.simple(value, scope),
             Statement::Return(Some(value)) => {
-                visitor.expression(value, scope);
+                visitor.expression(value, scope, false);
             }
-            Statement::Throw(value) => visitor.expression(&mut value.value, scope),
-            Statement::If { condition, .. } => visitor.expression(condition, scope),
+            Statement::Throw(value) => visitor.expression(&mut value.value, scope, false),
+            Statement::If { condition, .. } => visitor.expression(condition, scope, true),
             Statement::Loop { header, body, .. } => {
                 match header {
                     LoopHeader::For {
@@ -215,23 +234,23 @@ fn walk(body: &mut Body, scope: usize, visitor: &mut impl Visitor) {
                         if let Some(initializer) = initializer {
                             visitor.simple(initializer, inner);
                         }
-                        visitor.expression(condition, inner);
+                        visitor.expression(condition, inner, true);
                         nested(body, inner, visitor);
                         visitor.simple(update, inner);
                     }
                     LoopHeader::While(condition) => {
-                        visitor.expression(condition, scope);
+                        visitor.expression(condition, scope, true);
                         nested(body, scope, visitor);
                     }
                     LoopHeader::DoWhile(condition) => {
                         nested(body, scope, visitor);
-                        visitor.expression(condition, scope);
+                        visitor.expression(condition, scope, true);
                     }
                 }
                 continue;
             }
-            Statement::Switch { value, .. } => visitor.expression(&mut value.value, scope),
-            Statement::Synchronized { monitor, .. } => visitor.expression(monitor, scope),
+            Statement::Switch { value, .. } => visitor.expression(&mut value.value, scope, false),
+            Statement::Synchronized { monitor, .. } => visitor.expression(monitor, scope, false),
             _ => (),
         }
         evaluation::children(statement, |body| nested(body, scope, visitor));

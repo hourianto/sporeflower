@@ -1,7 +1,10 @@
 //! Bind each scheduled operation as lowering inserts it into the source tree.
 //! Preparation closes local storage and discards transient identity evidence.
 use super::{Context, bound};
-use crate::java::{expr::ExprPlanner, syntax::Expr};
+use crate::java::{
+    expr::ExprPlanner,
+    syntax::{Expr, InitializerAccess},
+};
 use crate::{
     Result,
     classfile::JvmType,
@@ -61,9 +64,9 @@ impl<'a, 'b, 'c> Binder<'a, 'b, 'c> {
         super::evaluation::visit_expressions(body, |expression| {
             if let Some(details) = &mut expression.facts.details {
                 if !initializer {
-                    details.publication = None;
+                    details.initializer_access = None;
                 }
-                if details.throws.is_empty() && details.publication.is_none() {
+                if details.throws.is_empty() && details.initializer_access.is_none() {
                     expression.facts.details = None;
                 }
             }
@@ -326,7 +329,7 @@ impl<'a, 'b, 'c> Binder<'a, 'b, 'c> {
                 .facts
                 .details
                 .get_or_insert_with(Default::default)
-                .publication = Some((member, own_receiver));
+                .initializer_access = Some(InitializerAccess::Publication(member, own_receiver));
         }
         Ok(bound::Simple::Expression(expression))
     }

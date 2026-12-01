@@ -443,7 +443,6 @@ pub(super) fn render(
     let program = cx.program;
     let types = cx.types;
     let ir = prepared.ir();
-    relax_early_reads(cx, ir);
     let mut calls: Vec<_> = Delegation::reachable(ir).collect();
     ensure!(
         calls.iter().all(|call| ir.aliases_this(call.receiver)),
@@ -498,60 +497,6 @@ pub(super) fn render(
     }
 
     carrier::render(cx, prepared.into_ir(), member, call, default_fields)
-}
-
-/// A JVM constructor may read the field's default before assigning it. Keep
-/// those reads and relax final when an earlier assignment in the block does
-/// not establish Java's definite-assignment requirement.
-fn relax_early_reads(cx: &EmissionContext<'_, '_>, ir: &MethodIr) {
-    for block in ir.reachable_blocks() {
-        let body = &ir.blocks[block];
-        let mut assigned = HashSet::default();
-        for statement in body.statements.iter().map(Some).chain([None]) {
-            let mut roots = Vec::new();
-            if let Some(statement) = statement {
-                crate::ir::scheduled::for_each_statement_root(statement, |root| roots.push(root));
-            } else {
-                roots.extend(
-                    body.terminator
-                        .operands()
-                        .into_iter()
-                        .map(ValueUse::Reference),
-                );
-            }
-            for value in roots
-                .into_iter()
-                .flat_map(|root| crate::ir::scheduled::values(ir, root).operations())
-            {
-                if let ValueKind::Field {
-                    field,
-                    receiver: Some(receiver),
-                } = &ir.values[value].kind
-                    && ir.aliases_this(*receiver)
-                    && let Some(id) =
-                        cx.program
-                            .resolve_field(&field.owner, &field.name, &field.descriptor)
-                    && id.class == cx.types.owner
-                    && cx.retains_final(id)
-                    && !assigned.contains(&id)
-                {
-                    cx.relax_final(id);
-                }
-            }
-            if let Some(Statement::PutField {
-                field,
-                receiver: Some(receiver),
-                ..
-            }) = statement
-                && ir.aliases_this(*receiver)
-                && let Some(id) =
-                    cx.program
-                        .resolve_field(&field.owner, &field.name, &field.descriptor)
-            {
-                assigned.insert(id);
-            }
-        }
-    }
 }
 
 fn render_direct(

@@ -185,12 +185,22 @@ fn source_final_policy_preserves_publications_and_expressible_finals() {
         &[PathBuf::from("tests/fixtures/java/FinalContexts.java")],
         &original,
     );
-    for class in ["FinalMethodWriter", "FinalRepeated", "FinalLoop"] {
+    for class in [
+        "FinalMethodWriter",
+        "FinalRepeated",
+        "FinalLoop",
+        "FinalHandlerRead",
+    ] {
         patch_final(&original.join(format!("{class}.class")), false);
     }
     let expected = crate::common::execute(&original, "FinalContexts");
     crate::common::decompile(&original, &source);
-    for class in ["FinalMethodWriter", "FinalRepeated", "FinalLoop"] {
+    for class in [
+        "FinalMethodWriter",
+        "FinalRepeated",
+        "FinalLoop",
+        "FinalHandlerRead",
+    ] {
         let text = fs::read_to_string(source.join(format!("{class}.java"))).unwrap();
         assert!(!text.contains("final int value"), "{text}");
     }

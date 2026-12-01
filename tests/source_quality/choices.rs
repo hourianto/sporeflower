@@ -127,6 +127,15 @@ fn storage_ladders_preserve_mutation_and_handler_snapshots() {
 fn local_defaults_precede_guarded_overrides_and_caught_producers() {
     for stripped in [false, true] {
         let source = fixture(stripped).source("QualityChoices");
+        let scales = method(source, "groupedScales");
+        assert_absent(scales, "else");
+        for literal in [" = 1.0F;", " = Float.POSITIVE_INFINITY;"] {
+            assert!(
+                scales.find(literal).unwrap() < scales.find("if (").unwrap(),
+                "{scales}"
+            );
+        }
+        assert_contains(method(source, "groupedLadder"), "else if (");
         let branch = method(source, "branchDefault");
         assert_eq!(branch.matches(" = 4;").count(), 1, "{branch}");
         assert!(

@@ -10,10 +10,13 @@ const MAX_RETURN_CHOICE_NODES: usize = 24;
 pub(super) fn place_defaults(
     body: &mut bound::Body,
     result: &bound::ValueType,
+    enclosing_branch: bool,
     observed: &dyn Fn(crate::ir::LocalId) -> bool,
 ) -> bool {
     let mut output = Vec::new();
     let mut changed = false;
+    // Inserting stores ahead of a sole nested decision would split an else-if ladder.
+    let keep_ladder = enclosing_branch && body.len() == 1;
     for mut statement in std::mem::take(body) {
         if let bound::Statement::Block {
             label: Some(label),
@@ -26,7 +29,17 @@ pub(super) fn place_defaults(
         let candidate = owns_ladder(&statement, result)
             .then(|| ladder_default(&statement))
             .flatten();
-        if let Some((local, value)) = candidate
+        if !keep_ladder
+            && let bound::Statement::If { condition, yes, no } = &mut statement
+            && let Some(invert) = grouped_defaults(condition, yes, no, observed)
+        {
+            if invert {
+                *condition = condition.clone().negated_test();
+                std::mem::swap(yes, no);
+            }
+            output.append(no);
+            changed = true;
+        } else if let Some((local, value)) = candidate
             // Pruning uses a partial equivalence test, not general expression
             // equality. Select only defaults that it can recognize again.
             && super::normalize::same_value(&value, &value)
@@ -73,6 +86,65 @@ pub(super) fn place_defaults(
     }
     *body = output;
     changed
+}
+
+/// Literal defaults can precede the test when the other arm overwrites every
+/// destination before an old value is read or exposed to an exception handler.
+fn grouped_defaults(
+    condition: &mut Expr,
+    yes: &mut bound::Body,
+    no: &mut bound::Body,
+    observed: &dyn Fn(crate::ir::LocalId) -> bool,
+) -> Option<bool> {
+    if yes.is_empty() || no.is_empty() || yes.len() == 1 && no.len() == 1 {
+        return None;
+    }
+    let defaults = |arm: &bound::Body| {
+        arm.iter()
+            .map(|statement| {
+                let (local, value) = local_assignment(statement)?;
+                (value.facts.floating_literal
+                    || value.integer_value().is_some()
+                    || matches!(
+                        value.kind,
+                        BoundExpression::Boolean(_) | BoundExpression::Null
+                    ))
+                .then_some(local)
+            })
+            .collect::<Option<std::collections::BTreeSet<_>>>()
+            .filter(|locals| locals.len() == arm.len())
+    };
+    let (mut pending, overrides, invert) = match (defaults(yes), defaults(no)) {
+        (Some(pending), None) => (pending, no, true),
+        (None, Some(pending)) => (pending, yes, false),
+        _ => return None,
+    };
+    let mut observers = pending.iter().filter(|&&local| observed(local)).count();
+    let mut effects = evaluation::effects(condition);
+    if effects.writes.keys().any(|local| pending.contains(local)) {
+        return None;
+    }
+    for statement in overrides {
+        let bound::Statement::Simple(simple) = statement else {
+            return None;
+        };
+        evaluation::simple(simple, &mut effects);
+        if effects.throws && observers != 0
+            || effects.reads.keys().any(|local| pending.contains(local))
+        {
+            return None;
+        }
+        if let Some((local, _)) = local_assignment(statement)
+            && pending.remove(&local)
+        {
+            observers -= usize::from(observed(local));
+            if pending.is_empty() {
+                return Some(invert);
+            }
+        }
+        effects = evaluation::Effects::default();
+    }
+    None
 }
 
 /// A default belongs before a decision when every override immediately leaves
@@ -176,17 +248,23 @@ fn closed_overrides(
     Some(writes)
 }
 
+fn local_assignment(statement: &bound::Statement) -> Option<(crate::ir::LocalId, &Expr)> {
+    match statement {
+        bound::Statement::Simple(bound::Simple::Assign {
+            binding,
+            value: bound::AssignmentValue::Value(value),
+            declaration: false,
+        }) => Some((binding.local, value)),
+        _ => None,
+    }
+}
+
 fn assignment_tree(statement: &bound::Statement, local: crate::ir::LocalId) -> Option<usize> {
     match statement {
         bound::Statement::If { yes, no, .. } if yes.len() == 1 && no.len() == 1 => {
             Some(assignment_tree(&yes[0], local)? + assignment_tree(&no[0], local)?)
         }
-        bound::Statement::Simple(bound::Simple::Assign {
-            binding,
-            value: bound::AssignmentValue::Value(_),
-            declaration: false,
-        }) if binding.local == local => Some(1),
-        _ => None,
+        _ => (local_assignment(statement)?.0 == local).then_some(1),
     }
 }
 
@@ -204,12 +282,7 @@ fn ladder_default(statement: &bound::Statement) -> Option<(crate::ir::LocalId, E
             };
             ladder_default(branch)
         }
-        bound::Statement::Simple(bound::Simple::Assign {
-            binding,
-            value: bound::AssignmentValue::Value(value),
-            ..
-        }) => Some((binding.local, value.clone())),
-        _ => None,
+        _ => local_assignment(statement).map(|(local, value)| (local, value.clone())),
     }
 }
 

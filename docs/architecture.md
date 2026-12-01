@@ -178,9 +178,12 @@ See `src/structure/finally/`,
 Java type rules depend on the expression that will actually be emitted. Binding
 therefore owns conversions and overload selection, including conditional
 expressions and narrow storage. `ir::type_facts::CanonicalBooleans` combines an
-inductive whole-application check (for closed applications) with an intra-method
-fallback for partial inputs or JARs that store non-`0`/`1` integers in `Z` slots,
-preserving exact-one equality and bitwise operations when a producer is unverified.
+inductive whole-application check (for closed applications) with local proofs
+for individual values. In an open application, a call to a single known
+application method can use a cached proof of that method's return values.
+After source simplification, a local used only for truth tests can also omit
+conversion to `0` or `1`. Exact-one comparisons and bitwise operations retain
+the distinction for unverified values.
 Integer writes to Boolean fields, array elements and return slots use the JVM's
 low-bit conversion. A diagnostic identifies raw literals whose bits a legacy
 VM could retain, or a call argument that Java must normalize to a Boolean.
@@ -188,8 +191,9 @@ The text writer has no program-analysis context and must not make these decision
 
 Lowering constructs bound source directly, retaining local identities, apparent
 Java types, literal values, local Boolean proofs and explicit conversions. Temporary
-identity supports declaration placement; field-publication facts support final-field
-checks. Static initializers retain publication identities for declaration recovery;
+identity supports declaration placement. The final-field check follows reads of
+the constructor receiver and field writes through the same structured flow.
+Static initializers retain publication identities for declaration recovery;
 binding clears them from other bodies before source simplification.
 Local writes retain one target across assignment, compound and increment forms.
 Final simplification works on these trees without consulting bytecode or

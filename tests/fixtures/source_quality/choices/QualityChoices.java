@@ -82,6 +82,51 @@ public class QualityChoices {
         return input > 0;
     }
 
+    static float groupedScales(boolean enabled, int input) {
+        float x, y;
+        if (enabled) {
+            y = observe(input + 1);
+            x = observe(input);
+        } else {
+            x = 1.0F;
+            y = Float.POSITIVE_INFINITY;
+        }
+        return x * 10 + y;
+    }
+
+    static int observedGroup(boolean enabled, int input) {
+        int x = 7, y = 8;
+        for (int i = 0; i < input; i++) {
+            try {
+                if (enabled) {
+                    x = observe(i + 1);
+                    y = 24 / i;
+                } else {
+                    x = 1;
+                    y = 2;
+                }
+            } catch (ArithmeticException expected) {
+                observe(x * 10 + y);
+            }
+        }
+        return x * 10 + y;
+    }
+
+    static int groupedLadder(int input) {
+        int x, y;
+        if (input < 0) {
+            x = observe(4);
+            y = observe(5);
+        } else if (input == 0) {
+            x = 1;
+            y = 2;
+        } else {
+            x = observe(8);
+            y = observe(9);
+        }
+        return x * 10 + y;
+    }
+
     static boolean widePredicate(int input) {
         boolean result;
         if (checked(input) || checked(input + 1) || checked(input + 2) || checked(input + 3) || checked(input + 4) || checked(input + 5) || checked(input + 6) || checked(input + 7) || checked(input + 8) || checked(input + 9) || checked(input + 10) || checked(input + 11) || checked(input + 12) || checked(input + 13) || checked(input + 14) || checked(input + 15)) {
@@ -307,6 +352,9 @@ public class QualityChoices {
                 System.out.println(compoundRule(flags % 3, enabled, first ? 2 : 0, second ? 0 : 1, input, input + 2, 4));
                 System.out.println(changedSelector(input, 3));
                 System.out.println(caughtDefault(first, second, input));
+                System.out.println(groupedScales(first, input));
+                System.out.println(observedGroup(first, input));
+                System.out.println(groupedLadder(input));
                 System.out.println(changedDefault(first, second, input));
                 System.out.println(branchDefault(first, second));
                 System.out.println(conditionalDefault(first, second, input));

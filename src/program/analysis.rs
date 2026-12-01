@@ -46,6 +46,7 @@ pub(super) struct Analyses {
     initialization: OnceLock<InitializationPlan>,
     inspection: OnceLock<InitializationPlan>,
     canonical_booleans: OnceLock<bool>,
+    boolean_returns: RwLock<HashMap<MemberId, bool>>,
 }
 
 /// Build outside the lock. A Rayon worker can pick up another task that needs
@@ -95,6 +96,29 @@ impl Program<'_> {
         *self.analyses.canonical_booleans.get_or_init(|| {
             crate::ir::type_facts::all_booleans_canonical(self, MethodScans::Serial)
         })
+    }
+
+    pub(crate) fn canonical_boolean_return(
+        &self,
+        caller: MemberId,
+        kind: crate::ir::InvokeKind,
+        method: &crate::ir::Member,
+    ) -> bool {
+        let Some(target) = self
+            .exact_method(Some(caller.class), kind, method)
+            .filter(|target| {
+                self.is_own(target.class) && self.class(target.class).name == method.owner
+            })
+        else {
+            return false;
+        };
+        let cache = &self.analyses.boolean_returns;
+        if let Some(&known) = cache.read().unwrap().get(&target) {
+            return known;
+        }
+        let known = crate::ir::type_facts::local_boolean_return(self, target).unwrap_or(false);
+        cache.write().unwrap().insert(target, known);
+        known
     }
 
     /// Eagerly compute checked-exception summaries in the current pool;

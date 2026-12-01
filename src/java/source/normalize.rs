@@ -30,13 +30,12 @@ fn normalize(statement: &mut Statement, result: &super::bound::ValueType, tests:
 /// A truth consumer observes nonzero, unlike a stored Boolean or equality
 /// operand. Propagate that context only through truth-preserving constructs;
 /// eager bitwise operands and assignments must retain their original bits.
-pub(super) fn normalize_test(value: &mut Expr) {
-    if let Expression::Prefix(crate::java::syntax::Prefix::Not, inner) = &value.kind
-        && let Expression::Prefix(crate::java::syntax::Prefix::Not, original) = &inner.kind
+pub(in crate::java) fn remove_truth_projection(value: &mut Expr) -> bool {
+    if let Expression::Prefix(Prefix::Not, inner) = &value.kind
+        && let Expression::Prefix(Prefix::Not, original) = &inner.kind
     {
         *value = *original.clone();
-        normalize_test(value);
-        return;
+        return true;
     }
     if let Expression::Conditional(arms) = &value.kind
         && let (Some(yes), Some(no)) = (arms[1].boolean_constant(), arms[2].boolean_constant())
@@ -47,9 +46,13 @@ pub(super) fn normalize_test(value: &mut Expr) {
         } else {
             arms[0].clone().negated_test()
         };
-        normalize_test(value);
-        return;
+        return true;
     }
+    false
+}
+
+pub(super) fn normalize_test(value: &mut Expr) {
+    while remove_truth_projection(value) {}
     match &mut value.kind {
         Expression::Logical { parts, .. } => {
             for part in parts {
@@ -585,6 +588,40 @@ pub(super) fn body(body: &mut Body, result: &super::bound::ValueType) {
         normalize(statement, result, false);
         merge_choice(statement);
     }
+    // Two guards with the same abrupt arm execute that arm once. Keep their
+    // tests in short-circuit order, including calls and assignments.
+    body.dedup_by(|later, earlier| {
+        let (
+            Statement::If {
+                condition: a,
+                yes,
+                no,
+            },
+            Statement::If {
+                condition: b,
+                yes: other,
+                no: rest,
+            },
+        ) = (earlier, later)
+        else {
+            return false;
+        };
+        if !no.is_empty()
+            || !rest.is_empty()
+            || super::completion::can_complete(yes)
+            || !same_arm(yes, other)
+        {
+            return false;
+        }
+        let next = std::mem::replace(b, Expr::boolean(false));
+        if let Expression::Logical { and: false, parts } = &mut a.kind {
+            parts.push(next);
+        } else {
+            let first = std::mem::replace(a, Expr::boolean(false));
+            *a = Expr::logical(false, vec![first, next]);
+        }
+        true
+    });
     overwritten_initializers(body);
     let mut index = 0;
     while index + 1 < body.len() {
