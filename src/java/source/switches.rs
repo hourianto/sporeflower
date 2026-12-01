@@ -8,6 +8,24 @@ use super::{
 
 use super::normalize::same_value;
 
+/// Falling out of the last arm and taking the unmatched-key path both
+/// complete the switch. Keep all explicit outward transfers and case keys.
+pub(super) fn finish(label: &mut Option<String>, cases: &mut Vec<Case>) {
+    if cases.last().is_some_and(|case| {
+        case.default && case.keys.is_empty() && (case.body.is_empty()
+            || matches!(case.body.as_slice(), [Statement::Break(target)] if target.is_none() || target == label))
+    }) {
+        cases.pop();
+    }
+    if label.is_some()
+        && !cases
+            .iter()
+            .any(|case| super::completion::transfers_to(&case.body, label, false, false))
+    {
+        *label = None;
+    }
+}
+
 pub(super) fn group(cases: &mut Vec<Case>) {
     // A final fallthrough into an empty switch exit has the same continuation
     // as an explicit break. Settle that continuation before grouping arms.

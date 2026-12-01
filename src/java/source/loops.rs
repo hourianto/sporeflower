@@ -84,7 +84,6 @@ pub(super) fn present_statement(
         }
         outward.extend(exit);
     }
-    present_tail_filter(&mut body, &label);
     if let Some(once) = trivial_repetition(&header, accesses)
         && (!once
             || !super::completion::targets_loop(&body, &label, false)
@@ -214,67 +213,14 @@ fn redirect(body: &mut Body, from: &Option<String>, to: &Option<String>, bare: b
     needs_label
 }
 
-pub(super) fn prepare_body(body: &mut Body, label: &Option<String>) {
-    remove_tail_continues(body, label);
-    present_tail_filter(body, label);
-}
-
 fn continues_here(arm: &[Source], label: &Option<String>) -> bool {
     matches!(arm.last(), Some(Source::Continue(target)) if target.is_none() || target == label)
-}
-
-/// The loop's lexical tail falls through to precisely the same update/condition
-/// as a continue. Keep short, flat alternatives together instead of inventing a
-/// skip guard. Large or nested suffixes still benefit from the early continue.
-fn present_tail_filter(body: &mut Body, label: &Option<String>) {
-    let Some(index) = body.iter().rposition(|statement| {
-        matches!(statement, Source::If { yes, no, .. }
-            if no.is_empty()
-                && continues_here(yes, label)
-                && short_flat_tail(&yes[..yes.len() - 1]))
-    }) else {
-        return;
-    };
-    let tail = &body[index + 1..];
-    if tail.is_empty() || !short_flat_tail(tail) {
-        return;
-    }
-    let tail = body.split_off(index + 1);
-    let Source::If {
-        condition, mut yes, ..
-    } = body.pop().unwrap()
-    else {
-        unreachable!()
-    };
-    yes.pop();
-    let (condition, yes, no) = alternatives(condition, yes, tail);
-    body.push(Source::If { condition, yes, no });
-}
-
-fn alternatives(condition: Expr, yes: Body, no: Body) -> (Expr, Body, Body) {
-    if yes.is_empty() {
-        (condition.negated_test(), no, Vec::new())
-    } else {
-        (condition, yes, no)
-    }
-}
-
-fn short_flat_tail(body: &[Source]) -> bool {
-    body.len() <= 4
-        && body
-            .iter()
-            .enumerate()
-            .all(|(index, statement)| match statement {
-                Source::Simple(_) => true,
-                Source::Break(_) | Source::Return(_) | Source::Throw(_) => index + 1 == body.len(),
-                _ => false,
-            })
 }
 
 /// Normal completion already takes the owning loop's update/condition edge.
 /// Only lexical tails share that edge. A finally may override a pending exit,
 /// and nested loops or switch arms have their own fallthrough destinations.
-fn remove_tail_continues(body: &mut Body, label: &Option<String>) {
+pub(super) fn remove_tail_continues(body: &mut Body, label: &Option<String>) {
     if continues_here(body, label) {
         body.pop();
     }

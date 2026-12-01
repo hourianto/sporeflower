@@ -206,7 +206,11 @@ impl Analysis {
         // is no real follow: those terminal arms still belong inside the loop.
         // Topological order alone cannot identify this ownership.
         let postdom = OnceCell::new();
-        for index in 0..result.loops.len() {
+        // An inner loop may own exit work only after its enclosing loop has
+        // claimed it. Bottom-tested loops often have headers in reverse PC order.
+        let mut order: Vec<_> = (0..result.loops.len()).collect();
+        order.sort_unstable_by_key(|&i| result.dom.preorder[result.loops[i].header]);
+        for index in order {
             let lp = &result.loops[index];
             if lp.exits.len() < 2 {
                 continue;

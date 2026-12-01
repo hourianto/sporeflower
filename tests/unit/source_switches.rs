@@ -147,3 +147,50 @@ fn sorting_keeps_fallthrough_chains_and_the_implicit_final_exit_in_place() {
     let labels: Vec<_> = cases.iter().map(|case| case.keys.as_slice()).collect();
     assert_eq!(labels, [&[2, 7][..], &[11], &[9], &[3], &[1], &[], &[-1]]);
 }
+
+#[test]
+fn terminal_default_releases_only_its_own_exit_label() {
+    fn arm(default: bool, keys: Vec<i32>, body: Vec<Statement>) -> Case {
+        Case {
+            keys,
+            default,
+            scoped: false,
+            body,
+        }
+    }
+    for (keys, target, kept) in [
+        (vec![], None, false),
+        (vec![], Some("owner"), false),
+        (vec![], Some("outer"), true),
+        (vec![7], None, true),
+    ] {
+        let mut label = Some("owner".to_string());
+        let mut cases = vec![
+            arm(false, vec![1], vec![]),
+            arm(
+                true,
+                keys,
+                vec![Statement::Break(target.map(str::to_owned))],
+            ),
+        ];
+        finish(&mut label, &mut cases);
+        assert_eq!(cases.len(), 1 + usize::from(kept));
+        assert!(label.is_none());
+    }
+    let mut label = Some("owner".to_string());
+    let mut cases = vec![
+        arm(true, vec![], vec![]),
+        arm(
+            false,
+            vec![1],
+            vec![Statement::If {
+                condition: Expr::boolean(true),
+                yes: vec![Statement::Break(label.clone())],
+                no: vec![],
+            }],
+        ),
+    ];
+    finish(&mut label, &mut cases);
+    assert_eq!(label.as_deref(), Some("owner"));
+    assert_eq!(cases.len(), 2);
+}

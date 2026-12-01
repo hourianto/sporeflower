@@ -253,6 +253,37 @@ fn inner_guard_completion_stays_outside_when_mismatch_continues_the_outer_loop()
 }
 
 #[test]
+fn nested_search_owns_its_success_return_with_backward_loop_tests() {
+    use FlowEnd::*;
+    let input = graph(vec![
+        Goto(B6),
+        Goto(B4),
+        Branch {
+            then_target: B3,
+            else_target: B4,
+        },
+        Return,
+        Branch {
+            then_target: B2,
+            else_target: B5,
+        },
+        Goto(B6),
+        Branch {
+            then_target: B1,
+            else_target: B7,
+        },
+        Return,
+    ]);
+    let analysis = Analysis::new(&input);
+    let inner = analysis.loop_at[B4].unwrap();
+    let outer = analysis.loop_at[B6].unwrap();
+    assert_eq!(analysis.loops[inner].parent, Some(outer));
+    assert!(analysis.loops[inner].contains(B3));
+    assert!(!analysis.loops[inner].contains(B5));
+    assert!(stackify(&input, &analysis).is_ok());
+}
+
+#[test]
 fn optional_arm_follow_excludes_owned_abrupt_exits() {
     use FlowEnd::*;
     let mut graph = FlowGraph {

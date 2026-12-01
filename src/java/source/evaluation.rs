@@ -159,7 +159,7 @@ fn evaluate(expression: &mut Expr, role: Role, conditional: bool, visitor: &mut 
         }
         Expression::Logical { parts, .. } => {
             for (index, part) in parts.iter_mut().enumerate() {
-                evaluate(part, Role::Value, conditional || index != 0, visitor);
+                evaluate(part, Role::Truth, conditional || index != 0, visitor);
             }
         }
         Expression::Member { receiver, .. } => {
@@ -223,8 +223,13 @@ fn evaluate(expression: &mut Expr, role: Role, conditional: bool, visitor: &mut 
         }
         Expression::Conditional(arms) => {
             evaluate(&mut arms[0], Role::Truth, conditional, visitor);
-            evaluate(&mut arms[1], Role::Value, true, visitor);
-            evaluate(&mut arms[2], Role::Value, true, visitor);
+            let arm_role = if role == Role::Truth {
+                role
+            } else {
+                Role::Value
+            };
+            evaluate(&mut arms[1], arm_role, true, visitor);
+            evaluate(&mut arms[2], arm_role, true, visitor);
         }
         Expression::Concatenation(parts) => {
             // String conversion can invoke user code between operands.

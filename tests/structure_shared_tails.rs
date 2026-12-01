@@ -203,7 +203,7 @@ fn shared_methods(code: Vec<u8>, handlers: &[(usize, usize, usize, usize)]) -> V
     for (name, handlers) in [(5, &[][..]), (8, handlers)] {
         bytes.extend([0, 9, 0, name, 0, 6, 0, 1, 0, 7]);
         bytes.extend(((code.len() + 12 + handlers.len() * 8) as u32).to_be_bytes());
-        bytes.extend([0, 4, 0, 3]);
+        bytes.extend([0, 5, 0, 3]);
         bytes.extend((code.len() as u32).to_be_bytes());
         bytes.extend(&code);
         bytes.extend((handlers.len() as u16).to_be_bytes());
@@ -263,6 +263,80 @@ fn a_wide_switch_keeps_its_shared_call() {
     assert_eq!(
         crate::common::execute(&original, "SharedTailSupport"),
         crate::common::execute(&rebuilt, "SharedTailSupport")
+    );
+}
+
+fn selected_pair() -> Code<'static> {
+    let mut code = Code::default();
+    code.emit(&[0x1a]);
+    let arms = ["a", "b", "c"];
+    code.switch(&arms, "default");
+    for (index, arm) in arms.into_iter().enumerate() {
+        code.label(arm);
+        code.mark(index as u8);
+        code.mark(index as u8 + 1);
+        code.branch(0xa7, "join");
+    }
+    code.label("default");
+    code.emit(&[0x02, 0xac]);
+    code.label("join");
+    code
+}
+
+#[test]
+fn an_escaping_stack_operand_keeps_the_whole_consumer_shared() {
+    let mut code = selected_pair();
+    code.emit(&[0x5c]); // dup2: both stack phis also feed the return expression.
+    let prefix_pc = code.bytes.len() as u32;
+    code.emit(&[0x04, 0x60, 0xb8, 0, 16, 0x60, 0x60, 0xac]);
+    let class = ClassFile::parse(&shared_methods(code.finish(), &[])).unwrap();
+    let method = ir::decompile_method(&class, &class.methods[0]).unwrap();
+    assert_eq!(
+        method
+            .values
+            .iter()
+            .filter(|v| v.pc == prefix_pc
+                && matches!(v.kind, ir::ValueKind::Literal(ir::Literal::Int(1))))
+            .count(),
+        1,
+        "the failed projection duplicated a prefix of the shared operation",
+    );
+}
+
+#[test]
+fn a_consumer_in_a_lazy_choice_is_never_projected_before_its_guard() {
+    let mut code = selected_pair();
+    code.emit(&[0x1b, 0x1a]);
+    code.branch(0xa1, "call"); // if_icmplt
+    code.emit(&[0x58, 0x02]); // drop both operands, skip consume
+    code.branch(0xa7, "return");
+    code.label("call");
+    code.emit(&[0xb8, 0, 16]); // consume both selected operands
+    code.label("return");
+    code.emit(&[0xac]);
+    let work = tempfile::tempdir().unwrap();
+    let original = work.path().join("original");
+    let source = work.path().join("source");
+    let rebuilt = work.path().join("rebuilt");
+    fs::create_dir_all(&original).unwrap();
+    fs::write(
+        original.join("SharedTailCases.class"),
+        shared_methods(code.finish(), &[]),
+    )
+    .unwrap();
+    crate::common::compile(
+        &["tests/fixtures/java/SharedTailSupport.java".into()],
+        &original,
+        None,
+    );
+    crate::common::decompile(&original, &source);
+    crate::common::compile(&crate::common::sources(&source), &rebuilt, None);
+    let expected = crate::common::execute(&original, "SharedTailSupport");
+    let actual = crate::common::execute(&rebuilt, "SharedTailSupport");
+    assert!(
+        expected == actual,
+        "{}",
+        fs::read_to_string(source.join("SharedTailCases.java")).unwrap()
     );
 }
 

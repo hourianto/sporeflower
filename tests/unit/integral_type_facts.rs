@@ -33,7 +33,9 @@ fn a_boolean_return_reached_by_a_jump_checks_both_incoming_values() {
         let classes = [class];
         let program = Program::new(&classes, &[]).unwrap();
         assert_eq!(
-            method_sinks_canonical(&program, MemberId { class: 0, index: 0 }).unwrap(),
+            program
+                .boolean_slots()
+                .canonical(&program, Slot::Return(MemberId { class: 0, index: 0 })),
             canonical
         );
     }

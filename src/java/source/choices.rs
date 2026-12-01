@@ -10,13 +10,12 @@ const MAX_RETURN_CHOICE_NODES: usize = 24;
 pub(super) fn place_defaults(
     body: &mut bound::Body,
     result: &bound::ValueType,
-    enclosing_branch: bool,
     observed: &dyn Fn(crate::ir::LocalId) -> bool,
 ) -> bool {
     let mut output = Vec::new();
     let mut changed = false;
-    // Inserting stores ahead of a sole nested decision would split an else-if ladder.
-    let keep_ladder = enclosing_branch && body.len() == 1;
+    // Hoisting ahead of a sole nested decision would split an else-if ladder.
+    let sole_statement = body.len() == 1;
     for mut statement in std::mem::take(body) {
         if let bound::Statement::Block {
             label: Some(label),
@@ -25,21 +24,25 @@ pub(super) fn place_defaults(
         {
             changed |= place_exit_default(body, label, observed);
         }
-        let summary = evaluation::statement_effects(&mut statement);
-        let candidate = owns_ladder(&statement, result)
-            .then(|| ladder_default(&statement))
-            .flatten();
-        if !keep_ladder
+        if !sole_statement
             && let bound::Statement::If { condition, yes, no } = &mut statement
-            && let Some(invert) = grouped_defaults(condition, yes, no, observed)
+            && place_branch_defaults(condition, yes, no, observed, &mut output)
         {
-            if invert {
+            changed = true;
+            if yes.is_empty() && !no.is_empty() {
                 *condition = condition.clone().negated_test();
                 std::mem::swap(yes, no);
             }
-            output.append(no);
-            changed = true;
-        } else if let Some((local, value)) = candidate
+        }
+        let candidate = owns_ladder(&statement, result)
+            .then(|| ladder_default(&statement))
+            .flatten();
+        if candidate.is_none() && !matches!(statement, bound::Statement::Try { .. }) {
+            output.push(statement);
+            continue;
+        }
+        let summary = evaluation::statement_effects(&mut statement);
+        if let Some((local, value)) = candidate
             // Pruning uses a partial equivalence test, not general expression
             // equality. Select only defaults that it can recognize again.
             && super::normalize::same_value(&value, &value)
@@ -86,65 +89,6 @@ pub(super) fn place_defaults(
     }
     *body = output;
     changed
-}
-
-/// Literal defaults can precede the test when the other arm overwrites every
-/// destination before an old value is read or exposed to an exception handler.
-fn grouped_defaults(
-    condition: &mut Expr,
-    yes: &mut bound::Body,
-    no: &mut bound::Body,
-    observed: &dyn Fn(crate::ir::LocalId) -> bool,
-) -> Option<bool> {
-    if yes.is_empty() || no.is_empty() || yes.len() == 1 && no.len() == 1 {
-        return None;
-    }
-    let defaults = |arm: &bound::Body| {
-        arm.iter()
-            .map(|statement| {
-                let (local, value) = local_assignment(statement)?;
-                (value.facts.floating_literal
-                    || value.integer_value().is_some()
-                    || matches!(
-                        value.kind,
-                        BoundExpression::Boolean(_) | BoundExpression::Null
-                    ))
-                .then_some(local)
-            })
-            .collect::<Option<std::collections::BTreeSet<_>>>()
-            .filter(|locals| locals.len() == arm.len())
-    };
-    let (mut pending, overrides, invert) = match (defaults(yes), defaults(no)) {
-        (Some(pending), None) => (pending, no, true),
-        (None, Some(pending)) => (pending, yes, false),
-        _ => return None,
-    };
-    let mut observers = pending.iter().filter(|&&local| observed(local)).count();
-    let mut effects = evaluation::effects(condition);
-    if effects.writes.keys().any(|local| pending.contains(local)) {
-        return None;
-    }
-    for statement in overrides {
-        let bound::Statement::Simple(simple) = statement else {
-            return None;
-        };
-        evaluation::simple(simple, &mut effects);
-        if effects.throws && observers != 0
-            || effects.reads.keys().any(|local| pending.contains(local))
-        {
-            return None;
-        }
-        if let Some((local, _)) = local_assignment(statement)
-            && pending.remove(&local)
-        {
-            observers -= usize::from(observed(local));
-            if pending.is_empty() {
-                return Some(invert);
-            }
-        }
-        effects = evaluation::Effects::default();
-    }
-    None
 }
 
 /// A default belongs before a decision when every override immediately leaves
@@ -266,6 +210,113 @@ fn assignment_tree(statement: &bound::Statement, local: crate::ir::LocalId) -> O
         }
         _ => (local_assignment(statement)?.0 == local).then_some(1),
     }
+}
+
+/// A speculative initializer should be a value already at hand. Arithmetic
+/// and other computations belong to the path that originally evaluated them.
+fn plain_default(statement: &bound::Statement) -> bool {
+    local_assignment(statement).is_some_and(|(_, value)| {
+        value.integer_value().is_some()
+            || matches!(
+                value.kind,
+                BoundExpression::Atom(_)
+                    | BoundExpression::Local { .. }
+                    | BoundExpression::Null
+                    | BoundExpression::Boolean(_)
+            )
+    })
+}
+
+/// Move shared leading stores in order. Move a whole remaining default arm
+/// only when its stores are available across the guard and each destination
+/// is definitely overwritten before the other path can observe the old value.
+fn place_branch_defaults(
+    condition: &mut Expr,
+    yes: &mut bound::Body,
+    no: &mut bound::Body,
+    observed: &dyn Fn(crate::ir::LocalId) -> bool,
+    output: &mut bound::Body,
+) -> bool {
+    if yes.is_empty() || no.is_empty() {
+        return false;
+    }
+    let guard = std::cell::LazyCell::new(|| evaluation::effects(condition));
+    let movable = |local, value: &Expr| {
+        let moving = evaluation::effects(&mut value.clone());
+        !guard.reads.contains_key(&local)
+            && !guard.writes.contains_key(&local)
+            && !(guard.throws && observed(local))
+            && moving.discardable()
+            && moving.commutes(&guard)
+    };
+    let common = yes
+        .iter()
+        .zip(&*no)
+        .take_while(|(a, b)| {
+            local_assignment(a).zip(local_assignment(b)).is_some_and(
+                |((id, value), (other, rhs))| {
+                    id == other && super::normalize::same_value(value, rhs) && movable(id, value)
+                },
+            )
+        })
+        .count();
+    output.extend(yes.drain(..common));
+    no.drain(..common);
+
+    let defaults = |arm: &bound::Body, other: &bound::Body| {
+        !arm.is_empty()
+            && other.len() > 1
+            && arm.len() <= other.len()
+            && arm.iter().all(plain_default)
+    };
+    let taken = match (defaults(yes, no), defaults(no, yes)) {
+        (true, false) => (yes, no),
+        (false, true) => (no, yes),
+        _ => return common != 0,
+    };
+    let (arm, other) = taken;
+    let mut crossed = evaluation::Effects::default();
+    let mut items = other.iter_mut().enumerate();
+    let mut redundant = Vec::new();
+    for assignment in arm.iter() {
+        let (local, value) = local_assignment(assignment).unwrap();
+        if !movable(local, value) {
+            return common != 0;
+        }
+        loop {
+            let Some((index, item)) = items.next() else {
+                return common != 0;
+            };
+            let write = local_assignment(item);
+            let overwrite = write.is_some_and(|(id, _)| id == local);
+            // Keep authored groups with different write order in their arms.
+            if arm.len() > 1 && !overwrite {
+                return common != 0;
+            }
+            if overwrite
+                && write.is_some_and(|(_, rhs)| super::normalize::same_value(value, rhs))
+                && !crossed.writes.contains_key(&local)
+                && evaluation::effects(&mut value.clone()).commutes(&crossed)
+            {
+                redundant.push(index);
+            }
+            let bound::Statement::Simple(simple) = item else {
+                return common != 0;
+            };
+            evaluation::simple(simple, &mut crossed);
+            if crossed.reads.contains_key(&local) || crossed.throws && observed(local) {
+                return common != 0;
+            }
+            if overwrite {
+                break;
+            }
+        }
+    }
+    output.append(arm);
+    for index in redundant.into_iter().rev() {
+        other.remove(index);
+    }
+    true
 }
 
 fn ladder_default(statement: &bound::Statement) -> Option<(crate::ir::LocalId, Expr)> {

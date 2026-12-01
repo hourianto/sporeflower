@@ -256,19 +256,8 @@ impl CodeWriter {
             Statement::Switch {
                 label,
                 value,
-                mut cases,
+                cases,
             } => {
-                // An unmatched key already exits here. Dropping a terminal,
-                // empty default also preserves fallthrough from the prior case.
-                if cases.last().is_some_and(|case| {
-                    case.default
-                        && case.keys.is_empty()
-                        && (case.body.is_empty()
-                            || matches!(case.body.as_slice(),
-                        [Statement::Break(target)] if target.is_none() || target == &label))
-                }) {
-                    cases.pop();
-                }
                 self.open(format!(
                     "{}switch ({}) {{",
                     prefix(&label),

@@ -68,6 +68,44 @@ public class LoopPresentation {
         return false;
     }
 
+    static int searchGroup(int[][] keys, int[] groups, int wanted) {
+        for (int i = 0; i < keys.length; i++) {
+            for (int j = 0; j < keys[i].length; j++) {
+                if (keys[i][j] == wanted || ((effect(keys[i][j]) == 21 ||
+                        effect(keys[i][j]) == 22) && keys[i][j] == -wanted)) {
+                    return groups[i];
+                }
+            }
+        }
+        return -1;
+    }
+
+    static int searchOutcome(int[] keys, int wanted, int mode) {
+        synchronized (lock) {
+            for (int i = 0; i < keys.length; i++) {
+                if (effect(keys[i]) == wanted) {
+                    if (effect(mode) == 1) return 7;
+                    if (effect(mode) == 2) return 9;
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    static int searchAction(int[] keys, int wanted) {
+        for (int i = 0; i < keys.length; i++) {
+            if (keys[i] != wanted) continue;
+            if (effect(i) == 1) {
+                effect(7);
+                return i;
+            }
+            effect(9);
+            return i;
+        }
+        return -1;
+    }
+
     static int alternativeTail(int limit) {
         int total = 0;
         for (int i = 0; i < limit; i = effect(i + 1)) {
@@ -429,7 +467,16 @@ public class LoopPresentation {
         System.out.println(count(values) + ":" + flags(new boolean[] {false, true, true, false}));
         System.out.println(largerGuard(values) + ":" + compoundGuard(new int[] {-1, 0, 3, 8}) + ":" + trace);
         System.out.println(floatingTail(new double[] {Double.NaN, Double.NEGATIVE_INFINITY, -0.0, 0.0, 1.0, Double.POSITIVE_INFINITY}) + ":" + trace);
+        int[][] keys = {{21, -22}, {22, 23}};
+        for (int wanted = -23; wanted <= 23; wanted++) {
+            trace = 0;
+            System.out.println(searchGroup(keys, new int[] {7, 9}, wanted) + ":" + trace);
+        }
         for (int limit = 0; limit < 5; limit++) {
+            trace = 0;
+            System.out.println(searchOutcome(new int[] {0, 1, 2, 3}, limit, limit) + ":" + trace);
+            trace = 0;
+            System.out.println(searchAction(new int[] {0, 1, 2, 3}, limit) + ":" + trace);
             trace = 0;
             System.out.println(filteredEffects(limit) + ":" + trace);
             trace = 0;

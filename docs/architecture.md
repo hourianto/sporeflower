@@ -176,10 +176,18 @@ See `src/structure/finally/`,
 
 Java type rules depend on the expression that will actually be emitted. Binding
 therefore owns conversions and overload selection, including conditional
-expressions and narrow storage. `ir::type_facts::CanonicalBooleans` combines an
-inductive whole-application check (for closed applications) with local proofs
-for individual values. In an open application, a call to a single known
-application method can use a cached proof of that method's return values.
+expressions and narrow storage. `ir::boolean_slots` follows integer payloads through Boolean
+fields, individual arguments, virtual implementations and returns. Boolean
+arrays share a slot because references may alias. Local SSA tracks which
+operands can produce values outside 0/1. Only readers of a newly affected
+slot need a second scan. Failed lifts conservatively expose the destinations
+identified in the bytecode. An explicit classpath method's return is checked
+from its body on demand. Ordinary source assumes the Java Boolean contract
+for platform methods whose implementations are absent and assumes that hidden native or
+reflective code does not inject arbitrary bits into private storage.
+Externally writable fields and externally callable parameters of partial
+inputs remain open. Inspection of a partial input relies solely on local
+value definitions, covering hidden raw writers without scanning other methods.
 After source simplification, a local used only for truth tests can also omit
 conversion to `0` or `1`. Exact-one comparisons and bitwise operations retain
 the distinction for unverified values.

@@ -589,7 +589,6 @@ fn other_owned_breaks_and_nested_handler_guards_prevent_exit_factoring() {
             guard(0, Stmt::Return(B300)),
             guard(2, Stmt::Break { target: 3 }),
         ],
-        vec![guard(0, Stmt::Continue { header: B4 }), Stmt::Basic(B100)],
         vec![guard(0, Stmt::Break { target: 3 }), Stmt::Basic(B100)],
         vec![Stmt::TryFinally {
             body: vec![guard(0, Stmt::Return(B300))],
@@ -608,6 +607,38 @@ fn other_owned_breaks_and_nested_handler_guards_prevent_exit_factoring() {
         assert_eq!(format!("{:?}", recovered[0]), before);
         assert_eq!(recovered.len(), 1);
     }
+}
+
+#[test]
+fn a_bare_iteration_guard_does_not_indent_a_nested_decision() {
+    let original = Stmt::Loop {
+        region: 3,
+        header: B4,
+        continuation: Some(B200),
+        body: vec![
+            Stmt::If {
+                condition: Predicate::Atom {
+                    head: B0,
+                    negated: true,
+                },
+                then_body: vec![Stmt::Continue { header: B4 }],
+                else_body: vec![],
+            },
+            Stmt::If {
+                condition: Predicate::Atom {
+                    head: B8,
+                    negated: false,
+                },
+                then_body: vec![Stmt::Basic(B100), Stmt::Return(B300)],
+                else_body: vec![Stmt::Basic(B101), Stmt::Return(B301)],
+            },
+        ],
+    };
+    let recovered = fold(original.clone());
+    assert!(matches!(&recovered[..], [Stmt::Loop { body, .. }]
+        if matches!(&body[..], [Stmt::If { then_body, .. }, Stmt::If { .. }]
+            if matches!(then_body.as_slice(), [Stmt::Continue { header: B4 }]))));
+    equivalent(&[original], &recovered);
 }
 
 #[test]

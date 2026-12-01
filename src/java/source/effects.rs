@@ -14,7 +14,15 @@ pub(super) fn narrow(program: &Program<'_>, body: &mut Body) {
     let mut result = Vec::with_capacity(body.len());
     for mut statement in std::mem::take(body) {
         super::evaluation::children(&mut statement, |body| narrow(program, body));
-        if let Statement::Block {
+        if let Statement::If { condition, yes, no } = &mut statement
+            && yes.is_empty()
+            && no.is_empty()
+            && super::evaluation::effects(condition).discardable()
+        {
+            continue;
+        } else if let Statement::Switch { label, cases, .. } = &mut statement {
+            super::switches::finish(label, cases);
+        } else if let Statement::Block {
             label: Some(_),
             body,
         } = &mut statement

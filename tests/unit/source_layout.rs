@@ -46,6 +46,23 @@ fn render(body: Body) -> String {
 }
 
 #[test]
+fn an_empty_guard_keeps_only_an_observable_test() {
+    let guard = |condition| Statement::If {
+        condition,
+        yes: vec![],
+        no: vec![],
+    };
+    let mut body = vec![
+        guard(Expr::boolean(false)),
+        guard(Expr::atom("observe").invoke(vec![])),
+    ];
+    let program = crate::program::Program::new(&[], &[]).unwrap();
+    crate::java::source::effects::narrow(&program, &mut body);
+    assert_eq!(body.len(), 1);
+    assert!(render(body).contains("if (observe())"));
+}
+
+#[test]
 fn straight_line_setup_precedes_its_label_inside_the_same_monitor() {
     let label = Some("done".to_owned());
     let mut body = vec![Statement::Synchronized {
@@ -102,7 +119,7 @@ fn declaration_groups_stay_together_and_separate_from_executable_work() {
 }
 
 #[test]
-fn grouped_initializers_preserve_condition_reads_and_short_circuit_writes() {
+fn guarded_initializers_respect_condition_dependencies_and_exceptional_observers() {
     let value = || Expr::integer(1, JvmType::Int, "1");
     let local = || binding(L0, "x").expression();
     let assign = |local, name, value| {
@@ -112,32 +129,175 @@ fn grouped_initializers_preserve_condition_reads_and_short_circuit_writes() {
             declaration: false,
         })
     };
-    for operand in [local(), Expr::assignment(local(), value(), None)] {
+    let compare = |operand| {
+        Expr::logical(
+            true,
+            vec![
+                Expr::atom("enabled"),
+                Expr::binary(Operator::Equal, operand, value()),
+            ],
+        )
+    };
+    for (condition, observed, can_move) in [
+        (compare(local()), false, false),
+        (
+            compare(Expr::assignment(local(), value(), None)),
+            false,
+            false,
+        ),
+        (Expr::atom("enabled"), true, false),
+        (Expr::atom("enabled"), false, true),
+    ] {
         let mut body = vec![Statement::If {
-            condition: Expr::logical(
-                true,
-                vec![
-                    Expr::atom("enabled"),
-                    Expr::binary(Operator::Equal, operand, value()),
-                ],
-            ),
-            yes: vec![assign(L0, "x", value()), assign(L1, "y", value())],
+            condition,
+            yes: vec![assign(L0, "x", value())],
             no: vec![
                 assign(L1, "y", Expr::atom("get").invoke(vec![])),
                 assign(L0, "x", value()),
             ],
         }];
+        body.push(call("finish"));
         let result = ValueType {
             ty: JvmType::Void,
             name: "void".into(),
         };
-        assert!(!super::super::choices::place_defaults(
-            &mut body,
-            &result,
-            false,
-            &|_| false
-        ));
+        assert_eq!(
+            super::super::choices::place_defaults(&mut body, &result, &|id| id == L0 && observed),
+            can_move
+        );
     }
+    let y = || binding(L1, "y").expression();
+    let result = ValueType {
+        ty: JvmType::Void,
+        name: "void".into(),
+    };
+    for (condition, movable) in [
+        (Expr::atom("enabled"), true),
+        (compare(Expr::assignment(y(), value(), None)), false),
+    ] {
+        let mut body = vec![
+            Statement::If {
+                condition,
+                yes: vec![assign(L0, "x", y())],
+                no: vec![
+                    assign(L1, "y", value()),
+                    assign(L0, "x", y()),
+                    call("after"),
+                ],
+            },
+            call("finish"),
+        ];
+        assert_eq!(
+            super::super::choices::place_defaults(&mut body, &result, &|_| false),
+            movable
+        );
+        let text = render(body);
+        assert_eq!(text.matches("x = y;").count(), 2, "{text}");
+    }
+}
+
+#[test]
+fn guarded_defaults_keep_later_reads_and_reassignments_in_order() {
+    let store = |value| {
+        Statement::Simple(Simple::Assign {
+            binding: binding(L0, "x"),
+            value: AssignmentValue::Value(Expr::integer(value, JvmType::Int, value.to_string())),
+            declaration: false,
+        })
+    };
+    let read = || {
+        Statement::Simple(Simple::Expression(
+            Expr::atom("observe").invoke(vec![binding(L0, "x").expression()]),
+        ))
+    };
+    let mut body = vec![
+        Statement::If {
+            condition: Expr::atom("enabled"),
+            yes: vec![store(9)],
+            no: vec![store(3), read(), store(9), read()],
+        },
+        call("finish"),
+    ];
+    let result = ValueType {
+        ty: JvmType::Void,
+        name: "void".into(),
+    };
+    assert!(super::super::choices::place_defaults(
+        &mut body,
+        &result,
+        &|_| true
+    ));
+    let text = render(body);
+    assert_eq!(text.matches("x = 9;").count(), 2, "{text}");
+    assert!(
+        text.contains(
+            "x = 3;\n            observe(x);\n            x = 9;\n            observe(x);"
+        ),
+        "{text}"
+    );
+}
+
+#[test]
+fn simultaneous_defaults_require_independent_overwrites_in_order() {
+    let store = |id, name, value| {
+        Statement::Simple(Simple::Assign {
+            binding: binding(id, name),
+            value: AssignmentValue::Value(value),
+            declaration: false,
+        })
+    };
+    let x = || binding(L0, "x").expression();
+    let y = || binding(L1, "y").expression();
+    let zero = || Expr::integer(0, JvmType::Int, "0");
+    let plus = |v| Expr::binary(Operator::Add, v, Expr::integer(1, JvmType::Int, "1"));
+    for (first, observe_y, can_move) in [
+        (plus(y()), false, false), // First override reads the previous second value.
+        (Expr::atom("get").invoke(vec![]), true, false), // Catch observes y before its overwrite.
+        (Expr::atom("get").invoke(vec![]), false, true),
+    ] {
+        for swapped in [false, true] {
+            let mut yes = vec![store(L0, "x", zero()), store(L1, "y", zero())];
+            let mut no = vec![store(L0, "x", first.clone()), store(L1, "y", plus(x()))];
+            if swapped {
+                std::mem::swap(&mut yes, &mut no);
+            }
+            let mut body = vec![
+                Statement::If {
+                    condition: Expr::atom("enabled"),
+                    yes,
+                    no,
+                },
+                call("finish"),
+            ];
+            let result = ValueType {
+                ty: JvmType::Void,
+                name: "void".into(),
+            };
+            assert_eq!(
+                super::super::choices::place_defaults(&mut body, &result, &|id| id == L1
+                    && observe_y),
+                can_move
+            );
+            assert_eq!(matches!(body[0], Statement::Simple(_)), can_move);
+        }
+    }
+    let mut body = vec![
+        Statement::If {
+            condition: Expr::atom("enabled"),
+            yes: vec![store(L0, "x", plus(plus(y())))],
+            no: vec![call("prepare"), store(L0, "x", zero())],
+        },
+        call("finish"),
+    ];
+    let result = ValueType {
+        ty: JvmType::Void,
+        name: "void".into(),
+    };
+    assert!(!super::super::choices::place_defaults(
+        &mut body,
+        &result,
+        &|_| false
+    ));
 }
 
 #[test]

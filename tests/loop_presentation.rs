@@ -50,6 +50,8 @@ fn loop_forms_preserve_actions_updates_scope_and_continue_ownership() {
         "largerGuard",
         "compoundGuard",
         "matchingTail",
+        "searchGroup",
+        "searchOutcome",
         "alternativeTail",
         "floatingTail",
     ] {
@@ -59,6 +61,8 @@ fn loop_forms_preserve_actions_updates_scope_and_continue_ownership() {
     }
     assert!(method(&text, "count").contains("!= null"), "{text}");
     assert!(method(&text, "alternativeTail").contains("else"), "{text}");
+    let action = method(&text, "searchAction");
+    assert!(action.contains("continue;"), "{action}");
     let large = method(&text, "largeTail");
     assert_eq!(large.matches("if (").count(), 1, "{large}");
     assert_eq!(

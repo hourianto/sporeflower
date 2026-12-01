@@ -2,14 +2,12 @@
 //! and a read of its mutable local are different nodes. Every physical write,
 //! including an embedded conditional assignment, contributes to the local's
 //! range before its Java declaration can become narrower.
+use super::boolean_slots::{BooleanSlots, Slot};
 use super::scheduled::ValueUse;
-use super::{
-    BinaryOp, Literal, LocalId, MethodIr, Statement, Terminator, UpdateTarget, ValueId, ValueKind,
-    scheduled,
-};
+use super::{BinaryOp, Literal, LocalId, MethodIr, Statement, Terminator, ValueKind, scheduled};
 use crate::classfile::{JvmType, MethodDescriptor};
 use crate::index::IdVec;
-use crate::program::{MemberId, MethodScans, Program};
+use crate::program::{MemberId, Program};
 use std::collections::VecDeque;
 
 /// Shared source-value dependencies, before an analysis chooses its seeds or
@@ -81,9 +79,8 @@ impl ValueGraph {
     }
 }
 
-/// Intra-method proof that a scheduled value or local only produces `0`/`1`.
-/// A closed application can also establish canonical incoming slots. For open
-/// inputs, source planning can query independently proved exact callees.
+/// Prove which values and locals can only produce `0` or `1`.
+/// The caller supplies the facts available at storage and call boundaries.
 pub(crate) struct CanonicalBooleans {
     canonical: Vec<bool>,
 }
@@ -92,23 +89,25 @@ impl CanonicalBooleans {
     pub(crate) fn build(
         ir: &MethodIr,
         program: &Program<'_>,
-        trust_z_inputs: bool,
         caller: Option<MemberId>,
+        mut canonical_slot: impl FnMut(Slot) -> bool,
     ) -> Self {
         let mut graph = ValueGraph::new(ir);
         let count = graph.inputs.len();
         let mut canonical = vec![true; count];
         let mut is_and = vec![false; ir.values.len()];
         for (local, &incoming) in graph.incoming.iter_enumerated() {
-            if incoming && !(trust_z_inputs && ir.locals[local].ty == JvmType::Boolean) {
+            if incoming
+                && !(ir.locals[local].ty == JvmType::Boolean
+                    && caller
+                        .zip(ir.locals[local].parameter)
+                        .is_some_and(|(caller, index)| {
+                            canonical_slot(Slot::Argument(caller, index))
+                        }))
+            {
                 canonical[ir.values.len() + local.index()] = false;
             }
         }
-        let trusted_owner = |owner: &str| {
-            program
-                .id(owner)
-                .is_some_and(|id| program.is_own(id) || program.is_bundled(id))
-        };
         for (id, value) in ir.values.iter_enumerated() {
             match &value.kind {
                 ValueKind::Literal(Literal::Int(0 | 1))
@@ -116,18 +115,28 @@ impl CanonicalBooleans {
                 | ValueKind::Alias(_)
                 | ValueKind::InlineAssign { .. }
                 | ValueKind::Select { .. } => {}
-                ValueKind::Field { field, .. }
-                    if trust_z_inputs
-                        && value.ty == JvmType::Boolean
-                        && trusted_owner(&field.owner) => {}
-                ValueKind::ArrayLoad { .. } if trust_z_inputs && value.ty == JvmType::Boolean => {}
-                ValueKind::Call { kind, method, .. }
-                    if value.ty == JvmType::Boolean
-                        && ((trust_z_inputs && trusted_owner(&method.owner))
-                            || caller.is_some_and(|id| {
-                                program.canonical_boolean_return(id, *kind, method)
-                            })) => {}
-                ValueKind::Parameter { .. } if trust_z_inputs && value.ty == JvmType::Boolean => {}
+                ValueKind::Field { field, .. } if value.ty == JvmType::Boolean => {
+                    canonical[id.index()] = canonical_slot(Slot::field(program, field))
+                }
+                ValueKind::ArrayLoad { .. } if value.ty == JvmType::Boolean => {
+                    canonical[id.index()] = canonical_slot(Slot::Array)
+                }
+                ValueKind::Call { kind, method, .. } if value.ty == JvmType::Boolean => {
+                    canonical[id.index()] = BooleanSlots::targets(
+                        program,
+                        caller,
+                        *kind,
+                        method,
+                        None,
+                        &mut canonical_slot,
+                    );
+                }
+                ValueKind::Parameter {
+                    index: Some(index), ..
+                } if value.ty == JvmType::Boolean => {
+                    canonical[id.index()] =
+                        caller.is_some_and(|m| canonical_slot(Slot::Argument(m, *index)));
+                }
                 ValueKind::Phi { inputs, .. } if !inputs.is_empty() => {
                     for input in inputs {
                         graph.require(ir, id.index(), ValueUse::Reference(input.value));
@@ -156,12 +165,7 @@ impl CanonicalBooleans {
                     right,
                     ..
                 } if value.ty == JvmType::Boolean => {
-                    let target_ok = trust_z_inputs
-                        && match target {
-                            UpdateTarget::Field { field, .. } => trusted_owner(&field.owner),
-                            UpdateTarget::Array { .. } => true,
-                        };
-                    if !target_ok {
+                    if !canonical_slot(Slot::target(program, target)) {
                         graph.require(ir, id.index(), ValueUse::Reference(*right));
                     }
                 }
@@ -171,12 +175,7 @@ impl CanonicalBooleans {
                     right,
                     ..
                 } if value.ty == JvmType::Boolean => {
-                    let target_ok = trust_z_inputs
-                        && match target {
-                            UpdateTarget::Field { field, .. } => trusted_owner(&field.owner),
-                            UpdateTarget::Array { .. } => true,
-                        };
-                    if target_ok {
+                    if canonical_slot(Slot::target(program, target)) {
                         graph.require(ir, id.index(), ValueUse::Reference(*right));
                     } else {
                         canonical[id.index()] = false;
@@ -213,184 +212,6 @@ impl CanonicalBooleans {
     pub(crate) fn local(&self, ir: &MethodIr, local: LocalId) -> bool {
         self.canonical[ir.values.len() + local.index()]
     }
-
-    fn returns(&self, ir: &MethodIr) -> bool {
-        ir.blocks.iter().all(|block| {
-            !matches!(block.terminator, Terminator::Return(Some(value))
-                if !self.value(ir, ValueUse::Reference(value)))
-        })
-    }
-}
-
-/// Prove an exact callee's return from its own bytecode, independently of
-/// incoming slots, other calls and the application's closure.
-pub(crate) fn local_boolean_return(program: &Program<'_>, member: MemberId) -> crate::Result<bool> {
-    let method = program.method(member);
-    let prepared = crate::cfg::PreparedCode::for_method(method)?;
-    let ir = super::lift::lift(
-        program.class(member.class),
-        method,
-        &prepared.instructions,
-        &prepared.graph,
-        false,
-    )?
-    .ir;
-    Ok(CanonicalBooleans::build(&ir, program, false, None).returns(&ir))
-}
-
-/// Inductive whole-application proof: if a closed application has no external
-/// non-bundled `Z` producers and every `Z` sink (field store, `[Z` store, `Z`
-/// argument, `Z` return) receives a value proved `0`/`1` under canonical `Z`
-/// inputs, then no execution can ever place a non-`0`/`1` value in a `Z` slot.
-pub(crate) fn all_booleans_canonical(program: &Program<'_>, scans: MethodScans) -> bool {
-    if !program.application_scope() || program.has_explicit_libraries() {
-        // Library bodies can call back into the application, including through
-        // inherited interface implementations and external class initializers.
-        return false;
-    }
-    if (0..program.own_count()).any(|id| {
-        let class = program.class(id);
-        !program.complete_hierarchy(id)
-            || class.constant_pool.class_constants().any(|name| {
-                !name.starts_with('[') && !name.starts_with("java/") && program.id(name).is_none()
-            })
-            || class.fields.iter().any(|field| {
-                field.descriptor == "Z"
-                    && field.constant_value.is_some_and(|index| {
-                        !matches!(
-                            class.constant_pool.get(index),
-                            Ok(crate::classfile::Constant::Integer(0 | 1))
-                        )
-                    })
-            })
-    }) {
-        return false;
-    }
-    scans.all(program.owned_methods(), |member| {
-        method_sinks_canonical(program, member).unwrap_or(false)
-    })
-}
-
-fn method_sinks_canonical(program: &Program<'_>, member: MemberId) -> crate::Result<bool> {
-    let class = program.class(member.class);
-    let method = program.method(member);
-    let Some(code) = &method.code else {
-        return Ok(method.access_flags & crate::classfile::NATIVE == 0);
-    };
-    let instructions = crate::bytecode::decode(&code.bytes)?;
-    let mut literal_sinks = Vec::new();
-    let mut needs_values = false;
-    for (index, instruction) in instructions.iter().enumerate() {
-        let top_sink = match instruction.opcode {
-            0x54 => true, // BASTORE shares an opcode for byte[] and boolean[].
-            0xac => method.descriptor.ends_with(")Z"),
-            0xb3 | 0xb5..=0xb9 => {
-                let target = class
-                    .constant_pool
-                    .member_ref(instruction.constant_index()?)?;
-                if target.owner == "java/lang/Class"
-                    && matches!(target.name, "forName" | "newInstance")
-                    || target.owner.starts_with("java/lang/reflect/")
-                    || target.name == "loadClass"
-                        && target.descriptor.ends_with(")Ljava/lang/Class;")
-                {
-                    return Ok(false);
-                }
-                let parameters = target.descriptor.split(')').next().unwrap();
-                if !parameters.contains('Z') {
-                    continue;
-                }
-                needs_values |= !parameters
-                    .strip_suffix('Z')
-                    .is_some_and(|p| !p.contains('Z'));
-                true
-            }
-            0xba => return Ok(false),
-            _ => false,
-        };
-        if top_sink && !needs_values {
-            if index > 0 && matches!(instructions[index - 1].opcode, 0x03 | 0x04 | 0xc1) {
-                literal_sinks.push(instruction.pc);
-            } else {
-                needs_values = true;
-            }
-        }
-    }
-    if !needs_values && literal_sinks.is_empty() {
-        return Ok(true);
-    }
-    let prepared = crate::cfg::PreparedCode::from_decoded(code, instructions)?;
-    // A literal or instanceof immediately before each sink settles this method
-    // unless a branch or handler can enter between the producer and consumer.
-    if !needs_values
-        && !prepared.graph.blocks.iter().any(|block| {
-            literal_sinks
-                .binary_search(&prepared.original_pc(block.start))
-                .is_ok()
-        })
-    {
-        return Ok(true);
-    }
-    // Raw SSA already contains the original arguments, returns and stores.
-    // Source scheduling, expression recovery and local placement are unnecessary.
-    let raw = super::lift::lift(
-        class,
-        method,
-        &prepared.instructions,
-        &prepared.graph,
-        false,
-    )?;
-    let ir = &raw.ir;
-    let facts = CanonicalBooleans::build(ir, program, true, None);
-    let check = |value| facts.value(ir, ValueUse::Reference(value));
-    let check_args = |descriptor: &str, args: &[ValueId]| -> bool {
-        !descriptor.contains('Z')
-            || MethodDescriptor::parse(descriptor).is_ok_and(|parsed| {
-                parsed
-                    .parameters
-                    .iter()
-                    .zip(args)
-                    .all(|(ty, &arg)| *ty != JvmType::Boolean || check(arg))
-            })
-    };
-    for value in &ir.values {
-        let ok = match &value.kind {
-            ValueKind::Call { method, args, .. } => check_args(&method.descriptor, args),
-            ValueKind::New {
-                descriptor, args, ..
-            } => check_args(descriptor, args),
-            _ => true,
-        };
-        if !ok {
-            return Ok(false);
-        }
-    }
-    for events in &raw.events {
-        for event in events {
-            use super::lift::EventKind::Action;
-            let ok = match &event.kind {
-                Action(Statement::PutField { field, value, .. }) if field.descriptor == "Z" => {
-                    check(*value)
-                }
-                Action(Statement::ArrayStore {
-                    array,
-                    element_type: JvmType::Boolean | JvmType::Byte,
-                    value,
-                    ..
-                }) if !matches!(&ir.values[*array].ty, JvmType::Array(ty) if **ty == JvmType::Byte) => {
-                    check(*value)
-                }
-                Action(Statement::ConstructorCall { method, args, .. }) => {
-                    check_args(&method.descriptor, args)
-                }
-                _ => true,
-            };
-            if !ok {
-                return Ok(false);
-            }
-        }
-    }
-    Ok(ir.return_type != JvmType::Boolean || facts.returns(ir))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

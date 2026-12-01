@@ -12,7 +12,7 @@ pub(super) fn recover(raw: &mut RawIr, retained: Option<&HashSet<ValueId>>, code
     // methods also need room for javac's local loads and longer jumps.
     let mut extra = ((u16::MAX as usize).saturating_sub(code_len + 1024) / 16).min(256);
     loop {
-        let mut live = super::schedule::live_values(raw);
+        let live = super::schedule::live_values(raw);
         let mut predecessors: IdVec<BlockId, _> = vec![Vec::new(); raw.ir.blocks.len()].into();
         let mut exceptional_entry: IdVec<BlockId, _> = vec![false; raw.ir.blocks.len()].into();
         for (source, block) in raw.ir.blocks.iter_enumerated() {
@@ -112,14 +112,7 @@ pub(super) fn recover(raw: &mut RawIr, retained: Option<&HashSet<ValueId>>, code
                 &live,
                 retained.is_some(),
             ) || retained.is_none()
-                && project_consumer(
-                    raw,
-                    &[left, right],
-                    join,
-                    Some(&handlers),
-                    &live,
-                    usize::MAX,
-                )
+                && project_consumer(raw, &[left, right], join, Some(&handlers), &live, 1).is_some()
             {
                 changed = true;
                 break;
@@ -148,17 +141,12 @@ pub(super) fn recover(raw: &mut RawIr, retained: Option<&HashSet<ValueId>>, code
                     continue;
                 }
                 let copies = arms.len() - 1;
-                let mut allowance = extra.min(48);
-                while allowance >= copies
-                    && project_consumer(raw, arms, join, None, &live, allowance / copies)
+                if let Some(cost) =
+                    project_consumer(raw, arms, join, None, &live, extra.min(48) / copies)
                 {
-                    allowance -= copies;
-                    extra -= copies;
-                    // Moving a consumer only replaces references to existing live
-                    // operands. Newly projected definitions are live; obsolete
-                    // phis can conservatively wait for the next exact scan.
-                    live.resize(raw.ir.values.len(), true);
+                    extra -= copies * cost;
                     changed = true;
+                    break;
                 }
             }
         }
@@ -274,6 +262,90 @@ fn recover_expression(
     true
 }
 
+/// Discover an operand slice without changing the join. The last event is
+/// the consumer; every earlier definition must feed that operation.
+struct Consumer {
+    end: usize,
+    result: Option<ValueId>,
+    prefix_defs: Vec<ValueId>,
+    external: HashSet<ValueId>,
+}
+
+fn find_consumer(
+    raw: &RawIr,
+    join: BlockId,
+    min_inputs: usize,
+    allowance: usize,
+) -> Option<Consumer> {
+    let stack_input = |id: &ValueId| {
+        let value = &raw.ir.values[*id];
+        value.block == join && matches!(value.kind, ValueKind::Phi { slot: None, .. })
+    };
+    let mut definitions = Vec::new();
+    for (index, event) in raw.events[join].iter().enumerate() {
+        if matches!(event.kind, EventKind::ThrowPoint) {
+            continue;
+        }
+        if definitions.len() >= allowance {
+            return None;
+        }
+        let (result, operands) = match &event.kind {
+            EventKind::Action(Statement::ConstructorCall { .. } | Statement::Monitor { .. }) => {
+                return None;
+            }
+            EventKind::Action(action) => (None, action.operands()),
+            EventKind::Define(id)
+                if !matches!(
+                    raw.ir.values[*id].kind,
+                    ValueKind::Allocation { .. }
+                        | ValueKind::New { .. }
+                        | ValueKind::ArrayInitializer { .. }
+                        | ValueKind::Select { .. }
+                ) =>
+            {
+                (Some(*id), raw.ir.values[*id].kind.operands())
+            }
+            _ => return None,
+        };
+        if definitions.is_empty()
+            || result.is_none_or(|id| matches!(raw.ir.values[id].kind, ValueKind::Call { .. }))
+        {
+            let mut roots: HashSet<_> = operands.into_iter().collect();
+            for &id in definitions.iter().rev() {
+                if !roots.remove(&id) {
+                    return None;
+                }
+                raw.ir.values[id].kind.for_each_operand(|operand| {
+                    roots.insert(operand);
+                });
+            }
+            if roots.iter().filter(|id| stack_input(id)).count() >= min_inputs {
+                return Some(Consumer {
+                    end: index,
+                    result,
+                    prefix_defs: definitions,
+                    external: roots,
+                });
+            }
+        }
+        let id = result?;
+        if !matches!(
+            raw.ir.values[id].kind,
+            ValueKind::Field { .. }
+                | ValueKind::ArrayLoad { .. }
+                | ValueKind::ArrayLength { .. }
+                | ValueKind::Binary { .. }
+                | ValueKind::Unary { .. }
+                | ValueKind::Cast { .. }
+                | ValueKind::Literal(_)
+        ) {
+            return None;
+        }
+        definitions.push(id);
+    }
+    None
+}
+
 /// Bytecode can share an operation after choosing all its operands. Rebind that
 /// first consumer to each incoming frame before scheduling would give its stack
 /// tuple synthetic storage. A value consumer leaves one result phi; an action
@@ -285,69 +357,54 @@ fn project_consumer(
     diamond_handlers: Option<&[crate::cfg::HandlerEdge]>,
     live: &IdVec<ValueId, bool>,
     allowance: usize,
-) -> bool {
-    let Some(index) = raw.events[join]
-        .iter()
-        .position(|event| !matches!(event.kind, EventKind::ThrowPoint))
-    else {
-        return false;
-    };
-    let event = &raw.events[join][index];
-    let (result, operands) = match &event.kind {
-        // Constructors and monitors establish lifetimes beyond one operation.
-        EventKind::Action(Statement::ConstructorCall { .. } | Statement::Monitor { .. }) => {
-            return false;
-        }
-        EventKind::Action(action) => (None, action.operands()),
-        EventKind::Define(value)
-            if !matches!(
-                raw.ir.values[*value].kind,
-                ValueKind::Allocation { .. }
-                    | ValueKind::New { .. }
-                    | ValueKind::ArrayInitializer { .. }
-                    | ValueKind::Select { .. }
-            ) =>
-        {
-            (Some(*value), raw.ir.values[*value].kind.operands())
-        }
-        _ => return false,
-    };
-    let stack_input = |id: ValueId| {
-        let value = &raw.ir.values[id];
-        value.block == join && matches!(value.kind, ValueKind::Phi { slot: None, .. })
-    };
-    let selected: HashSet<_> = operands
-        .iter()
-        .copied()
-        .filter(|&id| stack_input(id))
-        .collect();
-    if diamond_handlers.is_some() && selected.is_empty()
-        || diamond_handlers.is_none()
-            && selected.len() < 2
-            && !feeds_tuple(raw, join, index, stack_input, allowance)
+) -> Option<usize> {
+    let Consumer {
+        end,
+        result,
+        prefix_defs,
+        external,
+    } = find_consumer(
+        raw,
+        join,
+        if diamond_handlers.is_some() { 1 } else { 2 },
+        allowance,
+    )?;
+    // A recovered select keeps its arm events in the parent block. Their
+    // positions describe evaluation order inside the arm, not an unconditional
+    // computation that every predecessor can execute.
+    if raw
+        .conditional_regions
+        .values()
+        .flatten()
+        .flatten()
+        .any(|id| Some(*id) == result || prefix_defs.contains(id))
     {
-        return false;
+        return None;
     }
-    let owners: HashSet<_> = arms.iter().copied().collect();
+    let cost = prefix_defs.len() + 1;
+    let mut selected: HashSet<_> = prefix_defs.iter().copied().collect();
     let mut incoming = crate::hash::HashMap::default();
     for (value, source) in raw.ir.values.iter_enumerated() {
-        if !live[value] || source.block != join {
+        if source.block != join || !live[value] && !external.contains(&value) {
             continue;
         }
-        let ValueKind::Phi { inputs, .. } = &source.kind else {
-            if operands.contains(&value) {
-                return false;
+        let ValueKind::Phi { inputs, slot } = &source.kind else {
+            if external.contains(&value) {
+                return None;
             }
             continue;
         };
+        if slot.is_none() && external.contains(&value) {
+            selected.insert(value);
+        }
         if inputs.len() != arms.len()
             || inputs.iter().any(|input| {
                 input.throw_pc.is_some()
-                    || !owners.contains(&input.block)
+                    || !arms.contains(&input.block)
                     || incoming.insert((value, input.block), input.value).is_some()
             })
         {
-            return false;
+            return None;
         }
     }
     // An operand tuple is owned here only if no later computation, local state,
@@ -356,39 +413,43 @@ fn project_consumer(
         |operands: Vec<ValueId>| operands.iter().any(|value| selected.contains(value));
     if raw.ir.values.iter_enumerated().any(|(id, value)| {
         let mut escapes = false;
-        if live[id] && Some(id) != result {
+        if live[id] && Some(id) != result && !prefix_defs.contains(&id) {
             value.kind.for_each_operand(|operand| escapes |= selected.contains(&operand));
         }
         escapes
     }) || raw.events.iter_enumerated().any(|(block, events)| {
         events.iter().enumerate().any(|(position, event)| {
-            (block != join || position != index)
+            (block != join || position > end)
                 && matches!(&event.kind, EventKind::Action(action) if reads_selected(action.operands()))
         })
     }) || raw.ir.blocks.iter().any(|block| reads_selected(block.terminator.operands())) {
-        return false;
+        return None;
     }
-    let prefix: Vec<_> = raw.events[join].drain(..=index).collect();
+    let prefix: Vec<_> = raw.events[join].drain(..=end).collect();
     let mut results = Vec::new();
     for &arm in arms {
-        let bind = |value| incoming.get(&(value, arm)).copied().unwrap_or(value);
         if let Some(handlers) = diamond_handlers {
             raw.ir.blocks[arm].handlers = handlers.to_vec();
         }
         for event in &prefix {
             let mut event = event.clone();
+            let bind = |value| incoming.get(&(value, arm)).copied().unwrap_or(value);
             match &mut event.kind {
                 EventKind::Action(action) => action.map_operands(bind),
                 EventKind::Define(value) => {
                     let mut source = raw.ir.values[*value].clone();
                     source.block = arm;
                     source.kind.map_operands(bind);
-                    *value = raw.ir.values.push(source);
-                    results.push(PhiInput {
-                        block: arm,
-                        throw_pc: None,
-                        value: *value,
-                    });
+                    let copy = raw.ir.values.push(source);
+                    incoming.insert((*value, arm), copy);
+                    if Some(*value) == result {
+                        results.push(PhiInput {
+                            block: arm,
+                            throw_pc: None,
+                            value: copy,
+                        });
+                    }
+                    *value = copy;
                 }
                 _ => (),
             }
@@ -431,61 +492,7 @@ fn project_consumer(
         });
         inputs.extend(moved);
     }
-    true
-}
-
-/// A call or store can finish evaluating its last arguments in the join.
-/// Follow only its own operand definitions. Unrelated work stays shared.
-fn feeds_tuple(
-    raw: &RawIr,
-    join: BlockId,
-    start: usize,
-    stack_input: impl Fn(ValueId) -> bool,
-    allowance: usize,
-) -> bool {
-    let mut prefix = Vec::new();
-    for event in &raw.events[join][start..] {
-        let operands = match &event.kind {
-            EventKind::ThrowPoint => continue,
-            EventKind::Define(id) => match &raw.ir.values[*id].kind {
-                kind @ ValueKind::Call { .. } => kind.operands(),
-                ValueKind::Field { .. }
-                | ValueKind::ArrayLoad { .. }
-                | ValueKind::ArrayLength { .. }
-                | ValueKind::Binary { .. }
-                | ValueKind::Unary { .. }
-                | ValueKind::Cast { .. }
-                | ValueKind::Literal(_)
-                    if prefix.len() + 1 < allowance =>
-                {
-                    prefix.push(*id);
-                    continue;
-                }
-                _ => return false,
-            },
-            EventKind::Action(Statement::ConstructorCall { .. } | Statement::Monitor { .. }) => {
-                return false;
-            }
-            EventKind::Action(action) => action.operands(),
-            _ => return false,
-        };
-        let mut roots: HashSet<_> = operands.into_iter().collect();
-        for id in prefix.into_iter().rev() {
-            if !roots.remove(&id) {
-                return false;
-            }
-            raw.ir.values[id].kind.for_each_operand(|operand| {
-                roots.insert(operand);
-            });
-        }
-        return roots
-            .into_iter()
-            .filter(|&id| stack_input(id))
-            .take(2)
-            .count()
-            == 2;
-    }
-    false
+    Some(cost)
 }
 
 fn recover_short_circuit(

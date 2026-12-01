@@ -585,3 +585,247 @@ public class Main extends Base implements Callback {
     compile(&sources(&generated), &lib, Some(&lib));
     assert_eq!(execute(&lib, "Main"), b"0\n");
 }
+
+#[test]
+fn explicit_boolean_results_use_the_supplied_implementations() {
+    use crate::common::compile;
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let dep = dir.join("Dependency.java");
+    let source = dir.join("App.java");
+    fs::write(&dep, "public class Dependency { public static int raw(int i) { return i; } public static int predicate(int i) { return i == 2 ? 1 : 0; } }").unwrap();
+    fs::write(&source, "public class App { public static boolean raw(int i) { return Dependency.raw(i) == 1; } public static boolean predicate(int i) { return Dependency.predicate(i) == 1; } }").unwrap();
+    let lib = dir.join("lib");
+    let input = dir.join("input");
+    compile(&[dep], &lib, None);
+    compile(&[source], &input, Some(&lib));
+    for file in [lib.join("Dependency.class"), input.join("App.class")] {
+        boolean_projection_descriptors(&file);
+    }
+    let generated = dir.join("generated");
+    checked(
+        Command::new(env!("CARGO_BIN_EXE_sporeflower"))
+            .arg(input)
+            .arg(&generated)
+            .arg("--classpath")
+            .arg(lib),
+    );
+    let text = fs::read_to_string(generated.join("App.java")).unwrap();
+    let predicate = crate::common::source::method(&text, "predicate");
+    let raw = crate::common::source::method(&text, "raw");
+    assert!(
+        predicate.contains("return Dependency.predicate(") && !predicate.contains("== true"),
+        "{predicate}"
+    );
+    assert!(raw.contains("== true"), "{raw}");
+}
+
+#[test]
+fn partial_inspection_keeps_truth_conversion_on_private_storage() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let source = dir.join("Getter.java");
+    // The branch distinguishes a nonzero payload from a raw field transfer.
+    fs::write(&source, "public class Getter { private int state; public int value(int ignored) { return state == 0 ? 0 : 1; } }").unwrap();
+    let input = dir.join("input");
+    crate::common::compile(&[source], &input, None);
+    let class = input.join("Getter.class");
+    boolean_projection_descriptors(&class);
+    for inspect in [false, true] {
+        let generated = dir.join(if inspect { "inspection" } else { "default" });
+        let mut command = Command::new(env!("CARGO_BIN_EXE_sporeflower"));
+        command.arg(&class).arg(&generated);
+        if inspect {
+            command.arg("--preserve-bytecode");
+        }
+        checked(&mut command);
+        let text = fs::read_to_string(generated.join("Getter.java")).unwrap();
+        let method = crate::common::source::method(&text, "value");
+        if inspect {
+            assert!(!method.contains("return this.state;"), "{method}");
+        } else {
+            assert!(method.contains("return this.state;"), "{method}");
+        }
+    }
+}
+
+#[test]
+fn raw_arguments_propagate_only_to_their_own_consumers() {
+    use crate::common::compile;
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let source = dir.join("Mixed.java");
+    fs::write(
+        &source,
+        r#"
+public class Mixed {
+    private static int a, b;
+    private static void first(int x, int y) { second(x,y); }
+    private static void second(int x, int y) { a = x; b = y; }
+    private static boolean raw() { return a == 1; }
+    private static boolean clean() { return b == 1; }
+    public static void main(String[] args) throws Exception {
+        Class.forName("Mixed");
+        first(2,1);
+        System.out.println(raw());
+        System.out.println(clean());
+    }
+}
+"#,
+    )
+    .unwrap();
+    let input = dir.join("input");
+    compile(&[source], &input, None);
+    let class = input.join("Mixed.class");
+    let mut bytes = fs::read(&class).unwrap();
+    for (from, to) in [
+        (b"\x00\x05(II)V".as_slice(), b"\x00\x05(ZZ)V".as_slice()),
+        (b"\x00\x01I", b"\x00\x01Z"),
+    ] {
+        let start = bytes.windows(from.len()).position(|v| v == from).unwrap();
+        bytes[start..start + from.len()].copy_from_slice(to);
+    }
+    fs::write(class, bytes).unwrap();
+    fs::create_dir(input.join("META-INF")).unwrap();
+    fs::write(
+        input.join("META-INF/MANIFEST.MF"),
+        "Manifest-Version: 1.0\nMain-Class: Mixed\n",
+    )
+    .unwrap();
+    let generated = dir.join("generated");
+    checked(
+        Command::new(env!("CARGO_BIN_EXE_sporeflower"))
+            .arg(&input)
+            .arg(&generated),
+    );
+    let text = fs::read_to_string(generated.join("Mixed.java")).unwrap();
+    let raw = crate::common::source::method(&text, "raw");
+    let clean = crate::common::source::method(&text, "clean");
+    assert!(raw.contains("== true"), "{raw}");
+    assert!(
+        !clean.contains("== true") && !clean.contains("!!") && !clean.contains('?'),
+        "{clean}"
+    );
+}
+
+#[test]
+fn raw_arguments_survive_failed_lifts_and_unresolved_interface_dispatch() {
+    use crate::common::{compile, execute, javac};
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let source = dir.join("RawDriver.java");
+    fs::write(
+        &source,
+        r#"
+interface Check { int isOne(int bits, int ignored); }
+abstract class Middle implements Check {}
+class Impl extends Middle {
+    public static void main(String[] args) { RawDriver.main(args); }
+    public int isOne(int bits, int ignored) { return bits == 1 ? 17 : 98; }
+}
+class Exact {
+    static int fromFailed(int bits, int ignored) { return bits == 1 ? 17 : 98; }
+    static int ordinary(int bits, int ignored) { return bits == 1 ? 17 : 98; }
+}
+public class RawDriver {
+    static int fromInterface(Check receiver) { return receiver.isOne(2, 0); }
+    static int ordinaryCaller() { return Exact.ordinary(1, 0); }
+    public static void main(String[] args) {
+        Runnable marker = () -> {};
+        marker.run();
+        System.out.println(Exact.fromFailed(2, 0));
+        System.out.println(fromInterface(new Impl()));
+        System.out.println(ordinaryCaller());
+    }
+}
+"#,
+    )
+    .unwrap();
+    let input = dir.join("input");
+    fs::create_dir_all(input.join("META-INF")).unwrap();
+    fs::write(
+        input.join("META-INF/MANIFEST.MF"),
+        "Manifest-Version: 1.0\nMain-Class: RawDriver\n",
+    )
+    .unwrap();
+    checked(
+        Command::new(javac())
+            .args(["-source", "8", "-target", "8", "-g:none", "-d"])
+            .arg(&input)
+            .arg(source),
+    );
+    for name in ["RawDriver", "Check", "Impl", "Exact"] {
+        boolean_descriptor(&input.join(format!("{name}.class")));
+    }
+    let expected = execute(&input, "RawDriver");
+    assert_eq!(expected, b"98\n98\n17\n");
+    for missing in ["Check.class", "Middle.class"] {
+        let rebuilt = dir.join(missing).with_extension("rebuilt");
+        fs::create_dir(&rebuilt).unwrap();
+        for name in ["RawDriver.class", "Check.class", "Middle.class"] {
+            fs::copy(input.join(name), rebuilt.join(name)).unwrap();
+        }
+        let withheld = dir.join(missing);
+        fs::rename(input.join(missing), &withheld).unwrap();
+        let generated = rebuilt.join("source");
+        let output = Command::new(env!("CARGO_BIN_EXE_sporeflower"))
+            .arg(&input)
+            .arg(&generated)
+            .output()
+            .unwrap();
+        fs::rename(withheld, input.join(missing)).unwrap();
+        let diagnostics = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{diagnostics}");
+        assert!(diagnostics.contains("invokedynamic"), "{diagnostics}");
+        let exact = fs::read_to_string(generated.join("Exact.java")).unwrap();
+        let ordinary = crate::common::source::method(&exact, "ordinary");
+        assert!(!ordinary.contains("== true"), "{ordinary}");
+
+        // The original caller supplies the integer 2 through each Boolean descriptor.
+        // Its invokedynamic prevents lifting main, and one dispatch link was absent.
+        compile(
+            &[generated.join("Exact.java"), generated.join("Impl.java")],
+            &rebuilt,
+            Some(&rebuilt),
+        );
+        assert_eq!(
+            execute(&rebuilt, "RawDriver"),
+            expected,
+            "withheld {missing}"
+        );
+    }
+    // Classpath callers have no source-analysis pass of their own. Here the
+    // resolved library interface has no visible application subclass because
+    // the class that connects it to Impl is available only at runtime.
+    let library = dir.join("caller-library");
+    let runtime = dir.join("external-runtime");
+    fs::create_dir(&library).unwrap();
+    fs::create_dir(&runtime).unwrap();
+    for file in ["RawDriver.class", "Check.class"] {
+        fs::rename(input.join(file), library.join(file)).unwrap();
+        fs::copy(library.join(file), runtime.join(file)).unwrap();
+    }
+    fs::rename(input.join("Middle.class"), runtime.join("Middle.class")).unwrap();
+    fs::write(
+        input.join("META-INF/MANIFEST.MF"),
+        "Manifest-Version: 1.0\nMain-Class: Impl\n",
+    )
+    .unwrap();
+    let external_source = dir.join("external-source");
+    checked(
+        Command::new(env!("CARGO_BIN_EXE_sporeflower"))
+            .arg(&input)
+            .arg(&external_source)
+            .arg("--classpath")
+            .arg(&library),
+    );
+    compile(
+        &[
+            external_source.join("Exact.java"),
+            external_source.join("Impl.java"),
+        ],
+        &runtime,
+        Some(&runtime),
+    );
+    assert_eq!(execute(&runtime, "Impl"), expected);
+}

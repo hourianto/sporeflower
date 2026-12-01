@@ -72,17 +72,55 @@ fn only_a_distinct_normal_arm_establishes_its_parameter_test() {
 }
 
 #[test]
-fn loop_carried_identity_is_not_a_persistent_comparison_fact() {
+fn the_implicit_entry_edge_does_not_establish_a_comparison() {
     let mut ir = guarded();
-    ir.values[V0].kind = ValueKind::Phi {
-        inputs: vec![],
-        slot: Some(0),
+    let Terminator::Branch {
+        then_target,
+        else_target,
+        ..
+    } = &mut ir.blocks[B0].terminator
+    else {
+        unreachable!()
     };
-    assert_eq!(dominated_comparisons(&ir)[B1], None);
+    *then_target = B0;
+    *else_target = B1;
+    assert_eq!(dominated_comparisons(&ir)[B1], Some(false));
 }
 
 #[test]
-fn an_entry_sample_is_stable_until_a_normal_or_exception_edge_can_reenter_it() {
+fn guard_tests_the_current_iteration_of_a_loop_phi() {
+    let mut ir = guarded();
+    ir.entry = ir.blocks.push(IrBlock {
+        terminator: Terminator::Goto(B0),
+        ..ir.blocks[B4].clone()
+    });
+    let initial = ir.values.push(Value {
+        kind: ValueKind::Literal(Literal::Int(1)),
+        block: ir.entry,
+        ..ir.values[V0].clone()
+    });
+    ir.parameters.clear();
+    ir.blocks[B3].terminator = Terminator::Goto(B0);
+    ir.values[V0].kind = ValueKind::Phi {
+        inputs: vec![
+            PhiInput {
+                block: ir.entry,
+                throw_pc: None,
+                value: initial,
+            },
+            PhiInput {
+                block: B3,
+                throw_pc: None,
+                value: V1,
+            },
+        ],
+        slot: Some(0),
+    };
+    assert_eq!(dominated_comparisons(&ir)[B1], Some(true));
+}
+
+#[test]
+fn a_guard_reestablishes_its_sample_after_normal_or_exceptional_reentry() {
     let mut ir = guarded();
     ir.entry = ir.blocks.push(IrBlock {
         terminator: Terminator::Goto(B0),
@@ -114,15 +152,15 @@ fn an_entry_sample_is_stable_until_a_normal_or_exception_edge_can_reenter_it() {
     };
     condition.left = V0;
 
-    ir.blocks[B4].terminator = Terminator::Goto(ir.entry);
-    assert_eq!(dominated_comparisons(&ir)[B1], None);
-    ir.blocks[B4].terminator = Terminator::Goto(B0);
-    assert_eq!(dominated_comparisons(&ir)[B1], None);
-    ir.blocks[B4].terminator = Terminator::Return(None);
-    ir.blocks[B4].handlers.push(crate::cfg::HandlerEdge {
+    ir.blocks[B3].terminator = Terminator::Goto(ir.entry);
+    assert_eq!(dominated_comparisons(&ir)[B1], Some(true));
+    ir.blocks[B3].terminator = Terminator::Goto(B0);
+    assert_eq!(dominated_comparisons(&ir)[B1], Some(true));
+    ir.blocks[B3].terminator = Terminator::Return(None);
+    ir.blocks[B3].handlers.push(crate::cfg::HandlerEdge {
         target: B0,
         catch_type: None,
         table_index: 0,
     });
-    assert_eq!(dominated_comparisons(&ir)[B1], None);
+    assert_eq!(dominated_comparisons(&ir)[B1], Some(true));
 }

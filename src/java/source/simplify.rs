@@ -155,7 +155,6 @@ pub(super) fn simplify(body: &mut Body, result: &super::bound::ValueType) {
         &mut accesses,
         result,
         false,
-        false,
     );
 }
 
@@ -345,7 +344,6 @@ fn inline_body(
     accesses: &mut BTreeMap<LocalId, usize>,
     result: &super::bound::ValueType,
     preserve: bool,
-    enclosing_branch: bool,
 ) {
     if body.is_empty() {
         return;
@@ -357,28 +355,18 @@ fn inline_body(
     let mut after = continuation.clone();
     for (statement, owner) in body.iter_mut().zip(&owners).rev() {
         if let Statement::Loop { label, body, .. } = statement {
-            super::loops::prepare_body(body, label);
+            super::loops::remove_tail_continues(body, label);
         }
         let mut descend = |nested: &mut Body, after: &Live, scope: &Scope, is_if: bool| {
             let owner = *owner;
-            inline_body(
-                nested,
-                after,
-                scope,
-                accesses,
-                result,
-                is_if && owner,
-                is_if,
-            );
+            inline_body(nested, after, scope, accesses, result, is_if && owner);
         };
         live_after_head(statement, &after, scope, Some(&mut descend));
         after = live_before_statement(statement, &after, scope);
     }
     let mut original = Effects::default();
     walk_body(body, &mut original);
-    if super::choices::place_defaults(body, result, enclosing_branch, &|local| {
-        scope.observers.contains(local)
-    }) {
+    if super::choices::place_defaults(body, result, &|local| scope.observers.contains(local)) {
         subtract_counts(accesses, original.occurrences());
         let mut presented = Effects::default();
         walk_body(body, &mut presented);

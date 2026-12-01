@@ -215,21 +215,15 @@ fn dominated_comparisons(ir: &MethodIr) -> IdVec<BlockId, Option<bool>> {
         }
     }
     let dom = crate::cfg::Dominators::new(&successors, &predecessors, ir.entry);
-    // A branch or exception edge back to the first bytecode block can resample its values.
-    let single_entry = match ir.blocks[ir.entry].terminator {
-        Terminator::Goto(block)
-            if predecessors[ir.entry].is_empty()
-                && predecessors[block].as_slice() == [ir.entry] =>
-        {
-            Some(block)
-        }
-        _ => None,
-    };
-    let same = |left: ValueId, right: ValueId| match (&ir.values[left].kind, &ir.values[right].kind)
-    {
-        (ValueKind::Parameter { .. }, ValueKind::Parameter { .. }) => left == right,
+    // On the last normal entry to the arm, the guard observed this definition.
+    // Reexecuting a definition that dominates the guard must pass back through
+    // the arm before reaching a block dominated by the arm.
+    let same = |left: ValueId, right: ValueId, guard: BlockId| match (
+        &ir.values[left].kind,
+        &ir.values[right].kind,
+    ) {
         (ValueKind::Literal(a), ValueKind::Literal(b)) => a.same_constant(b),
-        _ => left == right && Some(ir.values[left].block) == single_entry,
+        _ => left == right && dom.dominates(ir.values[left].block, guard),
     };
     ir.blocks
         .iter_enumerated()
@@ -249,12 +243,12 @@ fn dominated_comparisons(ir: &MethodIr) -> IdVec<BlockId, Option<bool>> {
                 } = &ir.blocks[guard].terminator
                     && then_target != else_target
                 {
-                    let op = if same(condition.left, previous.left)
-                        && same(condition.right, previous.right)
+                    let op = if same(condition.left, previous.left, guard)
+                        && same(condition.right, previous.right, guard)
                     {
                         previous.op
-                    } else if same(condition.left, previous.right)
-                        && same(condition.right, previous.left)
+                    } else if same(condition.left, previous.right, guard)
+                        && same(condition.right, previous.left, guard)
                     {
                         previous.op.reversed()
                     } else {
@@ -265,7 +259,8 @@ fn dominated_comparisons(ir: &MethodIr) -> IdVec<BlockId, Option<bool>> {
                         continue;
                     };
                     for (target, truth) in [(*then_target, true), (*else_target, false)] {
-                        if predecessors[target].as_slice() == [guard]
+                        if target != ir.entry
+                            && predecessors[target].as_slice() == [guard]
                             && dom.dominates(target, block)
                             && !ir.blocks[guard]
                                 .handlers

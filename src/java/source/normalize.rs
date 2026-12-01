@@ -81,9 +81,14 @@ impl Evaluation for Normalize {
         // assigned, returned, or compared. A previous value projection can
         // therefore be discharged here without changing its raw-bit siblings.
         match &mut expression.kind {
-            Expression::Logical { parts, .. } => {
-                for part in parts {
+            Expression::Logical { and, parts } => {
+                let mut constant = false;
+                for part in &mut *parts {
                     normalize_test(part);
+                    constant |= part.boolean_constant().is_some();
+                }
+                if constant {
+                    *expression = Expr::logical(*and, std::mem::take(parts));
                 }
             }
             Expression::Prefix(crate::java::syntax::Prefix::Not, value) => normalize_test(value),
@@ -128,8 +133,8 @@ impl Evaluation for Normalize {
     }
 }
 
-/// `(a && b) ? c : !!a` tests `a` twice. With local guards and a runtime
-/// predicate, both compilers still materialize the short-circuit result as 0/1.
+/// Factor the common first test of a conjunction or disjunction. Re-reading
+/// the fallback must see the same value after the remaining tests run.
 fn factored_predicate(expression: &mut Expr) -> Option<Expr> {
     let Expression::Conditional(arms) = &mut expression.kind else {
         return None;
@@ -138,31 +143,36 @@ fn factored_predicate(expression: &mut Expr) -> Option<Expr> {
     let Expression::Logical { and, parts } = &mut condition.kind else {
         return None;
     };
-    let [guard, second] = parts.as_mut_slice() else {
-        return None;
-    };
-    if !matches!(guard.kind, Expression::Local { .. })
-        || !matches!(second.kind, Expression::Local { .. })
-    {
-        return None;
-    }
+    let (guard, rest) = parts.split_first_mut()?;
     let (selected, fallback) = if *and { (yes, no) } else { (no, yes) };
-    let runtime = super::evaluation::requires_runtime;
-    if selected.source_type() != Some(&JvmType::Boolean)
-        || !selected.canonical_boolean()
-        || !fallback.canonical_boolean()
-        || !(runtime(selected)
-            || matches!(&selected.kind, Expression::Binary(op, args)
-            if op.comparison() && args.iter().any(runtime)))
-    {
+    if rest.is_empty() || !selected.canonical_boolean() || !fallback.canonical_boolean() {
         return None;
     }
     let (fallback, invert) = truth_projection(fallback).unwrap_or((fallback, false));
     if invert || !same_value(guard, fallback) {
         return None;
     }
-    let tail = Expr::logical(!*and, vec![second.clone().negated_test(), selected.clone()]);
-    Some(Expr::logical(*and, vec![guard.clone(), tail]))
+    let reads = effects(guard);
+    if !reads.discardable() || rest.iter_mut().any(|test| !reads.commutes(&effects(test))) {
+        return None;
+    }
+    let mut alternatives: Vec<_> = rest.iter().cloned().map(Expr::negated_test).collect();
+    // A literal result either disappears or makes the remaining tests relevant
+    // only for their effects. Keep effectful tests in the original conditional.
+    if let Some(value) = selected.boolean_constant() {
+        if value == *and {
+            return rest
+                .iter_mut()
+                .all(|test| effects(test).discardable())
+                .then(|| guard.clone().truth_value());
+        }
+    } else {
+        alternatives.push(selected.clone());
+    }
+    Some(Expr::logical(
+        *and,
+        vec![guard.clone(), Expr::logical(!*and, alternatives)],
+    ))
 }
 
 fn constant_comparison(expression: &Expr) -> Option<bool> {
@@ -567,27 +577,15 @@ fn assumed(mut value: Expr, guard: &Expr, truth: bool, test: bool) -> Expr {
             assumed(*inner.clone(), guard, truth, test).commented(comment.clone())
         }
         Expression::Logical { and, parts } => {
-            let mut kept = Vec::new();
-            for part in std::mem::take(parts) {
-                let part = assumed(part, guard, truth, true);
-                if let Some(constant) = part.boolean_constant() {
-                    if constant == *and {
-                        continue;
-                    }
-                    if kept.is_empty() {
-                        return Expr::boolean(constant);
-                    }
-                    kept.push(part);
-                    break;
-                }
-                kept.push(part);
+            let parts = std::mem::take(parts)
+                .into_iter()
+                .map(|part| assumed(part, guard, truth, true))
+                .collect();
+            let mut value = Expr::logical(*and, parts);
+            if test {
+                normalize_test(&mut value);
             }
-            match kept.len() {
-                0 => Expr::boolean(*and),
-                1 if test => kept.pop().unwrap(),
-                1 => kept.pop().unwrap().truth_value(),
-                _ => Expr::logical(*and, kept),
-            }
+            value
         }
         Expression::Binary(operator @ (Operator::And | Operator::Or | Operator::Xor), operands)
             if value.facts.ty == Some(JvmType::Boolean) =>

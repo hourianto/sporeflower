@@ -59,6 +59,34 @@ fn standalone(statement: &Statement, local: LocalId, initialized: bool) -> bool 
 }
 
 #[test]
+fn truth_consumers_propagate_through_short_circuit_tests_and_conditional_arms() {
+    let a = Expr::local(L0, "a", &JvmType::Boolean);
+    let b = Expr::local(L1, "b", &JvmType::Boolean);
+    let c = Expr::local(L2, "c", &JvmType::Boolean);
+    let choice = Expr::conditional(a, b, c.clone());
+    let accesses = |mut value: Expr, test| {
+        let mut reads = Vec::new();
+        evaluation::expression_accesses(&mut value, test, |local, bits| reads.push((local, bits)));
+        reads
+    };
+    assert_eq!(
+        accesses(choice.clone(), false),
+        [(L0, false), (L1, true), (L2, true)]
+    );
+    for and in [false, true] {
+        assert_eq!(
+            accesses(Expr::logical(and, vec![c.clone(), choice.clone()]), false),
+            [(L2, false), (L0, false), (L1, false), (L2, false)]
+        );
+    }
+    let mask = Expr::binary(Operator::And, choice, c);
+    assert_eq!(
+        accesses(mask, true),
+        [(L0, false), (L1, true), (L2, true), (L2, true)]
+    );
+}
+
+#[test]
 fn lexical_scope_escape_and_source_occurrences_choose_one_binding() {
     let mut body = vec![
         Statement::Block {

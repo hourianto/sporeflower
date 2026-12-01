@@ -94,6 +94,81 @@ public class QualityChoices {
         return x * 10 + y;
     }
 
+    static float defaultScales(boolean enabled, int input) {
+        float x = 1.0F, y = Float.POSITIVE_INFINITY;
+        if (enabled) {
+            y = observe(input + 1);
+            x = observe(input);
+        }
+        return x * 10 + y;
+    }
+
+    static int guardedSelection(boolean enabled) {
+        int selected;
+        if (enabled) {
+            observe(5);
+            selected = 47;
+            observe(selected);
+        } else {
+            selected = 36;
+        }
+        return observe(selected);
+    }
+
+    static int menuMargins(int height, int menu) {
+        int top, bottom;
+        if (menu > height) {
+            top = 0;
+            bottom = 0;
+        } else {
+            top = (height - menu) / 2;
+            bottom = height - (top + menu);
+        }
+        return observe(top) + observe(bottom);
+    }
+
+    static int sharedPrefix(boolean enabled, int input) {
+        int first, second;
+        if (enabled) {
+            first = 6;
+            second = 1;
+            if (input > 0) observe(input);
+        } else {
+            first = 6;
+            second = 1;
+        }
+        return observe(first) + observe(second);
+    }
+
+    static int observedOverwrite(boolean enabled, int divisor) {
+        int value = 17;
+        try {
+            if (enabled) {
+                value = 24 / divisor;
+                observe(value);
+            } else {
+                value = -3;
+            }
+        } catch (ArithmeticException expected) {
+            observe(value);
+        }
+        return value;
+    }
+
+    static int changedDefaults(int input) {
+        int value = input;
+        if (value++ > 0) {
+            value = 6;
+            observe(value);
+            value = input;
+            observe(value);
+            value = 6;
+        } else {
+            value = 6;
+        }
+        return value;
+    }
+
     static int menuSlots(boolean compact, boolean hidden) {
         int first = 2, second = 3, third = 4;
         if (compact) {
@@ -367,6 +442,12 @@ public class QualityChoices {
                 System.out.println(changedSelector(input, 3));
                 System.out.println(caughtDefault(first, second, input));
                 System.out.println(groupedScales(first, input));
+                System.out.println(defaultScales(first, input));
+                System.out.println(guardedSelection(first));
+                System.out.println(menuMargins(4, input));
+                System.out.println(sharedPrefix(first, input));
+                System.out.println(observedOverwrite(first, input));
+                System.out.println(changedDefaults(input));
                 System.out.println(menuSlots(first, second));
                 System.out.println(observedGroup(first, input));
                 System.out.println(groupedLadder(input));

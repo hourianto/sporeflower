@@ -172,7 +172,14 @@ fn normalize_with_exit(
                     }
                     append(&mut result, statements);
                 }
-                share_branch_exit(&mut result);
+                if matches!(
+                    result.last(),
+                    Some(Stmt::Continue { .. } | Stmt::Break { .. })
+                ) {
+                    let exit = result.pop().unwrap();
+                    share_branch_exit(ir, &mut result, &exit);
+                    result.push(exit);
+                }
                 super::stackify::inline_switch_arguments(ir, &mut result, &liveness);
                 completed.push(result);
             }
@@ -182,29 +189,65 @@ fn normalize_with_exit(
     completed.pop().unwrap()
 }
 
-/// Consecutive alternatives can share their explicit switch or iteration
-/// exit. Keep each test in order and leave other fallthrough paths untouched.
-fn share_branch_exit(body: &mut Vec<Stmt>) {
-    let Some(exit @ (Stmt::Continue { .. } | Stmt::Break { .. })) = body.last() else {
-        return;
+/// A short fallback following a run of guard arms can share their exit,
+/// including the loop backedge taken by normal completion of its body.
+fn share_branch_exit(ir: &MethodIr, statements: &mut Vec<Stmt>, exit: &Stmt) {
+    let arm = |statement: &Stmt| match statement {
+        Stmt::If {
+            then_body,
+            else_body,
+            ..
+        } if else_body.is_empty()
+            && then_body.last().is_some_and(|last| {
+                same_exit(std::slice::from_ref(last), std::slice::from_ref(exit))
+            }) =>
+        {
+            Some(then_body.len() == 1)
+        }
+        _ => None,
     };
-    let case = |statement: &Stmt| {
-        matches!(statement, Stmt::If { then_body, else_body, .. }
-        if else_body.is_empty() && then_body.len() > 1
-            && same_exit(&then_body[then_body.len() - 1..], std::slice::from_ref(exit)))
-    };
-    let statements = &body[..body.len() - 1];
-    let Some(end) = statements.iter().rposition(case) else {
+    let Some((end, bare)) = statements
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(i, s)| arm(s).map(|bare| (i, bare)))
+    else {
         return;
     };
     let fallback = &statements[end + 1..];
-    if fallback.is_empty()
-        || !(matches!(fallback, [Stmt::If { .. }])
-            || fallback.len() <= 4
-                && fallback
-                    .iter()
-                    .all(|s| matches!(s, Stmt::Basic(_) | Stmt::Statements { .. })))
-    {
+    // A small ladder selecting a return value also belongs under its
+    // positive match. Monitor releases are represented by the enclosing
+    // synchronized statement in Java and add no statements to its arms.
+    let choice = matches!(fallback.last(), Some(Stmt::Return(_)))
+        && fallback.iter().any(|s| matches!(s, Stmt::If { .. }));
+    let mut size = 0;
+    let short = super::tree::walk(fallback).all(|s| {
+        size +=
+            match s {
+                Stmt::If { .. } if choice => 1,
+                Stmt::Return(_) => 1,
+                Stmt::Break { .. } | Stmt::Throw(_) if !choice => 1,
+                _ => {
+                    let Some(scheduled) = s.scheduled(ir) else {
+                        return false;
+                    };
+                    if choice {
+                        if !scheduled.statements.iter().all(|s| {
+                            matches!(s, crate::ir::Statement::Monitor { enter: false, .. })
+                        }) {
+                            return false;
+                        }
+                        0
+                    } else {
+                        scheduled.statements.len()
+                    }
+                }
+            };
+        size <= 4 + usize::from(choice)
+    });
+    // Work-bearing arms form an else-if ladder. A bare exit inverted over
+    // another decision would indent its entire subtree under a new condition.
+    if fallback.is_empty() || !(short || !bare && matches!(fallback, [Stmt::If { .. }])) {
         return;
     }
     let start = end
@@ -212,11 +255,10 @@ fn share_branch_exit(body: &mut Vec<Stmt>) {
             .iter()
             .rev()
             .take(126)
-            .take_while(|s| case(s))
+            .take_while(|s| arm(s) == Some(bare))
             .count();
-    let exit = body.pop().unwrap();
-    let mut tail = body.split_off(end + 1);
-    for arm in body.drain(start..).rev() {
+    let mut tail = statements.split_off(end + 1);
+    for arm in statements.drain(start..).rev() {
         let Stmt::If {
             condition,
             mut then_body,
@@ -226,14 +268,9 @@ fn share_branch_exit(body: &mut Vec<Stmt>) {
             unreachable!()
         };
         then_body.pop();
-        tail = vec![Stmt::If {
-            condition,
-            then_body,
-            else_body: tail,
-        }];
+        tail = vec![fold_if(condition, then_body, tail)];
     }
-    body.extend(tail);
-    body.push(exit);
+    statements.extend(tail);
 }
 
 /// A substantial conditional at a known exit reads more directly as a guard.
@@ -383,6 +420,7 @@ fn normalize_statement(ir: &MethodIr, statement: Stmt) -> Vec<Stmt> {
             if matches!(body.last(), Some(Stmt::Continue { header: target }) if *target == header) {
                 body.pop();
             }
+            share_branch_exit(ir, &mut body, &Stmt::Continue { header });
             let outward = loop_guard(&mut body, region, header);
             let mut result = vec![Stmt::Loop {
                 region,
@@ -545,21 +583,6 @@ fn append(result: &mut Vec<Stmt>, statements: Vec<Stmt>) {
             result.push(statement);
             continue;
         };
-        if let Some(Stmt::If {
-            condition: previous,
-            then_body: prior_then,
-            else_body: prior_else,
-        }) = result.last_mut()
-            && prior_else.is_empty()
-            && else_body.is_empty()
-            && same_exit(prior_then, &then_body)
-        {
-            // An abrupt first arm prevents the second test from being
-            // evaluated. It is exactly the short-circuit OR rule.
-            let left = std::mem::replace(previous, Predicate::And(Vec::new()));
-            *previous = left.combine(condition, false);
-            continue;
-        }
         // Keep an abrupt arm as the guard. With two abrupt arms,
         // prefer the direct exit and expose the nested decisions.
         if !super::can_complete(&else_body)
@@ -575,12 +598,37 @@ fn append(result: &mut Vec<Stmt>, statements: Vec<Stmt>) {
         } else {
             std::mem::take(&mut else_body)
         };
-        result.push(Stmt::If {
+        let guard = Stmt::If {
             condition,
             then_body,
             else_body,
-        });
-        result.extend(continuation);
+        };
+        for mut next in std::iter::once(guard).chain(continuation) {
+            // Moving an abrupt alternative out of an else creates a new
+            // boundary. Merge the guards after that boundary is established.
+            if let (
+                Some(Stmt::If {
+                    condition: a,
+                    then_body: first,
+                    else_body: left,
+                }),
+                Stmt::If {
+                    condition: b,
+                    then_body: second,
+                    else_body: right,
+                },
+            ) = (result.last_mut(), &mut next)
+                && left.is_empty()
+                && right.is_empty()
+                && same_exit(first, second)
+            {
+                let left = std::mem::replace(a, Predicate::And(Vec::new()));
+                let right = std::mem::replace(b, Predicate::And(Vec::new()));
+                *a = left.combine(right, false);
+            } else {
+                result.push(next);
+            }
+        }
     }
 }
 

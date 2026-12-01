@@ -1,7 +1,23 @@
 use super::*;
 
 #[test]
-fn repeated_local_guard_factors_only_a_normalized_runtime_result() {
+fn folded_leading_tests_still_normalize_a_raw_result() {
+    let raw = Expr::local(crate::ir::LocalId::from_index(0), "raw", &JvmType::Boolean);
+    for (and, op) in [(true, Operator::Equal), (false, Operator::NotEqual)] {
+        let one = Expr::integer(1, JvmType::Int, "1");
+        let test = Expr::binary(op, one.clone(), one).grouped();
+        let expr = Expr::logical(and, vec![test, raw.clone()]);
+        let mut ret = Statement::Return(Some(expr));
+        evaluations(&mut ret, &mut Normalize);
+        let Statement::Return(Some(value)) = ret else {
+            unreachable!()
+        };
+        assert_eq!(value.render(), "!!raw");
+    }
+}
+
+#[test]
+fn factoring_a_repeated_test_preserves_bits_and_local_writes() {
     let local = |index, name| {
         Expr::local(
             crate::ir::LocalId::from_index(index),
@@ -27,15 +43,29 @@ fn repeated_local_guard_factors_only_a_normalized_runtime_result() {
         let mut value = choice(and, y.clone(), predicate.clone(), x.clone().truth_value());
         assert_eq!(factored_predicate(&mut value).unwrap().render(), source);
     }
+    let mut literal = choice(
+        true,
+        y.clone(),
+        Expr::boolean(true),
+        x.clone().truth_value(),
+    );
+    assert_eq!(factored_predicate(&mut literal).unwrap().render(), "!!x");
+    let guard = Expr::binary(Operator::Equal, x.clone(), y.clone());
+    let mut sequence = Expr::conditional(
+        Expr::logical(true, vec![guard.clone(), y.clone(), x.clone()]),
+        Expr::atom("observe")
+            .invoke(vec![])
+            .with_type(Some(&JvmType::Boolean))
+            .with_canonical_boolean(true),
+        guard,
+    );
+    assert_eq!(
+        factored_predicate(&mut sequence).unwrap().render(),
+        "x == y && (!y || !x || observe())"
+    );
     for mut value in [
         choice(true, y.clone(), predicate.clone(), x.clone()),
         choice(true, y.clone(), x.clone(), x.clone().truth_value()),
-        choice(
-            true,
-            y.clone(),
-            Expr::boolean(true),
-            x.clone().truth_value(),
-        ),
         choice(
             true,
             Expr::assignment(x.clone(), y, None),

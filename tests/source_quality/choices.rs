@@ -127,7 +127,12 @@ fn storage_ladders_preserve_mutation_and_handler_snapshots() {
 fn local_defaults_precede_guarded_overrides_and_caught_producers() {
     for stripped in [false, true] {
         let source = fixture(stripped).source("QualityChoices");
-        let scales = method(source, "groupedScales");
+        let margins = method(source, "menuMargins");
+        assert_absent(margins, "else");
+        assert_eq!(margins.matches(" = 0;").count(), 2, "{margins}");
+        let branches = method(source, "groupedScales");
+        assert_contains(branches, "else {");
+        let scales = method(source, "defaultScales");
         assert_absent(scales, "else");
         for literal in [" = 1.0F;", " = Float.POSITIVE_INFINITY;"] {
             assert!(
@@ -136,6 +141,9 @@ fn local_defaults_precede_guarded_overrides_and_caught_producers() {
             );
         }
         assert_contains(method(source, "groupedLadder"), "else if (");
+        let guarded = method(source, "guardedSelection");
+        assert_absent(guarded, "else");
+        assert_contains(guarded, "= 36; if (");
         let menu = method(source, "menuSlots");
         assert_absent(menu, "else");
         for literal in [" = 2;", " = 3;", " = 4;"] {
@@ -163,6 +171,11 @@ fn local_defaults_precede_guarded_overrides_and_caught_producers() {
             "catch (Throwable e) {",
         );
         assert_contains(method(source, "catchAfterAssignment"), "= -17;");
+    }
+    let shared = method(fixture(true).source("QualityChoices"), "sharedPrefix");
+    assert_absent(shared, "else");
+    for literal in [" = 6;", " = 1;"] {
+        assert_eq!(shared.matches(literal).count(), 1, "{shared}");
     }
     let branch = method(fixture(false).source("QualityChoices"), "branchDefault");
     assert_contains(branch, "int result = 4;");

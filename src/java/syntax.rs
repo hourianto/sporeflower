@@ -18,7 +18,6 @@ pub(super) struct ExpressionFacts {
     pub ty: Option<JvmType>,
     pub canonical_boolean: bool,
     pub integer_literal: Option<i64>,
-    pub floating_literal: bool,
     /// Sparse operation facts keep ordinary expression nodes compact.
     pub details: Option<Box<ExpressionDetails>>,
 }
@@ -228,6 +227,7 @@ impl Expr {
         };
         let canonical = match &expression {
             Expression::Boolean(_)
+            | Expression::Logical { .. }
             | Expression::InstanceOf { .. }
             | Expression::Prefix(Prefix::Not, _) => true,
             Expression::Binary(operator, _) if operator.comparison() => true,
@@ -236,9 +236,6 @@ impl Expr {
             }
             Expression::Binary(Operator::Or | Operator::Xor, operands) => {
                 operands.iter().all(Self::canonical_boolean)
-            }
-            Expression::Logical { parts, .. } => {
-                parts.len() > 1 || parts.first().is_some_and(Self::canonical_boolean)
             }
             Expression::Conditional(parts) => {
                 parts[1].canonical_boolean() && parts[2].canonical_boolean()
@@ -272,7 +269,6 @@ impl Expr {
                 ty,
                 canonical_boolean: canonical,
                 integer_literal: integer,
-                floating_literal: false,
                 details: None,
             },
         }
@@ -367,6 +363,7 @@ impl Expr {
     pub fn boolean_constant(&self) -> Option<bool> {
         match &self.kind {
             Expression::Boolean(value) => Some(*value),
+            Expression::Group(inner) | Expression::Commented(inner, _) => inner.boolean_constant(),
             _ => None,
         }
     }
@@ -407,11 +404,9 @@ impl Expr {
         match self.kind {
             Expression::Boolean(value) => Self::boolean(!value),
             Expression::Prefix(Prefix::Not, value) if test || value.canonical_boolean() => *value,
-            Expression::Logical { and, mut parts } => match parts.len() {
-                0 => Self::boolean(!and),
-                1 => parts.pop().unwrap().negated(test),
-                _ => Self::logical(!and, parts.into_iter().map(Self::negated_test).collect()),
-            },
+            Expression::Logical { and, parts } => {
+                Self::logical(!and, parts.into_iter().map(Self::negated_test).collect())
+            }
             Expression::Group(value) => value.negated(test).grouped(),
             Expression::Commented(value, comment) => value.negated(test).commented(comment),
             Expression::Binary(comparison, operands)
@@ -459,8 +454,22 @@ impl Expr {
         Self::node(Expression::Binary(op, Box::new([left, right])))
     }
 
-    pub fn logical(and: bool, parts: Vec<Self>) -> Self {
-        Self::node(Expression::Logical { and, parts })
+    pub fn logical(and: bool, mut parts: Vec<Self>) -> Self {
+        let tested = parts.len() > 1;
+        if let Some(last) = parts
+            .iter()
+            .position(|p| p.boolean_constant() == Some(!and))
+        {
+            parts.truncate(last + 1);
+        }
+        parts.retain(|p| p.boolean_constant() != Some(and));
+        match parts.as_slice() {
+            [] => Self::boolean(and),
+            // javac can compile "true && raw" as an untested slot transfer.
+            [_] if tested => parts.pop().unwrap().truth_value(),
+            [_] => parts.pop().unwrap(),
+            _ => Self::node(Expression::Logical { and, parts }),
+        }
     }
 
     pub fn cast(ty: impl Into<String>, value: Self) -> Self {

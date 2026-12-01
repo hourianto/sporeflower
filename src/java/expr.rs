@@ -215,11 +215,15 @@ impl ExprPlanner<'_, '_> {
 
     fn boolean_facts(&self) -> &crate::ir::type_facts::CanonicalBooleans {
         self.booleans.get_or_init(|| {
+            let program = self.cx.program;
+            let slots = program
+                .analyze_boolean_slots(self.cx.options.preserve_bytecode)
+                .then(|| program.boolean_slots());
             crate::ir::type_facts::CanonicalBooleans::build(
                 self.ir,
                 self.cx.program,
-                self.cx.program.canonical_booleans(),
                 self.member,
+                |slot| slots.is_some_and(|s| s.canonical(program, slot)),
             )
         })
     }
@@ -1071,12 +1075,8 @@ impl ExprPlanner<'_, '_> {
                 bail!("unscheduled phi value {id} reached Java expression planning")
             }
         };
-        let mut expression = expression.with_canonical_boolean(
+        let expression = expression.with_canonical_boolean(
             actual.ty == &JvmType::Boolean && self.canonical_boolean(ValueUse::Definition(id)),
-        );
-        expression.facts.floating_literal = matches!(
-            value.kind,
-            ValueKind::Literal(Literal::Float(_) | Literal::Double(_))
         );
         let expression = match value.kind {
             ValueKind::Literal(Literal::Int(value)) if actual.ty != &JvmType::Boolean => {

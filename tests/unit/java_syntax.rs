@@ -287,6 +287,14 @@ fn canonical_negation_keeps_raw_boolean_value_boundaries() {
             .render(),
         "raw"
     );
+    for and in [false, true] {
+        let single = Expr::logical(and, vec![raw.clone()]);
+        assert_eq!(single.render(), "raw");
+        assert!(!single.canonical_boolean());
+        let tested = Expr::logical(and, vec![Expr::boolean(and), raw.clone()]);
+        assert_eq!(tested.render(), "!!raw");
+        assert!(tested.canonical_boolean());
+    }
     let exact = Expr::binary(Operator::Equal, raw, Expr::boolean(true));
     assert_eq!(exact.negated_test().render(), "raw != true");
 }
