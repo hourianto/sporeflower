@@ -315,7 +315,8 @@ impl Builder<'_> {
             Join(Vec<(BlockId, RegionId)>),
             Finish(BlockId, Option<RegionId>, Vec<BlockId>),
         }
-        let mut work = vec![Work::Node(order[0], None)];
+        // Normal completion of this level takes the enclosing loop's update or backedge.
+        let mut work = vec![Work::Node(order[0], continuation.or(parent_header))];
         let mut results: Vec<Vec<Stmt>> = Vec::new();
         while let Some(task) = work.pop() {
             match task {
@@ -351,8 +352,16 @@ impl Builder<'_> {
                         .split_off(results.len() - scopes.len() - 1)
                         .into_iter();
                     let mut body = children.next().unwrap();
-                    for ((head, region), child) in scopes.into_iter().zip(children) {
+                    for (index, ((head, region), mut child)) in
+                        scopes.into_iter().zip(children).enumerate()
+                    {
                         self.labels.remove(&head);
+                        if index == 0
+                            && let [Stmt::Basic(_), switch] = body.as_mut_slice()
+                            && attach_case_entry(switch, self.graph, head, region, &mut child)
+                        {
+                            continue;
+                        }
                         body = vec![Stmt::Label { region, body }];
                         body.extend(child);
                     }
@@ -520,6 +529,61 @@ impl Builder<'_> {
         }
         Some(latch)
     }
+}
+
+/// A switch case can also be the first dominator join when its predecessor
+/// falls through into it. Publish that body under the actual bytecode key.
+fn attach_case_entry(
+    switch: &mut Stmt,
+    graph: &FlowGraph,
+    target: BlockId,
+    join: RegionId,
+    child: &mut Vec<Stmt>,
+) -> bool {
+    let Stmt::Switch {
+        head,
+        region: owner,
+        cases,
+    } = switch
+    else {
+        return false;
+    };
+    let FlowEnd::Switch {
+        cases: keys,
+        default,
+    } = &graph.blocks[*head].end
+    else {
+        unreachable!()
+    };
+    let entry = if *default == target {
+        cases.iter().position(|case| case.default)
+    } else {
+        keys.iter()
+            .find(|(_, block)| *block == target)
+            .and_then(|(key, _)| cases.iter().position(|case| case.keys.contains(key)))
+    };
+    let Some(entry) = entry else { return false };
+    let owner = *owner;
+    let exits = |case: &SwitchCase| matches!(case.body.last(), Some(Stmt::Break { target }) if *target == owner);
+    if entry == 0
+        || !matches!(cases[entry].body.as_slice(), [Stmt::Break { target }] if *target == owner)
+        || !exits(&cases[entry - 1])
+        || cases.iter().enumerate().any(|(i, case)| {
+            let direct = exits(case);
+            super::contains_break(&case.body, join)
+                || super::contains_break(&case.body[..case.body.len() - usize::from(direct)], owner)
+                || (i != entry && i != entry - 1 && direct)
+        })
+        || super::contains_break(child, owner)
+    {
+        return false;
+    }
+    cases[entry - 1].body.pop();
+    if super::can_complete(child) {
+        child.push(Stmt::Break { target: owner });
+    }
+    cases[entry].body = std::mem::take(child);
+    true
 }
 
 pub(super) fn simplify(body: Vec<Stmt>) -> Vec<Stmt> {

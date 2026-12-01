@@ -54,10 +54,16 @@ fn normalize_with_exit(
                 }
             }
             Work::Statement(mut statement, exit, scope, else_if) => {
+                if let Stmt::Continue { header } = statement
+                    && let Some(target) = bindings.switch_region(scope, Some(header))
+                {
+                    statement = Stmt::Break { target };
+                }
                 if let Stmt::Break { target } = statement {
                     completed.push(bindings.transfer(ir, target, scope));
                     continue;
                 }
+                let guard_exit = exit.as_ref().and_then(Continuation::guard_exit);
                 // Record the lexical owner once. Transfers resolve through
                 // that environment when visited, without rewriting descendants.
                 let scope = statement.binder().map_or(scope, |binder| {
@@ -72,12 +78,11 @@ fn normalize_with_exit(
                         _ => None,
                     };
                     if matches!(statement, Stmt::Switch { .. }) {
-                        bindings.bind_switch(scope, binder.region(), follow)
+                        bindings.bind_switch(scope, binder.region(), follow, &guard_exit)
                     } else {
                         bindings.bind(scope, binder.region(), follow)
                     }
                 });
-                let guard_exit = exit.as_ref().and_then(Continuation::guard_exit);
                 let child_exit = match &statement {
                     Stmt::If { .. } => exit,
                     Stmt::Label { region, .. } => {
@@ -107,7 +112,7 @@ fn normalize_with_exit(
                     work.push(Work::FinishStatement(
                         statement,
                         guard_exit,
-                        bindings.switch_region(scope),
+                        bindings.switch_region(scope, None),
                         else_if,
                     ));
                     for (index, (mut body, scope)) in
@@ -130,7 +135,7 @@ fn normalize_with_exit(
                 }
                 let mut normalized = normalize_statement(ir, statement);
                 if !else_if {
-                    expose_guard(&mut normalized, guard_exit, switch);
+                    expose_guard(ir, &mut normalized, guard_exit, switch);
                 }
                 completed.push(normalized);
             }
@@ -167,6 +172,7 @@ fn normalize_with_exit(
                     }
                     append(&mut result, statements);
                 }
+                share_branch_exit(&mut result);
                 super::stackify::inline_switch_arguments(ir, &mut result, &liveness);
                 completed.push(result);
             }
@@ -176,58 +182,135 @@ fn normalize_with_exit(
     completed.pop().unwrap()
 }
 
+/// Consecutive alternatives can share their explicit switch or iteration
+/// exit. Keep each test in order and leave other fallthrough paths untouched.
+fn share_branch_exit(body: &mut Vec<Stmt>) {
+    let Some(exit @ (Stmt::Continue { .. } | Stmt::Break { .. })) = body.last() else {
+        return;
+    };
+    let case = |statement: &Stmt| {
+        matches!(statement, Stmt::If { then_body, else_body, .. }
+        if else_body.is_empty() && then_body.len() > 1
+            && same_exit(&then_body[then_body.len() - 1..], std::slice::from_ref(exit)))
+    };
+    let statements = &body[..body.len() - 1];
+    let Some(end) = statements.iter().rposition(case) else {
+        return;
+    };
+    let fallback = &statements[end + 1..];
+    if fallback.is_empty()
+        || !(matches!(fallback, [Stmt::If { .. }])
+            || fallback.len() <= 4
+                && fallback
+                    .iter()
+                    .all(|s| matches!(s, Stmt::Basic(_) | Stmt::Statements { .. })))
+    {
+        return;
+    }
+    let start = end
+        - statements[..end]
+            .iter()
+            .rev()
+            .take(126)
+            .take_while(|s| case(s))
+            .count();
+    let exit = body.pop().unwrap();
+    let mut tail = body.split_off(end + 1);
+    for arm in body.drain(start..).rev() {
+        let Stmt::If {
+            condition,
+            mut then_body,
+            ..
+        } = arm
+        else {
+            unreachable!()
+        };
+        then_body.pop();
+        tail = vec![Stmt::If {
+            condition,
+            then_body,
+            else_body: tail,
+        }];
+    }
+    body.extend(tail);
+    body.push(exit);
+}
+
 /// A substantial conditional at a known exit reads more directly as a guard.
 /// Expose a direct exit or an empty arm's existing continuation in the same
-/// lexical scope; loop iteration continuations and pending stores stay owned.
-fn expose_guard(body: &mut Vec<Stmt>, exit: Option<Stmt>, switch: Option<usize>) {
-    let [
+/// lexical scope. Keep shorter loop bodies together as ordinary alternatives.
+fn expose_guard(ir: &MethodIr, body: &mut Vec<Stmt>, exit: Option<Stmt>, switch: Option<usize>) {
+    let eligible = |s: &Stmt| {
+        matches!(s, Stmt::Return(_) | Stmt::Continue { .. })
+            || matches!(s, Stmt::Break { target } if Some(*target) == switch)
+    };
+    let leaves = |arm: &[Stmt], success: &[Stmt]| {
+        let direct = matches!(arm, [s] if eligible(s));
+        let transfer = if direct {
+            arm.first()
+        } else {
+            exit.as_ref().filter(|s| eligible(s))
+        }?;
+        let work = !arm.is_empty() && !direct;
+        if work
+            && (matches!(transfer, Stmt::Return(_))
+                || !matches!(arm, [s] if s.scheduled(ir).is_some_and(|s| s.statements.len() <= 3))
+                || matches!(success, [Stmt::If { else_body, .. }] if !else_body.is_empty()))
+        {
+            return None;
+        }
+        if work || matches!(transfer, Stmt::Continue { .. }) || !substantial(success) {
+            let mut size = 0;
+            if !super::tree::walk(success).any(|s| {
+                size += s.scheduled(ir).map_or(1, |s| s.statements.len());
+                size > if work { 10 } else { 4 }
+            }) {
+                return None;
+            }
+        }
+        Some((!direct).then(|| transfer.clone()))
+    };
+    let mut guards = Vec::new();
+    while let [
         Stmt::If {
             then_body,
             else_body,
             ..
         },
     ] = body.as_slice()
-    else {
-        return;
-    };
-    let eligible = |statement: &Stmt| {
-        matches!(statement, Stmt::Return(_))
-            || matches!(statement, Stmt::Break { target } if Some(*target) == switch)
-    };
-    let leaves = |arm: &[Stmt]| match arm {
-        [] => exit.clone().filter(eligible),
-        [statement] if eligible(statement) => Some(statement.clone()),
-        _ => None,
-    };
-    let (success, exit, negate) = if let Some(exit) = leaves(else_body) {
-        (then_body, exit, true)
-    } else if let Some(exit) = leaves(then_body) {
-        (else_body, exit, false)
-    } else {
-        return;
-    };
-    if !substantial(success) {
-        return;
+    {
+        let (append, negate) = if let Some(append) = leaves(else_body, then_body) {
+            (append, true)
+        } else if let Some(append) = leaves(then_body, else_body) {
+            (append, false)
+        } else {
+            break;
+        };
+        let Stmt::If {
+            condition,
+            then_body,
+            else_body,
+        } = body.pop().unwrap()
+        else {
+            unreachable!()
+        };
+        let (condition, mut guard, success) = if negate {
+            (condition.negated(), else_body, then_body)
+        } else {
+            (condition, then_body, else_body)
+        };
+        guard.extend(append);
+        guards.push(Stmt::If {
+            condition,
+            then_body: guard,
+            else_body: Vec::new(),
+        });
+        *body = success;
     }
-    let Stmt::If {
-        condition,
-        then_body,
-        else_body,
-    } = body.pop().unwrap()
-    else {
-        unreachable!()
-    };
-    let (condition, success) = if negate {
-        (condition.negated(), then_body)
-    } else {
-        (condition, else_body)
-    };
-    body.push(Stmt::If {
-        condition,
-        then_body: vec![exit],
-        else_body: Vec::new(),
-    });
-    body.extend(success);
+    if !guards.is_empty() {
+        guards.append(body);
+        *body = guards;
+    }
 }
 
 fn substantial(body: &[Stmt]) -> bool {

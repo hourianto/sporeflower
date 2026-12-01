@@ -80,3 +80,49 @@ fn loop_carried_identity_is_not_a_persistent_comparison_fact() {
     };
     assert_eq!(dominated_comparisons(&ir)[B1], None);
 }
+
+#[test]
+fn an_entry_sample_is_stable_until_a_normal_or_exception_edge_can_reenter_it() {
+    let mut ir = guarded();
+    ir.entry = ir.blocks.push(IrBlock {
+        terminator: Terminator::Goto(B0),
+        ..ir.blocks[B4].clone()
+    });
+    ir.values[V0].kind = ValueKind::Field {
+        field: Member {
+            owner: "Screen".into(),
+            name: "mode".into(),
+            descriptor: "I".into(),
+        },
+        receiver: None,
+    };
+    ir.parameters.clear();
+    assert_eq!(dominated_comparisons(&ir)[B1], Some(true));
+
+    // Reading the same field again can observe a different value.
+    let reread = ir.values.push(Value {
+        block: B1,
+        ..ir.values[V0].clone()
+    });
+    let Terminator::Branch { condition, .. } = &mut ir.blocks[B1].terminator else {
+        unreachable!()
+    };
+    condition.left = reread;
+    assert_eq!(dominated_comparisons(&ir)[B1], None);
+    let Terminator::Branch { condition, .. } = &mut ir.blocks[B1].terminator else {
+        unreachable!()
+    };
+    condition.left = V0;
+
+    ir.blocks[B4].terminator = Terminator::Goto(ir.entry);
+    assert_eq!(dominated_comparisons(&ir)[B1], None);
+    ir.blocks[B4].terminator = Terminator::Goto(B0);
+    assert_eq!(dominated_comparisons(&ir)[B1], None);
+    ir.blocks[B4].terminator = Terminator::Return(None);
+    ir.blocks[B4].handlers.push(crate::cfg::HandlerEdge {
+        target: B0,
+        catch_type: None,
+        table_index: 0,
+    });
+    assert_eq!(dominated_comparisons(&ir)[B1], None);
+}

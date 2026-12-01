@@ -385,7 +385,46 @@ public class LoopPresentation {
         } catch (RuntimeException e) { return effect(result); }
     }
 
+    static boolean trailTest(int flags, int bit, int fail) {
+        effect(bit);
+        if (fail == bit) throw new IllegalStateException();
+        return (flags & bit) != 0;
+    }
+
+    static void trailFallback(int frame, int fail) {
+        effect(50 + frame);
+        if (fail == 16) throw new IllegalArgumentException();
+    }
+
+    static void drawTrail(int flags, int fail) {
+        for (int frame = 0; frame < 2; frame++) {
+            if ((flags != 9 || trailTest(flags, 2, fail))
+                    && (flags != 1 || trailTest(flags, 8, fail))
+                    && (flags != 2 || trailTest(flags, 4, fail))
+                    && (flags == 15 || trailTest(flags, 1, fail))
+                    && !trailTest(flags, 4, fail)) {
+                effect(10 + frame);
+            } else {
+                trailFallback(frame, fail);
+            }
+            effect(100 + frame);
+        }
+    }
+
     public static void main(String[] args) {
+        for (int flags = 0; flags < 16; flags++) {
+            for (int fail = 0; fail <= 16; fail = fail == 0 ? 1 : fail * 2) {
+                trace = 0;
+                try {
+                    drawTrail(flags, fail);
+                } catch (IllegalStateException e) {
+                    effect(-1);
+                } catch (IllegalArgumentException e) {
+                    effect(-2);
+                }
+                System.out.println(trace);
+            }
+        }
         Object[] values = new Object[] {null, new Object(), null, new Object()};
         System.out.println(count(values) + ":" + flags(new boolean[] {false, true, true, false}));
         System.out.println(largerGuard(values) + ":" + compoundGuard(new int[] {-1, 0, 3, 8}) + ":" + trace);

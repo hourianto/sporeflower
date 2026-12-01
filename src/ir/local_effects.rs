@@ -14,9 +14,6 @@ pub(crate) enum Effect {
     Write {
         local: LocalId,
         copied: Option<LocalId>,
-        /// The evaluated RHS and its scheduled definition/read distinction.
-        /// Value identities alone do not describe mutable local contents.
-        value: ValueUse,
     },
     Throw,
     Sequence(Vec<Effect>),
@@ -66,20 +63,16 @@ impl Effect {
     }
 
     pub(crate) fn writes(&self, visit: &mut impl FnMut(LocalId)) {
-        self.assignments(&mut |local, _| visit(local));
-    }
-
-    pub(crate) fn assignments(&self, visit: &mut impl FnMut(LocalId, ValueUse)) {
         match self {
-            Self::Write { local, value, .. } => visit(*local, *value),
+            Self::Write { local, .. } => visit(*local),
             Self::Sequence(effects) => {
                 for effect in effects {
-                    effect.assignments(visit);
+                    effect.writes(visit);
                 }
             }
             Self::Choice(left, right) => {
-                left.assignments(visit);
-                right.assignments(visit);
+                left.writes(visit);
+                right.writes(visit);
             }
             _ => {}
         }
@@ -122,11 +115,7 @@ impl Fold for Effects {
 
     fn effect(&mut self, boundary: Boundary<(), Effect>, events: &mut Vec<Effect>) {
         match boundary {
-            Boundary::Write(local, value, (), copied) => events.push(Effect::Write {
-                local,
-                value,
-                copied,
-            }),
+            Boundary::Write(local, (), copied) => events.push(Effect::Write { local, copied }),
             Boundary::Throw if self.0 => events.push(Effect::Throw),
             Boundary::Choice(_, _, [yes, no]) => events.push(Effect::Choice(
                 Box::new(Effect::sequence(yes)),

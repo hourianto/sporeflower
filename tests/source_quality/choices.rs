@@ -136,6 +136,14 @@ fn local_defaults_precede_guarded_overrides_and_caught_producers() {
             );
         }
         assert_contains(method(source, "groupedLadder"), "else if (");
+        let menu = method(source, "menuSlots");
+        assert_absent(menu, "else");
+        for literal in [" = 2;", " = 3;", " = 4;"] {
+            assert!(
+                menu.find(literal).unwrap() < menu.find("if (").unwrap(),
+                "{menu}"
+            );
+        }
         let branch = method(source, "branchDefault");
         assert_eq!(branch.matches(" = 4;").count(), 1, "{branch}");
         assert!(
@@ -200,12 +208,13 @@ fn independent_guarded_diamonds_stay_compact() {
 fn default_choices_accept_widening_and_literals() {
     for stripped in [false, true] {
         let source = fixture(stripped).source("QualityChoices");
-        for name in ["widenedDefault", "literalDefault"] {
-            let body = method(source, name);
-            assert_absent(body, "if (");
-            assert_eq!(body.matches('?').count(), 1, "{body}");
-            assert!(body.contains("&&") || body.contains("||"), "{body}");
-        }
+        let widened = method(source, "widenedDefault");
+        assert_absent(widened, "if (");
+        assert_eq!(widened.matches('?').count(), 1, "{widened}");
+        let path = method(source, "literalDefault");
+        assert_eq!(path.matches("\"/items\"").count(), 1, "{path}");
+        assert_contains(path, "if (");
+        assert!(path.contains("&&") || path.contains("||"), "{path}");
     }
     let source = fixture(false).source("QualityChoices");
     assert_contains(method(source, "widenedDefault"), "150 * input / 100");

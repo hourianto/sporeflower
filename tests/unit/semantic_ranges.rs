@@ -534,7 +534,7 @@ fn induction_is_body_only_and_preserves_record_alignment() {
     let mut later_bound = graph
         .nodes
         .iter()
-        .flat_map(|node| &node.guards)
+        .flat_map(|node| node.guards.iter())
         .find(|guard| guard.relation == 2)
         .unwrap()
         .clone();
@@ -546,7 +546,7 @@ fn induction_is_body_only_and_preserves_record_alignment() {
             node.site.block == BlockId::from_index(3) && matches!(node.op, Op::Read { .. })
         })
         .unwrap();
-    graph.nodes[exit_read].guards.insert(later_bound);
+    std::rc::Rc::make_mut(&mut graph.nodes[exit_read].guards).insert(later_bound);
     assert!(
         induction(&graph, exit_read).is_none(),
         "a new post-loop range test must not import the loop body's domain"

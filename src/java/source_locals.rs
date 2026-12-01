@@ -179,7 +179,7 @@ impl Visitor for Apply {
                     .as_ref()
                     .is_some_and(|usage| !usage.reads_bits)
             {
-                super::source::remove_truth_projection(value);
+                super::source::normalize_test(value);
             }
             *declaration = std::mem::take(&mut self.assignments[binding.local]);
         }

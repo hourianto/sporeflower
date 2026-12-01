@@ -5,9 +5,15 @@ use super::lift::{EventKind, RawIr};
 use super::*;
 use crate::index::{BlockId, IdVec, ValueId};
 
-pub(super) fn recover(raw: &mut RawIr, class: &ClassFile, context: &MethodContext<'_>) {
+pub(super) fn recover(
+    raw: &mut RawIr,
+    class: &ClassFile,
+    context: &MethodContext<'_>,
+    code_len: usize,
+) {
     if raw.passes.simplify_bindings {
         recover_casts(raw);
+        super::local_updates::fold_index_offsets(raw);
         if raw.events.iter().flatten().any(|event| {
             matches!(
                 event.kind,
@@ -33,10 +39,12 @@ pub(super) fn recover(raw: &mut RawIr, class: &ClassFile, context: &MethodContex
             .iter()
             .any(|value| matches!(value.kind, ValueKind::Phi { slot: None, .. }))
     } else {
-        raw.ir
-            .blocks
-            .iter()
-            .any(|block| matches!(block.terminator, Terminator::Branch { .. }))
+        raw.ir.blocks.iter().any(|block| {
+            matches!(
+                block.terminator,
+                Terminator::Branch { .. } | Terminator::Switch { .. }
+            )
+        })
     };
     if arrays || choices {
         let retained =
@@ -45,7 +53,7 @@ pub(super) fn recover(raw: &mut RawIr, class: &ClassFile, context: &MethodContex
             recover_array_initializers(raw, context.reference_assignable, retained.as_ref());
         }
         if choices {
-            super::select::recover(raw, retained.as_ref());
+            super::select::recover(raw, retained.as_ref(), code_len);
         }
     }
 }
@@ -285,28 +293,26 @@ fn recover_compound_updates(raw: &mut RawIr, class: &crate::classfile::ClassFile
                         .for_each_operand(|operand| pending.push((operand, depth + 1)));
                 }
             }
+            let between = &raw.events[block][start + 1..position];
             if !confined
-                || raw.events[block][start + 1..position]
-                    .iter()
-                    .any(|event| match event.kind {
-                        EventKind::Define(value) => {
-                            !spine.contains(&value)
-                                && !rhs.contains(&value)
-                                && raw.ir.operation_is_observable(value)
-                        }
-                        EventKind::ReadTarget(value) | EventKind::Allocate(value) => {
-                            !rhs.contains(&value)
-                        }
-                        EventKind::Action(_) => true,
-                        EventKind::ThrowPoint => false,
-                    })
+                || between.iter().any(|event| match event.kind {
+                    EventKind::Define(value) => {
+                        !spine.contains(&value)
+                            && !rhs.contains(&value)
+                            && raw.ir.operation_is_observable(value)
+                    }
+                    EventKind::ReadTarget(value) | EventKind::Allocate(value) => {
+                        !rhs.contains(&value)
+                    }
+                    EventKind::Action(_) => true,
+                    EventKind::ThrowPoint => false,
+                })
             {
                 continue;
             }
-            for index in start + 1..position {
-                if matches!(raw.events[block][index].kind, EventKind::Define(value) if spine.contains(&value))
-                {
-                    remove.insert(index);
+            for (offset, event) in between.iter().enumerate() {
+                if matches!(event.kind, EventKind::Define(value) if spine.contains(&value)) {
+                    remove.insert(start + 1 + offset);
                 }
             }
             for &value in &spine {

@@ -179,8 +179,8 @@ pub(super) fn plan(
                 let method = member.into();
                 crate::semantics::class_names::is_for_name(&method)
                     || program
-                        .class_name_consumers()
-                        .has_arguments(program, &method)
+                        .resolve_method(&method.owner, &method.name, &method.descriptor)
+                        .is_some_and(|id| program.class_name_consumers().has_arguments(id))
             })
         });
         if !contracts && !reflection {

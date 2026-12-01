@@ -96,8 +96,7 @@ impl From<ImmediateExit> for Continuation {
 
 impl Continuation {
     pub(super) fn guard_exit(&self) -> Option<Stmt> {
-        (self.stores.is_empty() && !matches!(self.exit, ImmediateExit::Continue(_)))
-            .then(|| self.exit.statement())
+        self.stores.is_empty().then(|| self.exit.statement())
     }
 
     /// New loop/switch exits may expose direct results, which source lowering
@@ -279,6 +278,7 @@ enum Boundary {
         region: usize,
         continuation: Option<Continuation>,
         switch: bool,
+        update: Option<BlockId>,
     },
     Cleanup(CleanupWrites),
 }
@@ -300,6 +300,7 @@ impl Bindings {
                 region,
                 continuation,
                 switch: false,
+                update: None,
             },
         )
     }
@@ -309,22 +310,37 @@ impl Bindings {
         parent: Scope,
         region: usize,
         continuation: Option<Continuation>,
+        implicit: &Option<Stmt>,
     ) -> Scope {
+        let update = match implicit {
+            Some(Stmt::Continue { header }) => Some(*header),
+            _ => None,
+        };
         self.push(
             parent,
             Boundary::Region {
                 region,
                 continuation,
                 switch: true,
+                update,
             },
         )
     }
 
-    pub(super) fn switch_region(&self, scope: Scope) -> Option<usize> {
+    /// A break is local to the nearest switch. If that switch ends the loop
+    /// iteration, its break also discharges an edge to that exact update.
+    pub(super) fn switch_region(&self, scope: Scope, iteration: Option<BlockId>) -> Option<usize> {
         self.0
             .iter(scope)
             .find_map(|boundary| match boundary {
-                Boundary::Region { region, switch, .. } => Some(switch.then_some(*region)),
+                Boundary::Region {
+                    region,
+                    switch,
+                    update,
+                    ..
+                } => Some(
+                    (*switch && (iteration.is_none() || iteration == *update)).then_some(*region),
+                ),
                 _ => None,
             })
             .flatten()

@@ -63,20 +63,20 @@ fn many_case_argument_spills_become_direct_calls_without_changing_cleanup() {
 }
 
 #[derive(Default)]
-struct Code {
+struct Code<'a> {
     bytes: Vec<u8>,
-    labels: BTreeMap<&'static str, usize>,
-    branches: Vec<(usize, usize, &'static str, bool)>,
+    labels: BTreeMap<&'a str, usize>,
+    branches: Vec<(usize, usize, &'a str, bool)>,
 }
 
-impl Code {
-    fn label(&mut self, name: &'static str) {
+impl<'a> Code<'a> {
+    fn label(&mut self, name: &'a str) {
         assert!(self.labels.insert(name, self.bytes.len()).is_none());
     }
     fn emit(&mut self, bytes: &[u8]) {
         self.bytes.extend(bytes);
     }
-    fn branch(&mut self, opcode: u8, target: &'static str) {
+    fn branch(&mut self, opcode: u8, target: &'a str) {
         let pc = self.bytes.len();
         self.emit(&[opcode, 0, 0]);
         self.branches.push((pc + 1, pc, target, false));
@@ -84,7 +84,7 @@ impl Code {
     fn mark(&mut self, value: u8) {
         self.emit(&[0x10, value, 0xb8, 0, 13]); // bipush; SharedTailSupport.mark
     }
-    fn switch(&mut self, targets: &[&'static str], default: &'static str) {
+    fn switch(&mut self, targets: &[&'a str], default: &'a str) {
         let pc = self.bytes.len();
         self.emit(&[0xaa]);
         while !self.bytes.len().is_multiple_of(4) {
@@ -174,8 +174,10 @@ fn shared_class(literal_entries: bool) -> Vec<u8> {
         code.labels["catch"],
         18,
     )];
-    let code = code.finish();
+    shared_methods(code.finish(), &handlers)
+}
 
+fn shared_methods(code: Vec<u8>, handlers: &[(usize, usize, usize, usize)]) -> Vec<u8> {
     let mut bytes = vec![0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 49, 0, 20];
     utf(&mut bytes, "SharedTailCases"); // 1
     bytes.extend([7, 0, 1]); // 2 Class
@@ -198,10 +200,10 @@ fn shared_class(literal_entries: bool) -> Vec<u8> {
     bytes.extend([7, 0, 17]); // 18 Class
     utf(&mut bytes, "(I)I"); // 19
     bytes.extend([0, 0x31, 0, 2, 0, 4, 0, 0, 0, 0, 0, 2]);
-    for (name, handlers) in [(5, &[][..]), (8, &handlers[..])] {
+    for (name, handlers) in [(5, &[][..]), (8, handlers)] {
         bytes.extend([0, 9, 0, name, 0, 6, 0, 1, 0, 7]);
         bytes.extend(((code.len() + 12 + handlers.len() * 8) as u32).to_be_bytes());
-        bytes.extend([0, 3, 0, 3]);
+        bytes.extend([0, 4, 0, 3]);
         bytes.extend((code.len() as u32).to_be_bytes());
         bytes.extend(&code);
         bytes.extend((handlers.len() as u16).to_be_bytes());
@@ -214,6 +216,54 @@ fn shared_class(literal_entries: bool) -> Vec<u8> {
     }
     bytes.extend([0, 0]);
     bytes
+}
+
+#[test]
+fn a_wide_switch_keeps_its_shared_call() {
+    // Each edge offers two stack operands; the costly common suffix belongs
+    // after the switch. Different values/marks prevent shared case groups.
+    let names: Vec<_> = (0..64).map(|i| format!("case{i}")).collect();
+    let arms: Vec<_> = names.iter().map(String::as_str).collect();
+    let mut code = Code::default();
+    code.emit(&[0x1a]);
+    code.switch(&arms, "default");
+    for (i, &arm) in arms.iter().enumerate() {
+        code.label(arm);
+        code.mark(i as u8);
+        code.mark(i as u8 + 1);
+        code.branch(0xa7, "call");
+    }
+    code.label("default");
+    code.emit(&[0x02, 0xac]);
+    code.label("call");
+    code.emit(&[0x1b, 0x04, 0x60, 0x60, 0xb8, 0, 16, 0xac]);
+    let work = tempfile::tempdir().unwrap();
+    let original = work.path().join("original");
+    let source = work.path().join("source");
+    fs::create_dir_all(&original).unwrap();
+    fs::write(
+        original.join("SharedTailCases.class"),
+        shared_methods(code.finish(), &[]),
+    )
+    .unwrap();
+    crate::common::compile(
+        &["tests/fixtures/java/SharedTailSupport.java".into()],
+        &original,
+        None,
+    );
+    crate::common::decompile(&original, &source);
+    let java = fs::read_to_string(source.join("SharedTailCases.java")).unwrap();
+    assert_eq!(
+        java.matches("SharedTailSupport.consume(").count(),
+        2,
+        "{java}"
+    );
+    let rebuilt = work.path().join("rebuilt");
+    crate::common::compile(&crate::common::sources(&source), &rebuilt, None);
+    assert_eq!(
+        crate::common::execute(&original, "SharedTailSupport"),
+        crate::common::execute(&rebuilt, "SharedTailSupport")
+    );
 }
 
 fn choice_class() -> Vec<u8> {
@@ -253,6 +303,14 @@ fn choice_class() -> Vec<u8> {
         for (side, array, marker) in [(0, 0x2b, 1), (1, 0x2c, 2)] {
             if side == 1 {
                 code.label("right");
+                if store && protected {
+                    // This guarded predecessor still carries the complete array
+                    // store, but it no longer forms a two-arm diamond.
+                    code.emit(&[0x1d]);
+                    code.branch(0x9c, "right_store"); // ifge
+                    code.emit(&[0x15, 4, 0xac]);
+                    code.label("right_store");
+                }
             }
             code.mark(marker);
             code.emit(&[0x36, 4]);
@@ -269,6 +327,11 @@ fn choice_class() -> Vec<u8> {
         }
         code.label("consume");
         if store {
+            if protected {
+                // Finish the stored value after the three operands meet.
+                // Division can throw before the array store commits.
+                code.emit(&[0x1d, 0x04, 0x60, 0x6c]); // value / (index + 1)
+            }
             code.emit(&[0x4f]);
         } else {
             code.emit(&[0xb8, 0, 16]);
@@ -290,7 +353,7 @@ fn choice_class() -> Vec<u8> {
         let code = code.finish();
         bytes.extend([0, 9, 0, name, 0, 6, 0, 1, 0, 7]);
         bytes.extend(((code.len() + 12 + if protected { 8 } else { 0 }) as u32).to_be_bytes());
-        bytes.extend([0, 3, 0, 5]);
+        bytes.extend([0, 5, 0, 5]);
         bytes.extend((code.len() as u32).to_be_bytes());
         bytes.extend(code);
         bytes.extend([0, u8::from(protected)]);

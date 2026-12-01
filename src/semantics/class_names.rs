@@ -36,12 +36,13 @@ pub fn is_argument(
 ) -> bool {
     is_for_name(method) && index == 0
         || program
-            .class_name_consumers()
-            .is_argument(program, method, index)
-        || program
             .resolve_method(&method.owner, &method.name, &method.descriptor)
-            .and_then(|method| mappings.contract(Target::Parameter { method, index }))
-            .is_some_and(|contract| contract.class_name)
+            .is_some_and(|method| {
+                program.class_name_consumers().is_argument(method, index)
+                    || mappings
+                        .contract(Target::Parameter { method, index })
+                        .is_some_and(|contract| contract.class_name)
+            })
 }
 
 /// Class.forName accepts binary names, including object array descriptors.

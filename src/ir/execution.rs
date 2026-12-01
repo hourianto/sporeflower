@@ -17,7 +17,7 @@ pub(crate) enum Operation<'a, V> {
 }
 
 pub(crate) enum Boundary<V, E> {
-    Write(LocalId, ValueUse, V, Option<LocalId>),
+    Write(LocalId, V, Option<LocalId>),
     Throw,
     Index(V),
     Choice(CompareOp, [V; 2], [Vec<E>; 2]),
@@ -92,7 +92,7 @@ impl<'a, F: Fold> Evaluator<'a, F> {
                     let rhs = ValueUse::Definition(*value);
                     let value = self.expression(rhs, Some(&self.ir.locals[*local].ty), events);
                     self.fold
-                        .effect(Boundary::Write(*local, rhs, value.clone(), None), events);
+                        .effect(Boundary::Write(*local, value.clone(), None), events);
                     self.inputs.push(previous.unwrap_or(value));
                 }
                 ValueKind::Select {
@@ -212,10 +212,8 @@ impl<'a, F: Fold> Evaluator<'a, F> {
                 let copied = value.local(self.ir).filter(|source| {
                     *source != *local && self.ir.locals[*source].ty == self.ir.locals[*local].ty
                 });
-                self.fold.effect(
-                    Boundary::Write(*local, *value, node.clone(), copied),
-                    events,
-                );
+                self.fold
+                    .effect(Boundary::Write(*local, node.clone(), copied), events);
                 self.inputs.push(node);
             }
             Statement::Eval(value) => {

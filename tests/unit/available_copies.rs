@@ -1208,6 +1208,7 @@ fn content_transfers_match_concrete_snapshots_and_joins() {
         }
         let joined = common_contents(&facts[0], &facts[1]);
         assert_eq!(joined, common_contents(&facts[1], &facts[0]));
+        assert_eq!(joined, *intersection(&facts[0], &facts[1]));
         for left in 0..8 {
             let read = content(&joined, LocalId::from_index(left));
             if let Content::Literal(literal) = read {

@@ -149,9 +149,15 @@ fn local_accesses_include_alternative_captures_but_stop_at_materialized_reads() 
         block: B0,
     });
 
-    let effects = local_effects::expression(&ir, ValueUse::Reference(old));
+    ir.blocks.push(IrBlock {
+        caught_exception: None,
+        pc: 0,
+        statements: vec![],
+        handlers: vec![],
+        terminator: Terminator::Return(Some(old)),
+    });
     let mut writes = Vec::new();
-    effects.assignments(&mut |local, value| writes.push((local, value)));
+    scheduled::for_each_assignment(&ir, |local, value| writes.push((local, value)));
     assert_eq!(
         writes,
         [(L4, ValueUse::Definition(next))],

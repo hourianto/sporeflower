@@ -182,7 +182,7 @@ impl Operator {
         }
     }
 
-    fn comparison(self) -> bool {
+    pub(super) fn comparison(self) -> bool {
         matches!(
             self,
             Self::Equal

@@ -94,6 +94,20 @@ public class QualityChoices {
         return x * 10 + y;
     }
 
+    static int menuSlots(boolean compact, boolean hidden) {
+        int first = 2, second = 3, third = 4;
+        if (compact) {
+            first = -1;
+            second--;
+            third--;
+        }
+        if (hidden) {
+            second = -1;
+            third--;
+        }
+        return observe(first) + 10 * observe(second) + 100 * observe(third);
+    }
+
     static int observedGroup(boolean enabled, int input) {
         int x = 7, y = 8;
         for (int i = 0; i < input; i++) {
@@ -353,6 +367,7 @@ public class QualityChoices {
                 System.out.println(changedSelector(input, 3));
                 System.out.println(caughtDefault(first, second, input));
                 System.out.println(groupedScales(first, input));
+                System.out.println(menuSlots(first, second));
                 System.out.println(observedGroup(first, input));
                 System.out.println(groupedLadder(input));
                 System.out.println(changedDefault(first, second, input));

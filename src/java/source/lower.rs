@@ -201,11 +201,17 @@ impl Lowerer<'_, '_, '_> {
                         returns_void && !lowerer.bare_void_return(input),
                     )
                 };
-                Source::If {
+                let mut statement = Source::If {
                     condition: self.expr.predicate(condition, false, false)?,
                     yes: arm(self, then_body)?,
                     no: arm(self, else_body)?,
+                };
+                if !self.expr.cx.passes().simplify_bindings {
+                    // Inspection keeps every test and selected effect. The
+                    // ordinary pass also sees equivalences exposed by inlining.
+                    super::normalize::merge_choice(&mut statement);
                 }
+                statement
             }
             Stmt::Switch {
                 region,

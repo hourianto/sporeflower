@@ -322,6 +322,7 @@ fn parse_pool(input: &mut Reader<'_>) -> Result<ConstantPool> {
     let entries = input.pool(|index, tag, bytes| {
         let mut input = Reader::new(bytes);
         Ok(match tag {
+            1 if bytes.is_ascii() => Constant::Utf8(std::str::from_utf8(bytes)?.to_owned()),
             1 => {
                 let units = decode_modified_utf8(bytes)
                     .with_context(|| format!("UTF-8 constant #{index}"))?;

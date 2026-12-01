@@ -1,6 +1,53 @@
 use super::*;
 
 #[test]
+fn repeated_local_guard_factors_only_a_normalized_runtime_result() {
+    let local = |index, name| {
+        Expr::local(
+            crate::ir::LocalId::from_index(index),
+            name,
+            &JvmType::Boolean,
+        )
+    };
+    let x = local(0, "x");
+    let y = local(1, "y");
+    let predicate = Expr::binary(Operator::Equal, x.clone(), y.clone());
+    let choice = |and, second: Expr, selected, fallback| {
+        let test = Expr::logical(and, vec![x.clone(), second]);
+        if and {
+            Expr::conditional(test, selected, fallback)
+        } else {
+            Expr::conditional(test, fallback, selected)
+        }
+    };
+    for (and, source) in [
+        (true, "x && (!y || x == y)"),
+        (false, "x || (!y && x == y)"),
+    ] {
+        let mut value = choice(and, y.clone(), predicate.clone(), x.clone().truth_value());
+        assert_eq!(factored_predicate(&mut value).unwrap().render(), source);
+    }
+    for mut value in [
+        choice(true, y.clone(), predicate.clone(), x.clone()),
+        choice(true, y.clone(), x.clone(), x.clone().truth_value()),
+        choice(
+            true,
+            y.clone(),
+            Expr::boolean(true),
+            x.clone().truth_value(),
+        ),
+        choice(
+            true,
+            Expr::assignment(x.clone(), y, None),
+            predicate,
+            x.clone().truth_value(),
+        ),
+    ] {
+        assert!(factored_predicate(&mut value).is_none());
+    }
+}
+
+#[test]
 fn adjacent_guards_share_only_an_identical_abrupt_path() {
     let guard = |test: &str, transfer: Option<&str>| {
         let mut yes = vec![Statement::Simple(Simple::Expression(
@@ -36,6 +83,56 @@ fn adjacent_guards_share_only_an_identical_abrupt_path() {
     };
     assert_eq!(condition.render(), "a() || b() || c()");
     assert_eq!(yes.len(), 2);
+}
+
+#[test]
+fn shared_call_arms_keep_the_outer_test_first_and_select_one_effect() {
+    fn call(name: &str) -> Expr {
+        Expr::atom(name).invoke(vec![])
+    }
+    fn effect(name: &str) -> Body {
+        vec![Statement::Simple(Simple::Expression(call(name)))]
+    }
+    for (nested_yes, common_yes, expected) in [
+        (true, false, "outer() && inner()"),
+        (true, true, "outer() && !inner()"),
+        (false, true, "outer() || inner()"),
+        (false, false, "outer() || !inner()"),
+    ] {
+        let (yes, no) = if common_yes {
+            (effect("common"), effect("other"))
+        } else {
+            (effect("other"), effect("common"))
+        };
+        let nested = vec![Statement::If {
+            condition: call("inner"),
+            yes,
+            no,
+        }];
+        let (yes, no) = if nested_yes {
+            (nested, effect("common"))
+        } else {
+            (effect("common"), nested)
+        };
+        let mut choice = Statement::If {
+            condition: call("outer"),
+            yes,
+            no,
+        };
+        merge_choice(&mut choice);
+        let Statement::If { condition, yes, no } = choice else {
+            panic!()
+        };
+        assert_eq!(condition.render(), expected);
+        assert!(same_arm(
+            &yes,
+            &effect(if nested_yes { "other" } else { "common" })
+        ));
+        assert!(same_arm(
+            &no,
+            &effect(if nested_yes { "common" } else { "other" })
+        ));
+    }
 }
 
 #[test]

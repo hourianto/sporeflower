@@ -24,6 +24,17 @@ impl ArtifactPlan {
     /// Entries below the generated root disappear before writing. Their old
     /// symlinks, casing, and file kinds do not describe the next generation.
     fn resolve_output(&self, path: &Path) -> Result<PathBuf> {
+        // A generated source path already starts at the canonical output root.
+        // Its old descendants disappear when we clear it. A parent traversal
+        // can leave that root, so it still needs component-wise resolution.
+        if let Some(directory) = &self.cleared_directory
+            && let Ok(relative) = path.strip_prefix(directory)
+            && relative
+                .components()
+                .all(|c| matches!(c, Component::Normal(_)))
+        {
+            return Ok(path.components().collect());
+        }
         resolve(path, self.cleared_directory.as_deref())
     }
 
@@ -278,6 +289,9 @@ mod tests {
         assert!(plan.protect_input(&root.join("input.jar")).is_err());
         assert!(plan.protect_directory(&root, "class", true).is_err());
         assert!(plan.output("ancestor", work.path()).is_err());
+        let report = plan.cleared_directory.as_ref().unwrap().join("report.json");
+        let planned = plan.output("report", report.join(".")).unwrap();
+        assert_eq!(planned.as_os_str(), report.as_os_str());
         assert!(!root.exists());
     }
 }

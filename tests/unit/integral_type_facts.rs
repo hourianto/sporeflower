@@ -4,6 +4,41 @@ use crate::index::test_ids::*;
 use crate::ir::ValueUse;
 use crate::ir::{BinaryOp, CompareOp, Condition, IrBlock, Local, Statement, Terminator, Value};
 
+#[test]
+fn a_boolean_return_reached_by_a_jump_checks_both_incoming_values() {
+    use crate::classfile::{ClassFile, Code, Method, STATIC};
+
+    for (first, canonical) in [(0x03, true), (0x05, false)] {
+        let mut class = ClassFile::parse(include_bytes!(
+            "../fixtures/legacy/classes/pkg/TestConsecutiveReads.class"
+        ))
+        .unwrap();
+        class.methods = vec![Method {
+            access_flags: STATIC,
+            name: "choose".into(),
+            descriptor: "(I)Z".into(),
+            code: Some(Code {
+                max_stack: 1,
+                max_locals: 1,
+                // if (arg == 0) push 1, otherwise push the first value.
+                // Both paths share the ireturn just after iconst_1.
+                bytes: vec![0x1a, 0x99, 0, 7, first, 0xa7, 0, 4, 0x04, 0xac],
+                exception_table: vec![],
+                line_numbers: vec![],
+                local_variables: vec![],
+            }),
+            exceptions: vec![],
+            synthetic: false,
+        }];
+        let classes = [class];
+        let program = Program::new(&classes, &[]).unwrap();
+        assert_eq!(
+            method_sinks_canonical(&program, MemberId { class: 0, index: 0 }).unwrap(),
+            canonical
+        );
+    }
+}
+
 fn fixture(start: i32, narrow: JvmType) -> MethodIr {
     let kinds = [
         ValueKind::Literal(Literal::Int(start)),

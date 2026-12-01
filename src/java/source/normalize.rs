@@ -30,29 +30,29 @@ fn normalize(statement: &mut Statement, result: &super::bound::ValueType, tests:
 /// A truth consumer observes nonzero, unlike a stored Boolean or equality
 /// operand. Propagate that context only through truth-preserving constructs;
 /// eager bitwise operands and assignments must retain their original bits.
-pub(in crate::java) fn remove_truth_projection(value: &mut Expr) -> bool {
+fn truth_projection(value: &Expr) -> Option<(&Expr, bool)> {
     if let Expression::Prefix(Prefix::Not, inner) = &value.kind
         && let Expression::Prefix(Prefix::Not, original) = &inner.kind
     {
-        *value = *original.clone();
-        return true;
+        return Some((original, false));
     }
     if let Expression::Conditional(arms) = &value.kind
         && let (Some(yes), Some(no)) = (arms[1].boolean_constant(), arms[2].boolean_constant())
         && yes != no
     {
-        *value = if yes {
-            arms[0].clone()
-        } else {
-            arms[0].clone().negated_test()
-        };
-        return true;
+        return Some((&arms[0], !yes));
     }
-    false
+    None
 }
 
-pub(super) fn normalize_test(value: &mut Expr) {
-    while remove_truth_projection(value) {}
+pub(in crate::java) fn normalize_test(value: &mut Expr) {
+    while let Some((test, invert)) = truth_projection(value) {
+        *value = if invert {
+            test.clone().negated_test()
+        } else {
+            test.clone()
+        };
+    }
     match &mut value.kind {
         Expression::Logical { parts, .. } => {
             for part in parts {
@@ -121,8 +121,48 @@ impl Evaluation for Normalize {
             let ty = expression.facts.ty.clone();
             *expression = preserve_type(arms[1].clone(), ty);
         }
+        if let Some(value) = factored_predicate(expression) {
+            *expression = value;
+        }
         normalize_conversions(expression);
     }
+}
+
+/// `(a && b) ? c : !!a` tests `a` twice. With local guards and a runtime
+/// predicate, both compilers still materialize the short-circuit result as 0/1.
+fn factored_predicate(expression: &mut Expr) -> Option<Expr> {
+    let Expression::Conditional(arms) = &mut expression.kind else {
+        return None;
+    };
+    let [condition, yes, no] = arms.as_mut();
+    let Expression::Logical { and, parts } = &mut condition.kind else {
+        return None;
+    };
+    let [guard, second] = parts.as_mut_slice() else {
+        return None;
+    };
+    if !matches!(guard.kind, Expression::Local { .. })
+        || !matches!(second.kind, Expression::Local { .. })
+    {
+        return None;
+    }
+    let (selected, fallback) = if *and { (yes, no) } else { (no, yes) };
+    let runtime = super::evaluation::requires_runtime;
+    if selected.source_type() != Some(&JvmType::Boolean)
+        || !selected.canonical_boolean()
+        || !fallback.canonical_boolean()
+        || !(runtime(selected)
+            || matches!(&selected.kind, Expression::Binary(op, args)
+            if op.comparison() && args.iter().any(runtime)))
+    {
+        return None;
+    }
+    let (fallback, invert) = truth_projection(fallback).unwrap_or((fallback, false));
+    if invert || !same_value(guard, fallback) {
+        return None;
+    }
+    let tail = Expr::logical(!*and, vec![second.clone().negated_test(), selected.clone()]);
+    Some(Expr::logical(*and, vec![guard.clone(), tail]))
 }
 
 fn constant_comparison(expression: &Expr) -> Option<bool> {
@@ -644,7 +684,7 @@ pub(super) fn body(body: &mut Body, result: &super::bound::ValueType) {
 
 /// Bound values can become equal only after conversions and substitutions.
 /// Combine their guards here; control-flow ownership stays with the structurer.
-fn merge_choice(statement: &mut Statement) {
+pub(super) fn merge_choice(statement: &mut Statement) {
     while let Statement::If { condition, yes, no } = statement {
         if no.is_empty()
             && let [
@@ -663,35 +703,40 @@ fn merge_choice(statement: &mut Statement) {
             *yes = body;
             continue;
         }
+        let (nested, common, and) = if matches!(no.as_slice(), [Statement::If { .. }]) {
+            (no, yes, false)
+        } else {
+            (yes, no, true)
+        };
         let [
             Statement::If {
                 condition: next,
                 yes: a,
                 no: b,
             },
-        ] = no.as_slice()
+        ] = nested.as_slice()
         else {
             break;
         };
-        let positive = same_arm(yes, a);
-        if !positive && !same_arm(yes, b) {
+        let positive = same_arm(common, a);
+        if !positive && !same_arm(common, b) {
             break;
         }
         *condition = Expr::logical(
-            false,
+            and,
             vec![
                 condition.clone(),
-                if positive {
-                    next.clone()
-                } else {
+                if positive == and {
                     next.clone().negated_test()
+                } else {
+                    next.clone()
                 },
             ],
         );
-        let Statement::If { yes: a, no: b, .. } = no.pop().unwrap() else {
+        let Statement::If { yes: a, no: b, .. } = nested.pop().unwrap() else {
             unreachable!()
         };
-        *no = if positive { b } else { a };
+        *nested = if positive { b } else { a };
     }
 }
 

@@ -61,7 +61,6 @@ impl Operation<'_> {
                         local_effects::Effect::Write {
                             local,
                             copied: None,
-                            value: ValueUse::Definition(value),
                         }
                     })
             }

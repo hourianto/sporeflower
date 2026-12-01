@@ -18,21 +18,15 @@ type Parameter = (MemberId, usize);
 pub(crate) struct Consumers(BTreeSet<Parameter>);
 
 impl Consumers {
-    pub fn is_argument(&self, program: &Program<'_>, method: &Member, index: usize) -> bool {
-        program
-            .resolve_method(&method.owner, &method.name, &method.descriptor)
-            .is_some_and(|method| self.0.contains(&(method, index)))
+    pub fn is_argument(&self, method: MemberId, index: usize) -> bool {
+        self.0.contains(&(method, index))
     }
 
-    pub fn has_arguments(&self, program: &Program<'_>, method: &Member) -> bool {
-        program
-            .resolve_method(&method.owner, &method.name, &method.descriptor)
-            .is_some_and(|method| {
-                self.0
-                    .range((method, 0)..=(method, usize::MAX))
-                    .next()
-                    .is_some()
-            })
+    pub fn has_arguments(&self, method: MemberId) -> bool {
+        self.0
+            .range((method, 0)..=(method, usize::MAX))
+            .next()
+            .is_some()
     }
 
     pub fn build(program: &Program<'_>) -> Self {

@@ -3,9 +3,16 @@
 use crate::classfile::JvmType;
 use crate::hash::HashSet;
 use crate::index::IdVec;
-use crate::ir::{Literal, LocalId, MethodIr, Statement, ValueKind, ValueUse, local_effects};
+use crate::ir::{Literal, LocalId, MethodIr, Statement, ValueKind, ValueUse, scheduled};
 
 pub(super) fn refine(ir: &mut MethodIr) {
+    if !ir
+        .values
+        .iter()
+        .any(|value| matches!(value.kind, ValueKind::Literal(Literal::Null)))
+    {
+        return;
+    }
     let null = null_locals(ir);
     let mut peers: IdVec<LocalId, HashSet<JvmType>> =
         ir.locals.iter().map(|_| HashSet::default()).collect();
@@ -47,7 +54,7 @@ fn null_locals(ir: &MethodIr) -> IdVec<LocalId, bool> {
         .map(|local| local.ty.is_reference() && !local.is_this && local.parameter.is_none())
         .collect();
     let mut seeded: IdVec<LocalId, bool> = vec![false; ir.locals.len()].into();
-    let mut assignment = |local, value: ValueUse| {
+    scheduled::for_each_assignment(ir, |local, value: ValueUse| {
         let literal = value.local(ir).is_none()
             && matches!(
                 ir.values[value.value()].kind,
@@ -55,13 +62,7 @@ fn null_locals(ir: &MethodIr) -> IdVec<LocalId, bool> {
             );
         null[local] &= literal || value.local(ir) == Some(local);
         seeded[local] |= literal;
-    };
-    for block in &ir.blocks {
-        for statement in &block.statements {
-            local_effects::statement(ir, statement, false).assignments(&mut assignment);
-        }
-        local_effects::terminator(ir, &block.terminator, false).assignments(&mut assignment);
-    }
+    });
     for block in &ir.blocks {
         if let Some(local) = block
             .caught_exception

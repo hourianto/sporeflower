@@ -242,6 +242,29 @@ public final class QualityLocalUpdates {
         return result;
     }
 
+    static int readWord(byte[] data, int index) {
+        return (data[index++] & 255) | ((data[index++] & 255) << 8)
+                | ((data[index++] & 255) << 16) | (data[index] << 24);
+    }
+
+    static int readBackwards(byte[] data, int index) {
+        try {
+            return data[index--] + data[index--] + data[index--];
+        } catch (ArrayIndexOutOfBoundsException failure) {
+            return index;
+        }
+    }
+
+    static int writeAndRead(byte[] data, int index) {
+        try {
+            data[index++] = 61;
+            data[index++] += data[index++];
+            return data[index];
+        } catch (ArrayIndexOutOfBoundsException failure) {
+            return index;
+        }
+    }
+
     public static void main(String[] args) {
         int[] starts = new int[] { -3, 0, 1, 4, Integer.MIN_VALUE, Integer.MAX_VALUE };
         for (int index = 0; index < starts.length; index++) {
@@ -267,6 +290,14 @@ public final class QualityLocalUpdates {
                 mark(observedCountdown(value));
             }
         }
+        byte[] bytes = { 12, -3, 5, 11 };
+        mark(readWord(bytes, 0));
+        for (int i = -1; i < bytes.length + 1; i++) {
+            mark(readBackwards(bytes, i));
+            mark(writeAndRead(bytes, i));
+            for (int j = 0; j < bytes.length; j++) mark(bytes[j]);
+        }
+        mark(readBackwards(bytes, Integer.MIN_VALUE));
         mark(storeCommit(false));
         mark(storeCommit(true));
         mark(conditionalIncrement(false, 5));

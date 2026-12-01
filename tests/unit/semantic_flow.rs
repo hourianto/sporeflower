@@ -88,10 +88,7 @@ fn method(block_count: usize) -> MethodIr {
 }
 
 fn graph(operations: impl IntoIterator<Item = Op>) -> Graph {
-    let mut graph = Graph {
-        nodes: Vec::new(),
-        parameters: BTreeMap::new(),
-    };
+    let mut graph = Graph::default();
     for op in operations {
         graph.add(
             None,
@@ -105,6 +102,14 @@ fn graph(operations: impl IntoIterator<Item = Op>) -> Graph {
         );
     }
     graph
+}
+
+fn definitions(ids: impl IntoIterator<Item = NodeId>) -> State {
+    State::Definitions(
+        ids.into_iter()
+            .map(|id| Rc::new(BTreeSet::from([id])))
+            .collect(),
+    )
 }
 
 fn read() -> Op {
@@ -184,27 +189,27 @@ fn assignment_and_later_storage_read_keep_their_own_types_and_definitions() {
 
 #[test]
 fn joins_report_growth_and_stabilize_without_losing_later_locals() {
-    let mut state = State::Definitions(vec![BTreeSet::from([0]), BTreeSet::from([1])].into());
-    let other = State::Definitions(vec![BTreeSet::from([2]), BTreeSet::from([3])].into());
+    let mut state = definitions([0, 1]);
+    let other = definitions([2, 3]);
     assert!(state.join(&other));
-    let State::Definitions(definitions) = &state else {
+    let State::Definitions(sources) = &state else {
         panic!()
     };
-    assert_eq!(definitions[L0], BTreeSet::from([0, 2]));
-    assert_eq!(definitions[L1], BTreeSet::from([1, 3]));
+    assert_eq!(*sources[L0], BTreeSet::from([0, 2]));
+    assert_eq!(*sources[L1], BTreeSet::from([1, 3]));
     assert!(!state.join(&other));
     assert!(!state.join(&state.clone()));
 }
 
 #[test]
 fn guard_joins_keep_only_common_facts_and_stabilize() {
-    let mut state = State::Guards(BTreeSet::from([guard(0), guard(1)]));
-    let other = State::Guards(BTreeSet::from([guard(1), guard(2)]));
+    let mut state = State::Guards(Rc::new(BTreeSet::from([guard(0), guard(1)])));
+    let other = State::Guards(Rc::new(BTreeSet::from([guard(1), guard(2)])));
     assert!(state.join(&other));
     let State::Guards(guards) = &state else {
         panic!()
     };
-    assert_eq!(*guards, BTreeSet::from([guard(1)]));
+    assert_eq!(**guards, BTreeSet::from([guard(1)]));
     assert!(!state.join(&other));
 }
 
@@ -235,12 +240,8 @@ fn successful_index_bounds_do_not_reach_the_access_exception_handler() {
         catch_type: None,
         table_index: 0,
     });
-    graph.solve(
-        &ir,
-        &blocks,
-        State::Definitions(vec![BTreeSet::from([0])].into()),
-    );
-    graph.solve(&ir, &blocks, State::Guards(BTreeSet::new()));
+    graph.solve(&ir, &blocks, definitions([0]));
+    graph.solve(&ir, &blocks, State::Guards(Rc::default()));
     assert_eq!(graph.nodes[1].guards.len(), 2);
     assert_eq!(graph.nodes[2].guards, graph.nodes[1].guards);
     assert!(graph.nodes[3].guards.is_empty());
@@ -291,25 +292,25 @@ fn protected_choices_capture_each_throw_before_later_writes() {
                 table_index: 0,
             });
         }
+        graph.solve(&ir, &blocks, definitions([0]));
         graph.solve(
             &ir,
             &blocks,
-            State::Definitions(vec![BTreeSet::from([0])].into()),
+            State::Guards(Rc::new(BTreeSet::from([guard(7)]))),
         );
-        graph.solve(&ir, &blocks, State::Guards(BTreeSet::from([guard(7)])));
 
         let Op::Read { sources, .. } = &graph.nodes[5].op else {
             panic!()
         };
         assert_eq!(*sources, BTreeSet::from([2, 4]));
-        assert_eq!(graph.nodes[5].guards, BTreeSet::from([guard(7)]));
+        assert_eq!(*graph.nodes[5].guards, BTreeSet::from([guard(7)]));
         let Op::Read { sources, .. } = &graph.nodes[6].op else {
             panic!()
         };
         if protected {
             // Neither arm's write after its final throw reaches the handler.
             assert_eq!(*sources, BTreeSet::from([0, 1, 3]));
-            assert_eq!(graph.nodes[6].guards, BTreeSet::from([guard(7)]));
+            assert_eq!(*graph.nodes[6].guards, BTreeSet::from([guard(7)]));
             assert!(graph.nodes[6].reachable);
         } else {
             assert!(sources.is_empty());
@@ -366,12 +367,8 @@ fn writes_invalidate_choice_guards_before_later_throws() {
         catch_type: None,
         table_index: 0,
     });
-    graph.solve(
-        &ir,
-        &blocks,
-        State::Definitions(vec![BTreeSet::from([1])].into()),
-    );
-    graph.solve(&ir, &blocks, State::Guards(BTreeSet::new()));
+    graph.solve(&ir, &blocks, definitions([1]));
+    graph.solve(&ir, &blocks, State::Guards(Rc::default()));
 
     assert_eq!(graph.known_at(3, 3), Some(0));
     assert!(graph.excludes_at(5, 5, 0));
@@ -424,12 +421,8 @@ fn loop_reads_use_complete_definitions_and_keep_only_body_guards() {
         else_target: B2,
     };
     ir.blocks[B1].terminator = Terminator::Goto(B0);
-    graph.solve(
-        &ir,
-        &blocks,
-        State::Definitions(vec![BTreeSet::from([1])].into()),
-    );
-    graph.solve(&ir, &blocks, State::Guards(BTreeSet::new()));
+    graph.solve(&ir, &blocks, definitions([1]));
+    graph.solve(&ir, &blocks, State::Guards(Rc::default()));
 
     for node in [3, 4, 5] {
         let Op::Read { sources, .. } = &graph.nodes[node].op else {
@@ -475,12 +468,8 @@ fn shared_switch_targets_merge_guards_and_revisited_definitions() {
         default: B2,
     };
     ir.blocks[B1].terminator = Terminator::Goto(B0);
-    graph.solve(
-        &ir,
-        &blocks,
-        State::Definitions(vec![BTreeSet::from([1])].into()),
-    );
-    graph.solve(&ir, &blocks, State::Guards(BTreeSet::new()));
+    graph.solve(&ir, &blocks, definitions([1]));
+    graph.solve(&ir, &blocks, State::Guards(Rc::default()));
 
     for node in [2, 3, 4] {
         let Op::Read { sources, .. } = &graph.nodes[node].op else {

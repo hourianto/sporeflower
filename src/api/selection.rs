@@ -55,13 +55,13 @@ pub(super) fn select(
         wants_cldc10,
     };
     selection.propagate_project_demands();
-    let mut selected = selection.choose_all();
     // Demands only grow. Each inherited requirement is inserted once per owner;
     // provider changes cannot cause an oscillating selection loop.
-    loop {
+    let boot = loop {
+        let boot = selection.choose_boot();
         let mut additions = Vec::new();
         for (owner, members) in &selection.requirements.members {
-            let Some(&candidate) = selected.get(owner.as_str()) else {
+            let Some(candidate) = selection.choose(owner, boot) else {
                 continue;
             };
             let definition = catalog.definition(candidate);
@@ -72,9 +72,8 @@ pub(super) fn select(
                 for &parent in &definition.parents {
                     if catalog.providers.get(parent).is_some_and(|alternatives| {
                         alternatives.iter().any(|candidate| {
-                            selection.supports(
-                                candidate.library,
-                                parent,
+                            selection.definition_supports(
+                                *candidate,
                                 member,
                                 &mut HashSet::default(),
                             )
@@ -96,11 +95,10 @@ pub(super) fn select(
                 .insert(member);
         }
         if !changed {
-            break;
+            break boot;
         }
-        selected = selection.choose_all();
-    }
-    selection.materialize(selected, options.include_all)
+    };
+    selection.materialize(boot, options.include_all)
 }
 
 impl Selection<'_> {
@@ -174,7 +172,7 @@ impl Selection<'_> {
             .get(owner)
             .is_some_and(|alternatives| {
                 alternatives.iter().any(|candidate| {
-                    self.supports(candidate.library, owner, member, &mut HashSet::default())
+                    self.definition_supports(*candidate, member, &mut HashSet::default())
                 })
             })
         {
@@ -237,12 +235,7 @@ impl Selection<'_> {
                     members
                         .iter()
                         .filter(|member| {
-                            !self.supports(
-                                candidate.library,
-                                definition.name,
-                                member,
-                                &mut HashSet::default(),
-                            )
+                            !self.definition_supports(candidate, member, &mut HashSet::default())
                         })
                         .count()
                 })
@@ -292,37 +285,29 @@ impl Selection<'_> {
             })
     }
 
-    fn choose_all(&self) -> BTreeMap<&'static str, Candidate> {
-        let boot = self.choose_boot();
-        let mut selected = BTreeMap::new();
-        for (&owner, alternatives) in &self.catalog.providers {
-            if self.project.contains_key(owner) {
-                continue;
-            }
-            let choice = if self.catalog.core_owners.contains(owner) {
-                boot.and_then(|library| {
-                    self.catalog.libraries[library]
-                        .by_name
-                        .get(owner)
-                        .map(|&class| Candidate { library, class })
-                })
-            } else {
-                alternatives.iter().copied().min_by_key(|&candidate| {
-                    let library = &self.catalog.libraries[candidate.library];
-                    (
-                        self.missing(candidate),
-                        library.fallback,
-                        library.by_name.contains_key("java/lang/Object"),
-                        library.classes.len(),
-                        library.name,
-                    )
-                })
-            };
-            if let Some(choice) = choice {
-                selected.insert(owner, choice);
-            }
+    fn choose(&self, owner: &str, boot: Option<usize>) -> Option<Candidate> {
+        if self.project.contains_key(owner) {
+            return None;
         }
-        selected
+        if self.catalog.core_owners.contains(owner) {
+            let library = boot?;
+            let &class = self.catalog.libraries[library].by_name.get(owner)?;
+            return Some(Candidate { library, class });
+        }
+        let alternatives = self.catalog.providers.get(owner)?;
+        if let [only] = alternatives.as_slice() {
+            return Some(*only);
+        }
+        alternatives.iter().copied().min_by_key(|&candidate| {
+            let library = &self.catalog.libraries[candidate.library];
+            (
+                self.missing(candidate),
+                library.fallback,
+                library.by_name.contains_key("java/lang/Object"),
+                library.classes.len(),
+                library.name,
+            )
+        })
     }
 
     fn supports_selected(
@@ -348,17 +333,17 @@ impl Selection<'_> {
         result
     }
 
-    fn materialize(
-        mut self,
-        selected: BTreeMap<&'static str, Candidate>,
-        include_all: bool,
-    ) -> Result<ApiSelection> {
+    fn materialize(mut self, boot: Option<usize>, include_all: bool) -> Result<ApiSelection> {
         let (inferred, inference_warnings) = super::inferred::build(&self.requirements, |name| {
-            self.project.contains_key(name) || selected.contains_key(name)
+            self.project.contains_key(name) || self.choose(name, boot).is_some()
         })?;
         self.requirements.warnings.extend(inference_warnings);
         let mut pending: VecDeque<String> = if include_all {
-            selected.keys().map(|name| (*name).to_owned()).collect()
+            self.catalog
+                .providers
+                .keys()
+                .map(|name| (*name).to_owned())
+                .collect()
         } else {
             self.requirements.classes.iter().cloned().collect()
         };
@@ -387,20 +372,19 @@ impl Selection<'_> {
             .map(str::to_owned),
         );
         let mut visited = HashSet::default();
+        let mut selected = BTreeMap::new();
         let mut classes = BTreeMap::new();
         let mut bytes = BTreeMap::new();
         let mut providers = BTreeMap::new();
         while let Some(name) = pending.pop_front() {
-            if !visited.insert(name.clone())
-                || self.project.contains_key(name.as_str())
-                || name.starts_with('[')
-            {
+            if !visited.insert(name.clone()) || name.starts_with('[') {
                 continue;
             }
-            let Some(&candidate) = selected.get(name.as_str()) else {
+            let Some(candidate) = self.choose(&name, boot) else {
                 continue;
             };
             let definition = self.catalog.definition(candidate);
+            selected.insert(definition.name, candidate);
             let class = ClassFile::parse(definition.bytes)
                 .with_context(|| format!("parse bundled API {}", definition.name))?;
             let mut dependencies = Requirements::default();

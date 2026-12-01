@@ -7,9 +7,12 @@ use super::*;
 use crate::hash::HashSet;
 use crate::index::{BlockId, IdVec, ValueId};
 
-pub(super) fn recover(raw: &mut RawIr, retained: Option<&HashSet<ValueId>>) {
+pub(super) fn recover(raw: &mut RawIr, retained: Option<&HashSet<ValueId>>, code_len: usize) {
+    // Limit presentation-driven duplication across the method. Large original
+    // methods also need room for javac's local loads and longer jumps.
+    let mut extra = ((u16::MAX as usize).saturating_sub(code_len + 1024) / 16).min(256);
     loop {
-        let live = super::schedule::live_values(raw);
+        let mut live = super::schedule::live_values(raw);
         let mut predecessors: IdVec<BlockId, _> = vec![Vec::new(); raw.ir.blocks.len()].into();
         let mut exceptional_entry: IdVec<BlockId, _> = vec![false; raw.ir.blocks.len()].into();
         for (source, block) in raw.ir.blocks.iter_enumerated() {
@@ -109,10 +112,54 @@ pub(super) fn recover(raw: &mut RawIr, retained: Option<&HashSet<ValueId>>) {
                 &live,
                 retained.is_some(),
             ) || retained.is_none()
-                && project_consumer(raw, [left, right], join, &handlers, &live)
+                && project_consumer(
+                    raw,
+                    &[left, right],
+                    join,
+                    Some(&handlers),
+                    &live,
+                    usize::MAX,
+                )
             {
                 changed = true;
                 break;
+            }
+        }
+        // All incoming edges still execute the shared consumer when the
+        // operands come from separate guards or switch cases.
+        if !changed && retained.is_none() && extra != 0 {
+            let mut stack_inputs: IdVec<BlockId, u8> = vec![0; raw.ir.blocks.len()].into();
+            for (id, value) in raw.ir.values.iter_enumerated() {
+                if live[id] && matches!(value.kind, ValueKind::Phi { slot: None, .. }) {
+                    stack_inputs[value.block] = stack_inputs[value.block].saturating_add(1);
+                }
+            }
+            for join in raw.ir.blocks.ids().filter(|&join| stack_inputs[join] >= 2) {
+                let arms = predecessors[join].as_slice();
+                if arms.len() < 2
+                    || exceptional_entry[join]
+                    || arms.contains(&join)
+                    || !arms.iter().all(|&arm| {
+                        matches!(raw.ir.blocks[arm].terminator,
+                        Terminator::Goto(target) if target == join)
+                            && raw.ir.blocks[arm].handlers == raw.ir.blocks[join].handlers
+                    })
+                {
+                    continue;
+                }
+                let copies = arms.len() - 1;
+                let mut allowance = extra.min(48);
+                while allowance >= copies
+                    && project_consumer(raw, arms, join, None, &live, allowance / copies)
+                {
+                    allowance -= copies;
+                    extra -= copies;
+                    // Moving a consumer only replaces references to existing live
+                    // operands. Newly projected definitions are live; obsolete
+                    // phis can conservatively wait for the next exact scan.
+                    live.resize(raw.ir.values.len(), true);
+                    changed = true;
+                }
             }
         }
         if !changed {
@@ -233,10 +280,11 @@ fn recover_expression(
 /// leaves none. Existing expression ownership and ordering then apply normally.
 fn project_consumer(
     raw: &mut RawIr,
-    arms: [BlockId; 2],
+    arms: &[BlockId],
     join: BlockId,
-    handlers: &[crate::cfg::HandlerEdge],
+    diamond_handlers: Option<&[crate::cfg::HandlerEdge]>,
     live: &IdVec<ValueId, bool>,
+    allowance: usize,
 ) -> bool {
     let Some(index) = raw.events[join]
         .iter()
@@ -244,7 +292,7 @@ fn project_consumer(
     else {
         return false;
     };
-    let event = raw.events[join][index].clone();
+    let event = &raw.events[join][index];
     let (result, operands) = match &event.kind {
         // Constructors and monitors establish lifetimes beyond one operation.
         EventKind::Action(Statement::ConstructorCall { .. } | Statement::Monitor { .. }) => {
@@ -264,17 +312,23 @@ fn project_consumer(
         }
         _ => return false,
     };
+    let stack_input = |id: ValueId| {
+        let value = &raw.ir.values[id];
+        value.block == join && matches!(value.kind, ValueKind::Phi { slot: None, .. })
+    };
     let selected: HashSet<_> = operands
         .iter()
         .copied()
-        .filter(|&value| {
-            raw.ir.values[value].block == join
-                && matches!(raw.ir.values[value].kind, ValueKind::Phi { slot: None, .. })
-        })
+        .filter(|&id| stack_input(id))
         .collect();
-    if selected.is_empty() {
+    if diamond_handlers.is_some() && selected.is_empty()
+        || diamond_handlers.is_none()
+            && selected.len() < 2
+            && !feeds_tuple(raw, join, index, stack_input, allowance)
+    {
         return false;
     }
+    let owners: HashSet<_> = arms.iter().copied().collect();
     let mut incoming = crate::hash::HashMap::default();
     for (value, source) in raw.ir.values.iter_enumerated() {
         if !live[value] || source.block != join {
@@ -286,27 +340,26 @@ fn project_consumer(
             }
             continue;
         };
-        if inputs.len() != 2 || inputs.iter().any(|input| input.throw_pc.is_some()) {
+        if inputs.len() != arms.len()
+            || inputs.iter().any(|input| {
+                input.throw_pc.is_some()
+                    || !owners.contains(&input.block)
+                    || incoming.insert((value, input.block), input.value).is_some()
+            })
+        {
             return false;
         }
-        let values: Option<Vec<_>> = arms
-            .iter()
-            .map(|&arm| {
-                inputs
-                    .iter()
-                    .find(|input| input.block == arm)
-                    .map(|input| input.value)
-            })
-            .collect();
-        let Some(values) = values else { return false };
-        incoming.insert(value, values);
     }
     // An operand tuple is owned here only if no later computation, local state,
     // or exceptional snapshot also needs the selected stack values.
     let reads_selected =
         |operands: Vec<ValueId>| operands.iter().any(|value| selected.contains(value));
     if raw.ir.values.iter_enumerated().any(|(id, value)| {
-        live[id] && Some(id) != result && reads_selected(value.kind.operands())
+        let mut escapes = false;
+        if live[id] && Some(id) != result {
+            value.kind.for_each_operand(|operand| escapes |= selected.contains(&operand));
+        }
+        escapes
     }) || raw.events.iter_enumerated().any(|(block, events)| {
         events.iter().enumerate().any(|(position, event)| {
             (block != join || position != index)
@@ -317,9 +370,11 @@ fn project_consumer(
     }
     let prefix: Vec<_> = raw.events[join].drain(..=index).collect();
     let mut results = Vec::new();
-    for (side, arm) in arms.into_iter().enumerate() {
-        let bind = |value| incoming.get(&value).map_or(value, |values| values[side]);
-        raw.ir.blocks[arm].handlers = handlers.to_vec();
+    for &arm in arms {
+        let bind = |value| incoming.get(&(value, arm)).copied().unwrap_or(value);
+        if let Some(handlers) = diamond_handlers {
+            raw.ir.blocks[arm].handlers = handlers.to_vec();
+        }
         for event in &prefix {
             let mut event = event.clone();
             match &mut event.kind {
@@ -362,12 +417,13 @@ fn project_consumer(
             {
                 return true;
             }
-            for (side, arm) in arms.into_iter().enumerate() {
+            for &arm in arms {
                 moved.push(PhiInput {
                     block: arm,
                     value: incoming
-                        .get(&input.value)
-                        .map_or(input.value, |values| values[side]),
+                        .get(&(input.value, arm))
+                        .copied()
+                        .unwrap_or(input.value),
                     ..input.clone()
                 });
             }
@@ -376,6 +432,60 @@ fn project_consumer(
         inputs.extend(moved);
     }
     true
+}
+
+/// A call or store can finish evaluating its last arguments in the join.
+/// Follow only its own operand definitions. Unrelated work stays shared.
+fn feeds_tuple(
+    raw: &RawIr,
+    join: BlockId,
+    start: usize,
+    stack_input: impl Fn(ValueId) -> bool,
+    allowance: usize,
+) -> bool {
+    let mut prefix = Vec::new();
+    for event in &raw.events[join][start..] {
+        let operands = match &event.kind {
+            EventKind::ThrowPoint => continue,
+            EventKind::Define(id) => match &raw.ir.values[*id].kind {
+                kind @ ValueKind::Call { .. } => kind.operands(),
+                ValueKind::Field { .. }
+                | ValueKind::ArrayLoad { .. }
+                | ValueKind::ArrayLength { .. }
+                | ValueKind::Binary { .. }
+                | ValueKind::Unary { .. }
+                | ValueKind::Cast { .. }
+                | ValueKind::Literal(_)
+                    if prefix.len() + 1 < allowance =>
+                {
+                    prefix.push(*id);
+                    continue;
+                }
+                _ => return false,
+            },
+            EventKind::Action(Statement::ConstructorCall { .. } | Statement::Monitor { .. }) => {
+                return false;
+            }
+            EventKind::Action(action) => action.operands(),
+            _ => return false,
+        };
+        let mut roots: HashSet<_> = operands.into_iter().collect();
+        for id in prefix.into_iter().rev() {
+            if !roots.remove(&id) {
+                return false;
+            }
+            raw.ir.values[id].kind.for_each_operand(|operand| {
+                roots.insert(operand);
+            });
+        }
+        return roots
+            .into_iter()
+            .filter(|&id| stack_input(id))
+            .take(2)
+            .count()
+            == 2;
+    }
+    false
 }
 
 fn recover_short_circuit(

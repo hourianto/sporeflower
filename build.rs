@@ -25,7 +25,7 @@ fn generate() -> Result<()> {
         .collect::<std::io::Result<Vec<_>>>()?;
     paths.retain(|path| path.extension().is_some_and(|ext| ext == "json"));
     paths.sort();
-    let mut out = b"SFAPI\0\x01\0".to_vec();
+    let mut out = b"SFAPI\0\x02\0".to_vec();
     out.extend(u32::try_from(paths.len())?.to_be_bytes());
     for path in paths {
         let mut catalog: schema::Catalog = serde_json::from_slice(&fs::read(&path)?)
@@ -51,33 +51,40 @@ fn generate() -> Result<()> {
             for parent in &class.interfaces {
                 text(&mut out, parent)?;
             }
-            let member_count = class
+            // The runtime searches this sorted index in place. Only classes
+            // requested by the project need their member names paged in.
+            let mut members: Vec<_> = class
                 .fields
                 .iter()
-                .filter(|field| field.access & 2 == 0)
-                .count()
-                + class
-                    .methods
-                    .iter()
-                    .filter(|method| method.access & 2 == 0)
-                    .count();
-            out.extend(u32::try_from(member_count)?.to_be_bytes());
-            for field in &class.fields {
-                if field.access & 2 != 0 {
-                    continue;
-                }
-                text(&mut out, &field.name)?;
-                text(&mut out, &field.descriptor)?;
-                out.push(1 | if field.access & 8 != 0 { 2 } else { 0 });
+                .map(|f| (&f.name, &f.descriptor, f.access, true))
+                .chain(
+                    class
+                        .methods
+                        .iter()
+                        .map(|m| (&m.name, &m.descriptor, m.access, false)),
+                )
+                .filter(|&(_, _, access, _)| access & 2 == 0)
+                .map(|(name, descriptor, access, field)| {
+                    (
+                        name,
+                        descriptor,
+                        (u8::from(field) << 1) | u8::from(access & 8 != 0),
+                    )
+                })
+                .collect();
+            members.sort_unstable();
+            let mut strings = Vec::new();
+            out.extend(u32::try_from(members.len() * 9)?.to_be_bytes());
+            for (name, descriptor, flags) in members {
+                out.extend(u32::try_from(strings.len())?.to_be_bytes());
+                out.extend(u16::try_from(name.len())?.to_be_bytes());
+                out.extend(u16::try_from(descriptor.len())?.to_be_bytes());
+                out.push(flags);
+                strings.extend_from_slice(name.as_bytes());
+                strings.extend_from_slice(descriptor.as_bytes());
             }
-            for method in &class.methods {
-                if method.access & 2 != 0 {
-                    continue;
-                }
-                text(&mut out, &method.name)?;
-                text(&mut out, &method.descriptor)?;
-                out.push(if method.access & 8 != 0 { 2 } else { 0 });
-            }
+            out.extend(u32::try_from(strings.len())?.to_be_bytes());
+            out.extend(strings);
         }
     }
     let path =

@@ -94,15 +94,15 @@ impl Input {
             let mut archive = zip::ZipArchive::new(file).context("read JAR directory")?;
             let mut entries = BTreeSet::new();
             for i in 0..archive.len() {
-                let mut entry = archive.by_index(i)?;
-                let name = entry.name()?.into_owned();
+                let entry = archive.by_index_data(i)?;
+                let name = entry.name()?;
                 if entry.is_dir() {
                     continue;
                 }
                 if retain {
                     safe_entry_name(&name)?;
                     ensure!(
-                        entries.insert(name.clone()),
+                        entries.insert(name.as_ref().to_owned()),
                         "duplicate input JAR entry {name}"
                     );
                 }
@@ -118,8 +118,10 @@ impl Input {
                 } else if !retain {
                     continue;
                 }
+                let name = name.into_owned();
                 let mut bytes = Vec::new();
-                entry
+                archive
+                    .by_index(i)?
                     .read_to_end(&mut bytes)
                     .with_context(|| format!("read {name}"))?;
                 input.entry(bytes, &name)?;

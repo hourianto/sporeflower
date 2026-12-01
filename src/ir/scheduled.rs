@@ -78,6 +78,40 @@ pub(crate) fn terminator_values<'a>(ir: &'a MethodIr, terminator: &Terminator) -
     Values::new(ir, roots.collect())
 }
 
+/// Visit the sources that can write each local. Follow scheduled expression roots
+/// only when there are embedded writes, excluding stale SSA definitions.
+pub(crate) fn for_each_assignment(ir: &MethodIr, mut visit: impl FnMut(LocalId, ValueUse)) {
+    let nested = ir
+        .values
+        .iter()
+        .any(|value| value.kind.local_write().is_some());
+    let mut roots = Vec::new();
+    for block in &ir.blocks {
+        for statement in &block.statements {
+            if let Statement::Assign { local, value } = statement {
+                visit(*local, *value);
+            }
+            if nested {
+                for_each_statement_root(statement, |usage| roots.push(usage));
+            }
+        }
+        if nested {
+            roots.extend(
+                block
+                    .terminator
+                    .operands()
+                    .into_iter()
+                    .map(ValueUse::Reference),
+            );
+        }
+    }
+    for value in Values::new(ir, roots).operations() {
+        if let Some((local, rhs)) = ir.values[value].kind.local_write() {
+            visit(local, ValueUse::Definition(rhs));
+        }
+    }
+}
+
 /// Evaluated roots without traversal or deduplication, for consumers that need
 /// occurrence counts or prune selected expression subtrees.
 pub(crate) fn for_each_statement_root(statement: &Statement, mut visit: impl FnMut(ValueUse)) {

@@ -60,7 +60,12 @@ fn loop_forms_preserve_actions_updates_scope_and_continue_ownership() {
     assert!(method(&text, "count").contains("!= null"), "{text}");
     assert!(method(&text, "alternativeTail").contains("else"), "{text}");
     let large = method(&text, "largeTail");
-    assert!(large.contains("continue;"), "{large}");
+    assert_eq!(large.matches("if (").count(), 1, "{large}");
+    assert_eq!(
+        large.matches("LoopPresentation.effect(").count(),
+        6,
+        "{large}"
+    );
     for name in [
         "postTest",
         "nestedPostTest",
@@ -129,5 +134,52 @@ fn loop_forms_preserve_actions_updates_scope_and_continue_ownership() {
                 .arg(&source),
         );
         assert_eq!(expected, run(&rebuilt));
+    }
+}
+
+#[test]
+fn stripped_shared_trail_arm_preserves_throwing_short_circuit_tests_in_both_modes() {
+    let work = tempfile::tempdir().unwrap();
+    let original = work.path().join("original");
+    fs::create_dir(&original).unwrap();
+    checked(
+        crate::common::compile_command()
+            .args(["-g:none", "-d"])
+            .arg(&original)
+            .arg("tests/fixtures/LoopPresentation.java"),
+    );
+    let expected = run(&original);
+    for mode in ["default", "inspection"] {
+        let root = work.path().join(mode);
+        fs::create_dir(&root).unwrap();
+        let generated = root.join("source");
+        let api = root.join("api.jar");
+        let mut command = Command::new(env!("CARGO_BIN_EXE_sporeflower"));
+        command
+            .arg(&original)
+            .arg(&generated)
+            .arg("--stubs")
+            .arg(&api)
+            .args(["--threads", "1"]);
+        if mode == "inspection" {
+            command.arg("--preserve-bytecode");
+        }
+        checked(&mut command);
+        let source = generated.join("LoopPresentation.java");
+        let text = fs::read_to_string(&source).unwrap();
+        let trail = method(&text, "drawTrail");
+        assert_eq!(trail.matches("trailTest(").count(), 5, "{mode}: {trail}");
+        assert_eq!(
+            trail.matches("trailFallback(").count(),
+            1,
+            "{mode}: {trail}"
+        );
+        let rebuilt = root.join("modern");
+        compile(&source, &rebuilt);
+        assert_eq!(run(&rebuilt), expected, "{mode}: modern javac");
+        let legacy = root.join("legacy");
+        if crate::common::legacy_compile(&[source], &legacy, &api) {
+            assert_eq!(run(&legacy), expected, "{mode}: Java 1.3 javac");
+        }
     }
 }

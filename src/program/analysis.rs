@@ -15,6 +15,20 @@ pub(crate) enum MethodScans {
 }
 
 impl MethodScans {
+    /// Proofs that need every method can stop scheduling work on the first failure.
+    pub(crate) fn all(
+        self,
+        mut members: impl Iterator<Item = MemberId> + Send,
+        check: impl Fn(MemberId) -> bool + Sync + Send,
+    ) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if matches!(self, Self::Workers) && rayon::current_num_threads() > 1 {
+            use rayon::prelude::*;
+            return members.par_bridge().all(check);
+        }
+        members.all(check)
+    }
+
     /// Parallel collection is indexed: consumers always see class/declaration order.
     /// The serial path streams each result directly to the consumer.
     pub(crate) fn map<T: Send>(
@@ -104,10 +118,38 @@ impl Program<'_> {
         kind: crate::ir::InvokeKind,
         method: &crate::ir::Member,
     ) -> bool {
+        // These final platform comparisons compute a predicate from characters
+        // or geometry. Supplied replacements have no such implementation contract.
+        if kind == crate::ir::InvokeKind::Virtual
+            && self.can_use_platform_contract(&method.owner)
+            && match method.owner.as_str() {
+                "java/lang/String" => matches!(
+                    (method.name.as_str(), method.descriptor.as_str()),
+                    ("equals", "(Ljava/lang/Object;)Z")
+                        | ("startsWith" | "endsWith", "(Ljava/lang/String;)Z")
+                        | ("startsWith", "(Ljava/lang/String;I)Z")
+                        | ("regionMatches", "(ZILjava/lang/String;II)Z")
+                ),
+                "javax/microedition/lcdui/game/Sprite" => {
+                    method.name == "collidesWith"
+                        && matches!(
+                            method.descriptor.as_str(),
+                            "(Ljavax/microedition/lcdui/Image;IIZ)Z"
+                                | "(Ljavax/microedition/lcdui/game/Sprite;Z)Z"
+                                | "(Ljavax/microedition/lcdui/game/TiledLayer;Z)Z"
+                        )
+                }
+                _ => false,
+            }
+        {
+            return true;
+        }
         let Some(target) = self
             .exact_method(Some(caller.class), kind, method)
             .filter(|target| {
-                self.is_own(target.class) && self.class(target.class).name == method.owner
+                self.is_own(target.class)
+                    && (self.class(target.class).access_flags & crate::classfile::INTERFACE == 0
+                        || self.class(target.class).name == method.owner)
             })
         else {
             return false;

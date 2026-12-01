@@ -5,7 +5,7 @@
 use super::scheduled::ValueUse;
 use super::{
     BinaryOp, Literal, LocalId, MethodIr, Statement, Terminator, UpdateTarget, ValueId, ValueKind,
-    local_effects,
+    scheduled,
 };
 use crate::classfile::{JvmType, MethodDescriptor};
 use crate::index::IdVec;
@@ -54,15 +54,9 @@ impl ValueGraph {
                 _ => {}
             }
         }
-        let mut observe = |local: LocalId, value| {
+        scheduled::for_each_assignment(ir, |local: LocalId, value| {
             graph.require(ir, ir.values.len() + local.index(), value);
-        };
-        for block in &ir.blocks {
-            for statement in &block.statements {
-                local_effects::statement(ir, statement, false).assignments(&mut observe);
-            }
-            local_effects::terminator(ir, &block.terminator, false).assignments(&mut observe);
-        }
+        });
         graph
     }
 
@@ -272,11 +266,9 @@ pub(crate) fn all_booleans_canonical(program: &Program<'_>, scans: MethodScans) 
     }) {
         return false;
     }
-    scans
-        .map(program.owned_methods(), |member| {
-            method_sinks_canonical(program, member).unwrap_or(false)
-        })
-        .all(|ok| ok)
+    scans.all(program.owned_methods(), |member| {
+        method_sinks_canonical(program, member).unwrap_or(false)
+    })
 }
 
 fn method_sinks_canonical(program: &Program<'_>, member: MemberId) -> crate::Result<bool> {
@@ -286,10 +278,12 @@ fn method_sinks_canonical(program: &Program<'_>, member: MemberId) -> crate::Res
         return Ok(method.access_flags & crate::classfile::NATIVE == 0);
     };
     let instructions = crate::bytecode::decode(&code.bytes)?;
-    let mut has_sink = method.descriptor.ends_with(")Z");
-    for instruction in &instructions {
-        match instruction.opcode {
-            0x54 => has_sink = true, // BASTORE shares an opcode for byte[] and boolean[].
+    let mut literal_sinks = Vec::new();
+    let mut needs_values = false;
+    for (index, instruction) in instructions.iter().enumerate() {
+        let top_sink = match instruction.opcode {
+            0x54 => true, // BASTORE shares an opcode for byte[] and boolean[].
+            0xac => method.descriptor.ends_with(")Z"),
             0xb3 | 0xb5..=0xb9 => {
                 let target = class
                     .constant_pool
@@ -302,20 +296,41 @@ fn method_sinks_canonical(program: &Program<'_>, member: MemberId) -> crate::Res
                 {
                     return Ok(false);
                 }
-                has_sink |= target
-                    .descriptor
-                    .split(')')
-                    .next()
-                    .is_some_and(|p| p.contains('Z'));
+                let parameters = target.descriptor.split(')').next().unwrap();
+                if !parameters.contains('Z') {
+                    continue;
+                }
+                needs_values |= !parameters
+                    .strip_suffix('Z')
+                    .is_some_and(|p| !p.contains('Z'));
+                true
             }
             0xba => return Ok(false),
-            _ => {}
+            _ => false,
+        };
+        if top_sink && !needs_values {
+            if index > 0 && matches!(instructions[index - 1].opcode, 0x03 | 0x04 | 0xc1) {
+                literal_sinks.push(instruction.pc);
+            } else {
+                needs_values = true;
+            }
         }
     }
-    if !has_sink {
+    if !needs_values && literal_sinks.is_empty() {
         return Ok(true);
     }
     let prepared = crate::cfg::PreparedCode::from_decoded(code, instructions)?;
+    // A literal or instanceof immediately before each sink settles this method
+    // unless a branch or handler can enter between the producer and consumer.
+    if !needs_values
+        && !prepared.graph.blocks.iter().any(|block| {
+            literal_sinks
+                .binary_search(&prepared.original_pc(block.start))
+                .is_ok()
+        })
+    {
+        return Ok(true);
+    }
     // Raw SSA already contains the original arguments, returns and stores.
     // Source scheduling, expression recovery and local placement are unnecessary.
     let raw = super::lift::lift(
@@ -607,11 +622,15 @@ impl IntegralFacts {
 }
 
 pub(super) fn refine_integral_locals(ir: &mut MethodIr) {
+    let candidate = |local: &super::Local| {
+        local.ty == JvmType::Int && local.parameter.is_none() && !local.is_this
+    };
+    if !ir.locals.iter().any(candidate) {
+        return;
+    }
     let facts = IntegralFacts::analyze(ir);
     for (id, local) in ir.locals.iter_enumerated_mut() {
-        if local.ty == JvmType::Int
-            && local.parameter.is_none()
-            && !local.is_this
+        if candidate(local)
             && let Some(ty) = facts.narrow_type(id)
         {
             local.ty = ty;

@@ -10,8 +10,8 @@ use crate::ir::{
     ValueUse,
     execution::{Boundary, Evaluator, Fold, Operation},
 };
-use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::{borrow::Cow, rc::Rc};
 
 pub(super) type NodeId = usize;
 
@@ -115,7 +115,7 @@ pub(super) struct Node {
     pub site: Site,
     pub ty: JvmType,
     pub op: Op,
-    pub guards: BTreeSet<Guard>,
+    pub guards: Rc<BTreeSet<Guard>>,
     pub reachable: bool,
 }
 
@@ -148,10 +148,12 @@ pub(super) struct Guard {
     dependencies: BTreeSet<LocalId>,
 }
 
+// Block entries, exceptional edges and expression occurrences share snapshots.
+// A write detaches only the definitions or guards it actually changes.
 #[derive(Clone, PartialEq, Eq)]
 enum State {
-    Definitions(IdVec<LocalId, BTreeSet<NodeId>>),
-    Guards(BTreeSet<Guard>),
+    Definitions(IdVec<LocalId, Rc<BTreeSet<NodeId>>>),
+    Guards(Rc<BTreeSet<Guard>>),
 }
 
 impl State {
@@ -160,33 +162,36 @@ impl State {
             (Self::Definitions(current), Self::Definitions(incoming)) => {
                 let mut changed = false;
                 for (local, definitions) in current.iter_enumerated_mut() {
-                    let previous = definitions.len();
-                    definitions.extend(&incoming[local]);
-                    changed |= definitions.len() != previous;
+                    let other = &incoming[local];
+                    if !Rc::ptr_eq(definitions, other) && !other.is_subset(definitions) {
+                        Rc::make_mut(definitions).extend(other.iter().copied());
+                        changed = true;
+                    }
                 }
                 changed
             }
             (Self::Guards(current), Self::Guards(incoming)) => {
-                let previous = current.len();
-                current.retain(|guard| incoming.contains(guard));
-                current.len() != previous
+                if Rc::ptr_eq(current, incoming) || current.is_subset(incoming) {
+                    return false;
+                }
+                Rc::make_mut(current).retain(|guard| incoming.contains(guard));
+                true
             }
             _ => unreachable!("cannot join different semantic-flow passes"),
         }
     }
 }
 
+#[derive(Default)]
 pub(super) struct Graph {
+    empty_guards: Rc<BTreeSet<Guard>>,
     pub nodes: Vec<Node>,
     pub parameters: BTreeMap<usize, NodeId>,
 }
 
 impl Graph {
     pub fn build(ir: &MethodIr) -> Self {
-        let mut graph = Self {
-            nodes: Vec::new(),
-            parameters: BTreeMap::new(),
-        };
+        let mut graph = Self::default();
         // Every uninitialized entry is explicit uncertainty; the empty set is
         // reserved for a not-yet-reached dataflow edge.
         let unknown = graph.add(
@@ -200,8 +205,8 @@ impl Graph {
             Op::Unknown,
         );
         graph.nodes[unknown].reachable = true;
-        let mut definitions: IdVec<LocalId, _> =
-            vec![BTreeSet::from([unknown]); ir.locals.len()].into();
+        let unknown_definitions = Rc::new(BTreeSet::from([unknown]));
+        let mut definitions: IdVec<LocalId, _> = vec![unknown_definitions; ir.locals.len()].into();
         for &value in &ir.parameters {
             let op = match ir.values[value].kind {
                 ValueKind::Parameter {
@@ -224,7 +229,7 @@ impl Graph {
                 graph.parameters.insert(index, node);
             }
             if let Some(local) = ir.values[value].local {
-                definitions[local] = BTreeSet::from([node]);
+                definitions[local] = Rc::new(BTreeSet::from([node]));
             }
         }
         let blocks = Occurrences {
@@ -239,7 +244,7 @@ impl Graph {
         graph.solve(ir, &blocks, State::Definitions(definitions));
         // Read sources are now frozen. Guard propagation uses those sources,
         // never the reaching-definition states from the first pass.
-        graph.solve(ir, &blocks, State::Guards(BTreeSet::new()));
+        graph.solve(ir, &blocks, State::Guards(Rc::clone(&graph.empty_guards)));
         graph
     }
 
@@ -258,7 +263,7 @@ impl Graph {
             site,
             ty,
             op,
-            guards: BTreeSet::new(),
+            guards: Rc::clone(&self.empty_guards),
             reachable: false,
         });
         node
@@ -365,10 +370,16 @@ impl Graph {
             match &self.nodes[node].op {
                 Op::Write(local, value) => match state {
                     State::Definitions(definitions) => {
-                        definitions[*local] = BTreeSet::from([*value]);
+                        definitions[*local] = Rc::new(BTreeSet::from([*value]));
                     }
                     State::Guards(guards) => {
-                        guards.retain(|guard| !guard.dependencies.contains(local));
+                        if guards
+                            .iter()
+                            .any(|guard| guard.dependencies.contains(local))
+                        {
+                            Rc::make_mut(guards)
+                                .retain(|guard| !guard.dependencies.contains(local));
+                        }
                     }
                 },
                 Op::Throw => {
@@ -383,12 +394,12 @@ impl Graph {
                 Op::Index(index) => {
                     if let State::Guards(guards) = state {
                         let index = *index;
-                        let mut checked = BTreeSet::new();
+                        let mut checked = Rc::default();
                         self.assume_number(&mut checked, index, 0, CompareOp::Ge);
                         self.assume_number(&mut checked, index, i64::from(i32::MAX), CompareOp::Lt);
                         // Bounds describe this successful access itself too.
-                        self.nodes[index].guards.extend(checked.clone());
-                        guards.extend(checked);
+                        Rc::make_mut(&mut self.nodes[index].guards).extend(checked.iter().cloned());
+                        Rc::make_mut(guards).extend(checked.iter().cloned());
                     }
                 }
                 Op::Choose {
@@ -412,7 +423,7 @@ impl Graph {
             match state {
                 State::Definitions(definitions) => {
                     if let Op::Read { local, sources } = &mut self.nodes[node].op {
-                        sources.extend(&definitions[*local]);
+                        sources.extend(definitions[*local].iter().copied());
                     }
                 }
                 State::Guards(guards) => self.nodes[node].guards = guards.clone(),
@@ -452,7 +463,7 @@ impl Graph {
 
     fn assume_number(
         &self,
-        guards: &mut BTreeSet<Guard>,
+        guards: &mut Rc<BTreeSet<Guard>>,
         node: NodeId,
         number: i64,
         op: CompareOp,
@@ -460,7 +471,7 @@ impl Graph {
         if let Some(key) = self.key(node) {
             let mut dependencies = BTreeSet::new();
             self.dependencies(node, &mut dependencies, &mut HashSet::default());
-            guards.insert(Guard {
+            Rc::make_mut(guards).insert(Guard {
                 key,
                 relation: relation(op),
                 number,
@@ -600,7 +611,7 @@ impl Graph {
         }
         let mut key = self.key(value)?;
         key.mask = Some(key.mask.map_or(mask, |previous| previous & mask));
-        for guard in &self.nodes[at].guards {
+        for guard in self.nodes[at].guards.iter() {
             if guard.key != key {
                 continue;
             }
@@ -795,7 +806,7 @@ impl Fold for Occurrences<'_, '_> {
 
     fn effect(&mut self, boundary: Boundary<NodeId, NodeId>, events: &mut Vec<NodeId>) {
         let op = match boundary {
-            Boundary::Write(local, _, value, _) => Op::Write(local, value),
+            Boundary::Write(local, value, _) => Op::Write(local, value),
             Boundary::Throw => Op::Throw,
             Boundary::Index(value) => Op::Index(value),
             Boundary::Choice(op, [left, right], [yes, no]) => Op::Choose {

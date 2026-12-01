@@ -619,7 +619,6 @@ fn compact_liveness_transfer_matches_ordered_events_for_all_input_sets() {
                 1 => Effect::Write {
                     local: LocalId::from_index((choice as usize / 4) % 3),
                     copied: None,
-                    value: Reference(V0),
                 },
                 2 => Effect::Throw,
                 _ => Effect::Empty,

@@ -546,13 +546,9 @@ fn lift_planned(
         0
     };
     types::refine(&mut raw, context.reference_assignable);
-    expressions::recover(&mut raw, class, context);
-    let ir = schedule::schedule(
-        raw,
-        &method.code.as_ref().unwrap().local_variables,
-        debug_pcs,
-        context,
-    )?;
+    let code = method.code.as_ref().unwrap();
+    expressions::recover(&mut raw, class, context, code.bytes.len());
+    let ir = schedule::schedule(raw, &code.local_variables, debug_pcs, context)?;
     Ok((
         ir,
         SimplificationCounts {

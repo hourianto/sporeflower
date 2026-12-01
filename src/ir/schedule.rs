@@ -28,12 +28,14 @@ pub(super) fn schedule(
     let snapshots = snapshot_copies(&raw, &used);
     let mut uses: IdVec<ValueId, _> = vec![0usize; count].into();
     let mut external: IdVec<ValueId, _> = vec![false; count].into();
+    let mut join_outputs: IdVec<BlockId, u8> = vec![0; raw.ir.blocks.len()].into();
     for (id, value) in raw.ir.values.iter_enumerated() {
         if !used[id] {
             continue;
         }
         match &value.kind {
             ValueKind::Phi { inputs, .. } => {
+                join_outputs[value.block] = join_outputs[value.block].saturating_add(1);
                 for input in inputs {
                     if let Some(pc) = input.throw_pc
                         && !snapshots
@@ -79,7 +81,7 @@ pub(super) fn schedule(
             }
         }
     }
-    let defaults = transported_defaults(&raw, &used);
+    let defaults = transported_defaults(&raw, &used, &join_outputs);
     debug_assert!(raw.ir.values.iter().all(|value| value.local.is_none()));
     let mut materialize: IdVec<ValueId, _> = vec![false; count].into();
     // Signature bindings exist even when no operation reads the parameter.
@@ -1283,27 +1285,22 @@ fn parallel_copies(
 /// the same JVM slot carries it across blocks or into an exception snapshot.
 /// Adopting the unanimous phi type lets coalescing merge it with the variable
 /// (for example `Exception e = null;` before `try/catch/finally`).
-fn transported_defaults(raw: &RawIr, used: &IdVec<ValueId, bool>) -> BTreeMap<ValueId, JvmType> {
+fn transported_defaults(
+    raw: &RawIr,
+    used: &IdVec<ValueId, bool>,
+    join_outputs: &IdVec<BlockId, u8>,
+) -> BTreeMap<ValueId, JvmType> {
     let ir = &raw.ir;
-    if !ir.blocks.iter().any(|block| !block.handlers.is_empty()) {
+    if join_outputs.iter().all(|&count| count == 0) {
         return BTreeMap::new();
     }
-    let stores: std::collections::BTreeSet<_> = raw
+    let stores: crate::hash::HashSet<_> = raw
         .local_accesses
         .iter()
         .filter(|access| {
             access.store
-                && matches!(
-                    ir.values[access.value].kind,
-                    ValueKind::Literal(
-                        Literal::Null
-                            | Literal::Int(_)
-                            | Literal::Long(_)
-                            | Literal::Float(_)
-                            | Literal::Double(_)
-                            | Literal::String(_)
-                    )
-                )
+                && matches!(&ir.values[access.value].kind,
+                    ValueKind::Literal(literal) if !matches!(literal, Literal::Class(_)))
         })
         .map(|access| (access.value, access.slot))
         .collect();
@@ -1322,6 +1319,21 @@ fn transported_defaults(raw: &RawIr, used: &IdVec<ValueId, bool>) -> BTreeMap<Va
         else {
             continue;
         };
+        // A single result of an expression-only branch can stay a ternary.
+        // Its operands still belong to their edges until source folding.
+        if raw.passes.simplify_bindings
+            && join_outputs[value.block] == 1
+            && let [a, b] = inputs.as_slice()
+            && [a, b].iter().all(|input| input.throw_pc.is_none())
+            && [(a, b), (b, a)].iter().any(|(seed, arm)| {
+                matches!(ir.blocks[seed.block].terminator, Terminator::Branch { then_target, else_target, .. }
+                    if [then_target, else_target].contains(&arm.block))
+                    && matches!(ir.blocks[arm.block].terminator, Terminator::Goto(join) if join == value.block)
+                    && !raw.events[arm.block].iter().any(|event| matches!(event.kind, EventKind::Action(_)))
+            })
+        {
+            continue;
+        }
         if inputs.iter().all(|input| {
             matches!(
                 ir.values[input.value].kind,
@@ -1335,7 +1347,10 @@ fn transported_defaults(raw: &RawIr, used: &IdVec<ValueId, bool>) -> BTreeMap<Va
                 continue;
             }
             let source = &ir.values[input.value];
-            if input.block == source.block && input.throw_pc.is_none() {
+            if input.block == source.block
+                && input.throw_pc.is_none()
+                && matches!(ir.blocks[input.block].terminator, Terminator::Goto(_))
+            {
                 continue;
             }
             let ty = &value.ty;

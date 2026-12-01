@@ -91,10 +91,9 @@ storage boundaries and copies, and reconciles storage types and lifetimes.
 Coalescing keeps a loop counter separate from a literal-default result in a
 different JVM slot, preserving bounded search loops after storage is simplified.
 Sibling exception snapshots use the same interference proof as direct copies.
-In methods with exception handlers, an explicit literal store transported across
-blocks or into an exception snapshot keeps its original binding under its
-unanimous phi type so coalescing can merge it with the variable instead of
-repeating edge initializers.
+An explicit literal store carried across blocks or into an exception snapshot
+keeps its original binding when the incoming values agree on the phi type.
+Coalescing can then preserve the initializer at its original store.
 Before coalescing, local-update recovery uses original slot writes, ordered
 evaluation and liveness to distinguish the old result of `i++` from its new
 stored value. The source tree only chooses the spelling of the proved update.

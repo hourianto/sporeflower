@@ -47,6 +47,63 @@ fn corridor() -> FlowGraph {
 }
 
 #[test]
+fn switch_fallthrough_keeps_internal_exits_to_the_shared_case_body() {
+    let mut graph = corridor();
+    graph.blocks[B0].end = FlowEnd::Switch {
+        cases: vec![(0, B1), (1, B2)],
+        default: B3,
+    };
+    let owner = 5;
+    let case = |key, body| SwitchCase {
+        keys: vec![key],
+        default: false,
+        body,
+    };
+    let exit = || Stmt::Break { target: owner };
+    let mut switch = Stmt::Switch {
+        region: owner,
+        head: B0,
+        cases: vec![
+            case(
+                0,
+                vec![
+                    Stmt::If {
+                        condition: super::super::Predicate::Atom {
+                            head: B1,
+                            negated: false,
+                        },
+                        then_body: vec![exit()],
+                        else_body: vec![],
+                    },
+                    Stmt::Basic(B1),
+                    exit(),
+                ],
+            ),
+            case(1, vec![exit()]),
+            SwitchCase {
+                keys: vec![],
+                default: true,
+                body: vec![Stmt::Return(B3)],
+            },
+        ],
+    };
+    let mut join = vec![Stmt::Basic(B2)];
+    assert!(!attach_case_entry(&mut switch, &graph, B2, 7, &mut join));
+    let Stmt::Switch { cases, .. } = &mut switch else {
+        unreachable!()
+    };
+    cases[0].body.remove(0);
+    assert!(attach_case_entry(&mut switch, &graph, B2, 7, &mut join));
+    let Stmt::Switch { cases, .. } = &switch else {
+        unreachable!()
+    };
+    assert!(matches!(cases[0].body.as_slice(), [Stmt::Basic(B1)]));
+    assert!(
+        matches!(cases[1].body.as_slice(), [Stmt::Basic(B2), Stmt::Break { target }] if *target == owner)
+    );
+}
+
+#[test]
 fn loops_own_the_success_work_before_their_shared_follow() {
     let graph = corridor();
     let analysis = Analysis::new(&graph);

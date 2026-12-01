@@ -29,7 +29,7 @@ pub(super) use bound::Plan;
 pub(super) use constructor::ConstructorEntry;
 pub(super) use facts::{discardable, same_local_predicate};
 pub(super) use lower::Options;
-pub(super) use normalize::remove_truth_projection;
+pub(super) use normalize::normalize_test;
 
 pub(super) fn plan(
     expr: &ExprPlanner<'_, '_>,

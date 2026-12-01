@@ -218,3 +218,16 @@ fn postponed_commits_keep_outward_and_handler_observations() {
         assert_absent(method(source, "storeCommit"), "++]");
     }
 }
+
+#[test]
+fn adjacent_byte_reads_use_offsets_from_one_cursor() {
+    for stripped in [false, true] {
+        let word = method(fixture(stripped).source("QualityLocalUpdates"), "readWord");
+        // A four-byte decoder needs only the return statement. Each address is
+        // relative to the same input even when the class has no debug names.
+        assert_eq!(word.matches(';').count(), 1, "{word}");
+        for offset in [" + 1]", " + 2]", " + 3]"] {
+            assert_contains(word, offset);
+        }
+    }
+}

@@ -623,11 +623,18 @@ fn common_contents(left: &Facts, right: &Facts) -> Facts {
     let mut result = Facts::default();
     for local in locals {
         let pair = (content(left, local), content(right, local));
-        let shared = *groups.entry(pair).or_insert_with(|| match pair {
-            (left, right) if left == right && left.representative().is_none() => left,
-            (left, right) if left.is_non_null() && right.is_non_null() => Content::NonNull(local),
-            _ => Content::Local(local),
-        });
+        let shared = if pair.0 == pair.1 {
+            // Both maps already name this class by its smallest local or literal.
+            pair.0
+        } else {
+            *groups.entry(pair).or_insert_with(|| {
+                if pair.0.is_non_null() && pair.1.is_non_null() {
+                    Content::NonNull(local)
+                } else {
+                    Content::Local(local)
+                }
+            })
+        };
         if shared != Content::Local(local) {
             result.insert(local, shared);
         }
@@ -680,12 +687,19 @@ fn meet(result: &mut Option<Rc<Facts>>, facts: &Rc<Facts>) {
 }
 
 fn intersection(left: &Rc<Facts>, right: &Rc<Facts>) -> Rc<Facts> {
-    if left.is_empty() || Rc::ptr_eq(left, right) || left == right {
-        left.clone()
-    } else if right.is_empty() {
-        right.clone()
+    let (small, large) = if left.len() <= right.len() {
+        (left, right)
     } else {
-        Rc::new(common_contents(left, right))
+        (right, left)
+    };
+    if Rc::ptr_eq(small, large)
+        || small
+            .iter()
+            .all(|(local, fact)| large.get(local) == Some(fact))
+    {
+        Rc::clone(small)
+    } else {
+        Rc::new(common_contents(small, large))
     }
 }
 

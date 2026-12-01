@@ -127,71 +127,36 @@ impl Analysis {
         let dom = Dominators::new(&successors, &predecessors, graph.entry);
         let reachable: IdVec<BlockId, _> = dom.idom.iter().map(Option::is_some).collect();
 
-        // All real exits share a synthetic successor. Non-terminating sink SCCs
-        // also reach it for analysis only, so an infinite arm never accidentally
-        // postdominates code on a returning arm.
-        let virtual_exit = successors.next_id();
-        let mut reverse = predecessors.clone();
-        let mut forward = successors.clone();
-        reverse.push(Vec::new());
-        forward.push(Vec::new());
-        let mut reaches_exit: IdVec<BlockId, _> = vec![false; n].into();
-        let mut pending = Vec::new();
-        for (id, targets) in successors.iter_enumerated() {
-            if targets.is_empty() && reachable[id] {
-                pending.push(id);
-                reverse[virtual_exit].push(id);
-                forward[id].push(virtual_exit);
-            }
-        }
-        while let Some(id) = pending.pop() {
-            if std::mem::replace(&mut reaches_exit[id], true) {
-                continue;
-            }
-            pending.extend(predecessors[id].iter().copied());
-        }
-        for id in graph.blocks.ids() {
-            if reachable[id] && !reaches_exit[id] {
-                reverse[virtual_exit].push(id);
-                forward[id].push(virtual_exit);
-            }
-        }
-        let postdom = Dominators::new(&reverse, &forward, virtual_exit);
-
         let mut by_header: IdVec<BlockId, Vec<BlockId>> = vec![Vec::new(); n].into();
-        let mut marks: IdVec<BlockId, _> = vec![0usize; n].into();
-        let mut stamp = 0;
         for (tail, targets) in successors.iter_enumerated() {
-            if !reachable[tail] {
-                continue;
-            }
-            for &head in targets {
-                if !dom.dominates(head, tail) {
-                    continue;
-                }
-                stamp += 1;
-                marks[head] = stamp;
-                let mut nodes = vec![head];
-                let mut pending = vec![tail];
-                while let Some(node) = pending.pop() {
-                    if marks[node] == stamp || !dom.dominates(head, node) {
-                        continue;
+            if reachable[tail] {
+                for &header in targets {
+                    if dom.dominates(header, tail) {
+                        by_header[header].push(tail);
                     }
-                    marks[node] = stamp;
-                    nodes.push(node);
-                    pending.extend(predecessors[node].iter().copied());
                 }
-                by_header[head].extend(nodes);
             }
         }
         let mut loops = Vec::new();
         let mut loop_at: IdVec<BlockId, _> = vec![None; n].into();
+        let mut marked: IdVec<BlockId, _> = vec![usize::MAX; n].into();
         for (header, nodes) in by_header.iter_enumerated_mut() {
             if nodes.is_empty() {
                 continue;
             }
+            // All latches share the header's natural loop. Walk their union once.
+            let mut pending = std::mem::take(nodes);
+            marked[header] = header.index();
+            nodes.push(header);
+            while let Some(node) = pending.pop() {
+                if marked[node] == header.index() || !dom.dominates(header, node) {
+                    continue;
+                }
+                marked[node] = header.index();
+                nodes.push(node);
+                pending.extend(predecessors[node].iter().copied());
+            }
             nodes.sort_unstable();
-            nodes.dedup();
             let mut exits = Vec::new();
             for &node in nodes.iter() {
                 for &target in &successors[node] {
@@ -220,9 +185,11 @@ impl Analysis {
                 .min_by_key(|&other| loops[other].nodes.len());
         }
         let mut handler_entries: IdVec<BlockId, _> = vec![false; n].into();
-        for source in reachable_with_handlers(graph) {
-            for handler in &graph.blocks[source].handlers {
-                handler_entries[handler.target] = true;
+        if graph.blocks.iter().any(|block| !block.handlers.is_empty()) {
+            for source in reachable_with_handlers(graph) {
+                for handler in &graph.blocks[source].handlers {
+                    handler_entries[handler.target] = true;
+                }
             }
         }
         let mut result = Self {
@@ -238,6 +205,7 @@ impl Analysis {
         // common continuation. When every exit terminates independently, there
         // is no real follow: those terminal arms still belong inside the loop.
         // Topological order alone cannot identify this ownership.
+        let postdom = OnceCell::new();
         for index in 0..result.loops.len() {
             let lp = &result.loops[index];
             if lp.exits.len() < 2 {
@@ -245,6 +213,7 @@ impl Analysis {
             }
             let guard = result.loop_guard(graph, index);
             let follow = postdom
+                .get_or_init(|| result.postdominators())
                 .common(lp.exits.iter().copied())
                 .filter(|&common| graph.blocks.contains_id(common))
                 .or(guard);
@@ -291,6 +260,39 @@ impl Analysis {
             result.loops[index].exits = exits;
         }
         result
+    }
+
+    fn postdominators(&self) -> Dominators {
+        // All real exits share a synthetic successor. Non-terminating sink SCCs
+        // also reach it for analysis only, so an infinite arm never accidentally
+        // postdominates code on a returning arm.
+        let virtual_exit = self.successors.next_id();
+        let mut reverse = self.predecessors.clone();
+        let mut forward = self.successors.clone();
+        reverse.push(Vec::new());
+        forward.push(Vec::new());
+        let mut reaches_exit: IdVec<BlockId, _> = vec![false; self.successors.len()].into();
+        let mut pending = Vec::new();
+        for (id, targets) in self.successors.iter_enumerated() {
+            if targets.is_empty() && self.reachable[id] {
+                pending.push(id);
+                reverse[virtual_exit].push(id);
+                forward[id].push(virtual_exit);
+            }
+        }
+        while let Some(id) = pending.pop() {
+            if std::mem::replace(&mut reaches_exit[id], true) {
+                continue;
+            }
+            pending.extend(self.predecessors[id].iter().copied());
+        }
+        for id in self.successors.ids() {
+            if self.reachable[id] && !reaches_exit[id] {
+                reverse[virtual_exit].push(id);
+                forward[id].push(virtual_exit);
+            }
+        }
+        Dominators::new(&reverse, &forward, virtual_exit)
     }
 
     pub(super) fn loop_guard(&self, graph: &FlowGraph, index: usize) -> Option<BlockId> {

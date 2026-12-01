@@ -1,6 +1,6 @@
 //! Member contracts are resolved through the same program binding rules
 //! for heap publication, value production, and consumer requirements.
-use crate::classfile::{JvmType, MethodDescriptor};
+use crate::classfile::JvmType;
 use crate::ir::{Member, MethodIr, ValueKind};
 use crate::mappings::{Contract, MappingPlan, Target};
 use crate::program::{MemberId, Program};
@@ -25,8 +25,8 @@ impl Bindings<'_, '_> {
             .unwrap_or_default()
     }
     pub(super) fn method(&self, method: &Member, index: Option<usize>) -> Contract {
-        let mut contract = self
-            .method_id(method)
+        let id = self.method_id(method);
+        let mut contract = id
             .and_then(|method| {
                 self.mappings
                     .contract(
@@ -39,12 +39,8 @@ impl Bindings<'_, '_> {
             .cloned()
             .unwrap_or_default();
         if let Some(index) = index {
-            contract.class_name |= crate::semantics::class_names::is_argument(
-                self.program,
-                self.mappings,
-                method,
-                index,
-            );
+            contract.class_name |= is_for_name(method) && index == 0
+                || id.is_some_and(|id| self.program.class_name_consumers().is_argument(id, index));
         }
         contract
     }
@@ -74,24 +70,17 @@ impl Bindings<'_, '_> {
         {
             return true;
         }
-        let method_bound = |method: &Member| {
+        let method_bound = |method: &Member, arity: usize| {
             is_for_name(method)
-                || program
-                    .class_name_consumers()
-                    .has_arguments(program, method)
-                || program
-                    .resolve_method(&method.owner, &method.name, &method.descriptor)
-                    .is_some_and(|method| {
-                        mappings.contract(Target::Return(method)).is_some()
-                            || MethodDescriptor::parse(&program.method(method).descriptor)
-                                .is_ok_and(|descriptor| {
-                                    (0..descriptor.parameters.len()).any(|index| {
-                                        mappings
-                                            .contract(Target::Parameter { method, index })
-                                            .is_some()
-                                    })
-                                })
-                    })
+                || self.method_id(method).is_some_and(|method| {
+                    program.class_name_consumers().has_arguments(method)
+                        || mappings.contract(Target::Return(method)).is_some()
+                        || (0..arity).any(|index| {
+                            mappings
+                                .contract(Target::Parameter { method, index })
+                                .is_some()
+                        })
+                })
         };
         for value in &ir.values {
             match &value.kind {
@@ -112,14 +101,22 @@ impl Bindings<'_, '_> {
                 {
                     return true;
                 }
-                ValueKind::Call { method, .. } if method_bound(method) => return true,
+                ValueKind::Call { method, args, .. } if method_bound(method, args.len()) => {
+                    return true;
+                }
                 ValueKind::New {
-                    class, descriptor, ..
-                } if method_bound(&Member {
-                    owner: class.clone(),
-                    name: "<init>".into(),
-                    descriptor: descriptor.clone(),
-                }) =>
+                    class,
+                    descriptor,
+                    args,
+                    ..
+                } if method_bound(
+                    &Member {
+                        owner: class.clone(),
+                        name: "<init>".into(),
+                        descriptor: descriptor.clone(),
+                    },
+                    args.len(),
+                ) =>
                 {
                     return true;
                 }
@@ -138,8 +135,8 @@ impl Bindings<'_, '_> {
                     {
                         return true;
                     }
-                    crate::ir::Statement::ConstructorCall { method, .. }
-                        if method_bound(method) =>
+                    crate::ir::Statement::ConstructorCall { method, args, .. }
+                        if method_bound(method, args.len()) =>
                     {
                         return true;
                     }

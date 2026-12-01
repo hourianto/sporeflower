@@ -15,6 +15,63 @@ enum Consumer {
     Terminator,
 }
 
+/// Keep successive array offsets relative to their common cursor. Reassociation
+/// happens on immutable int SSA values, before scheduling chooses snapshots.
+pub(super) fn fold_index_offsets(raw: &mut RawIr) {
+    use super::lift::EventKind;
+    let mut indices = None;
+    for access in raw.local_accesses.iter().filter(|access| access.store) {
+        let next = access.value;
+        let Some((old, step)) = int_offset(&raw.ir, next) else {
+            continue;
+        };
+        if access.replaced != Some(old) || raw.ir.values[next].block != raw.ir.values[old].block {
+            continue;
+        }
+        let Some((base, offset)) = int_offset(&raw.ir, old) else {
+            continue;
+        };
+        let indices = indices.get_or_insert_with(|| {
+            raw.events
+                .iter()
+                .flatten()
+                .filter_map(|event| match event.kind {
+                    EventKind::Define(id) => match raw.ir.values[id].kind {
+                        ValueKind::ArrayLoad { index, .. } => Some(index),
+                        _ => None,
+                    },
+                    EventKind::Action(Statement::ArrayStore { index, .. }) => Some(index),
+                    _ => None,
+                })
+                .collect::<crate::hash::HashSet<_>>()
+        });
+        if !indices.contains(&old) || !indices.contains(&base) {
+            continue;
+        }
+        // Preserve the written strides when their sum would spell a wrapped offset.
+        let Some(offset) = offset.checked_add(step) else {
+            continue;
+        };
+        raw.ir.values[next].kind = if offset == 0 {
+            ValueKind::Alias(base)
+        } else {
+            let at = &raw.ir.values[next];
+            let right = raw.ir.push_value(
+                ValueKind::Literal(Literal::Int(offset)),
+                JvmType::Int,
+                at.block,
+                at.pc,
+                None,
+            );
+            ValueKind::Binary {
+                op: BinaryOp::Add,
+                left: base,
+                right,
+            }
+        };
+    }
+}
+
 pub(super) fn recover(raw: &mut RawIr) {
     let stored: BTreeSet<_> = raw
         .local_accesses
@@ -170,6 +227,11 @@ fn safe_commit(
 }
 
 fn unit_update(ir: &MethodIr, value: ValueId) -> Option<(ValueId, bool)> {
+    let (left, step) = int_offset(ir, value)?;
+    (step == 1 || step == -1).then_some((left, step == 1))
+}
+
+fn int_offset(ir: &MethodIr, value: ValueId) -> Option<(ValueId, i32)> {
     let ValueKind::Binary {
         op: op @ (BinaryOp::Add | BinaryOp::Sub),
         left,
@@ -178,10 +240,15 @@ fn unit_update(ir: &MethodIr, value: ValueId) -> Option<(ValueId, bool)> {
     else {
         return None;
     };
-    let ValueKind::Literal(Literal::Int(amount @ (-1 | 1))) = ir.values[right].kind else {
+    let ValueKind::Literal(Literal::Int(step)) = ir.values[right].kind else {
         return None;
     };
-    Some((left, (amount == 1) == (op == BinaryOp::Add)))
+    let offset = if op == BinaryOp::Sub {
+        step.wrapping_neg()
+    } else {
+        step
+    };
+    (ir.values[value].ty == JvmType::Int).then_some((left, offset))
 }
 
 fn carried(ir: &MethodIr, stored: &BTreeSet<ValueId>, old: ValueId, next: ValueId) -> bool {

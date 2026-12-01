@@ -5,7 +5,7 @@ use crate::classfile::JvmType;
 use crate::hash::HashSet;
 use crate::ir::{BinaryOp, Literal, LocalId};
 use crate::mappings::RecordLayout;
-use std::{cell::RefCell, collections::BTreeSet};
+use std::{cell::OnceCell, collections::BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Range {
@@ -49,9 +49,9 @@ impl Range {
 pub(super) struct Queries<'g> {
     pub graph: &'g Graph,
     pub induction: Vec<Option<Induction>>,
-    bounds: Vec<Range>,
+    bounds: OnceCell<Vec<Range>>,
     pub readers: Vec<Vec<NodeId>>,
-    congruences: RefCell<Option<Vec<Congruence>>>,
+    congruences: OnceCell<Vec<Congruence>>,
 }
 impl<'g> Queries<'g> {
     pub fn new(graph: &'g Graph) -> Self {
@@ -64,17 +64,17 @@ impl<'g> Queries<'g> {
                 readers[source].push(node);
             }
         }
-        let bounds = intervals(graph, &induction, &readers);
         Self {
             graph,
             induction,
-            bounds,
+            bounds: OnceCell::new(),
             readers,
-            congruences: RefCell::new(None),
+            congruences: OnceCell::new(),
         }
     }
     pub fn range(&self, value: NodeId) -> Range {
-        self.bounds[value]
+        self.bounds
+            .get_or_init(|| intervals(self.graph, &self.induction, &self.readers))[value]
     }
 }
 
@@ -113,7 +113,7 @@ fn storage_bound(graph: &Graph, mut node: NodeId) -> Range {
 }
 fn constrain(graph: &Graph, node: NodeId, mut bound: Range) -> Range {
     if let Some(key) = graph.key(node) {
-        for guard in &graph.nodes[node].guards {
+        for guard in graph.nodes[node].guards.iter() {
             if guard.key != key {
                 continue;
             }
@@ -482,7 +482,7 @@ fn counter_bounds(
     shared_with: &[NodeId],
 ) -> Option<Range> {
     let mut bound = None;
-    for guard in &graph.nodes[node].guards {
+    for guard in graph.nodes[node].guards.iter() {
         if guard.key.root != *root || guard.key.mask.is_some() {
             continue;
         }
@@ -626,8 +626,7 @@ fn gcd(mut left: u128, mut right: u128) -> u128 {
     left
 }
 fn residue(queries: &Queries<'_>, value: NodeId, stride: i64) -> Option<i64> {
-    let mut cached = queries.congruences.borrow_mut();
-    let facts = cached.get_or_insert_with(|| congruences(queries));
+    let facts = queries.congruences.get_or_init(|| congruences(queries));
     let fact = facts[value];
     fact.period
         .is_multiple_of(stride as u128)
@@ -911,7 +910,7 @@ pub(super) fn test_graph(ops: Vec<(JvmType, Op)>) -> Graph {
             },
             ty,
             op,
-            guards: BTreeSet::new(),
+            guards: Default::default(),
             reachable: true,
         })
         .collect();

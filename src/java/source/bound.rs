@@ -225,9 +225,8 @@ impl CodeWriter {
             Statement::Loop {
                 label,
                 header,
-                mut body,
+                body,
             } => {
-                super::loops::group_loop_cases(&mut body, &label);
                 let (opening, closing) = match header {
                     LoopHeader::While(condition) => {
                         (format!("while ({})", condition.render()), String::from("}"))
@@ -257,8 +256,19 @@ impl CodeWriter {
             Statement::Switch {
                 label,
                 value,
-                cases,
+                mut cases,
             } => {
+                // An unmatched key already exits here. Dropping a terminal,
+                // empty default also preserves fallthrough from the prior case.
+                if cases.last().is_some_and(|case| {
+                    case.default
+                        && case.keys.is_empty()
+                        && (case.body.is_empty()
+                            || matches!(case.body.as_slice(),
+                        [Statement::Break(target)] if target.is_none() || target == &label))
+                }) {
+                    cases.pop();
+                }
                 self.open(format!(
                     "{}switch ({}) {{",
                     prefix(&label),

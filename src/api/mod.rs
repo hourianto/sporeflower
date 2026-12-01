@@ -13,8 +13,13 @@ mod selection;
 mod writer;
 
 use crate::hash::{HashMap, HashSet};
-use crate::{Result, classfile::ClassFile};
-use anyhow::{Context, ensure};
+use crate::{
+    Result,
+    classfile::{ClassFile, binary::Reader},
+};
+#[cfg(not(target_arch = "wasm32"))]
+use anyhow::Context;
+use anyhow::ensure;
 use std::{collections::BTreeMap, sync::OnceLock};
 #[cfg(not(target_arch = "wasm32"))]
 use std::{io::Write, path::Path};
@@ -52,7 +57,8 @@ struct Definition {
     access: u16,
     bytes: &'static [u8],
     parents: Vec<&'static str>,
-    members: HashSet<(&'static str, &'static str, bool, bool)>,
+    members: &'static [[u8; 9]],
+    member_names: &'static [u8],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,39 +125,32 @@ impl ApiCatalog {
     }
 
     fn read(bytes: &'static [u8]) -> Result<Self> {
-        let mut input = Reader { bytes, position: 0 };
+        let mut input = Reader::new(bytes);
         ensure!(
-            input.take(8)? == b"SFAPI\0\x01\0",
+            input.take(8)? == b"SFAPI\0\x02\0",
             "unsupported API declaration pack"
         );
-        let library_count = input.count()?;
+        let library_count = input.u4()? as usize;
         let mut libraries = Vec::with_capacity(library_count);
         let mut providers: BTreeMap<_, Vec<_>> = BTreeMap::new();
         for library in 0..library_count {
-            let name = input.text()?;
-            let fallback = input.byte()? != 0;
-            let class_count = input.count()?;
+            let name = std::str::from_utf8(api_blob(&mut input)?)?;
+            let fallback = input.u1()? != 0;
+            let class_count = input.u4()? as usize;
             let mut classes = Vec::with_capacity(class_count);
             let mut by_name = HashMap::with_capacity_and_hasher(class_count, Default::default());
             for class in 0..class_count {
-                let name = input.text()?;
-                let access = input.u16()?;
-                let length = input.count()?;
-                let bytes = input.take(length)?;
-                let parent_count = input.count()?;
+                let name = std::str::from_utf8(api_blob(&mut input)?)?;
+                let access = input.u2()?;
+                let bytes = api_blob(&mut input)?;
+                let parent_count = input.u4()? as usize;
                 let mut parents = Vec::with_capacity(parent_count);
                 for _ in 0..parent_count {
-                    parents.push(input.text()?);
+                    parents.push(std::str::from_utf8(api_blob(&mut input)?)?);
                 }
-                let member_count = input.count()?;
-                let mut members =
-                    HashSet::with_capacity_and_hasher(member_count, Default::default());
-                for _ in 0..member_count {
-                    let name = input.text()?;
-                    let descriptor = input.text()?;
-                    let flags = input.byte()?;
-                    members.insert((name, descriptor, flags & 1 != 0, flags & 2 != 0));
-                }
+                let (members, remainder) = api_blob(&mut input)?.as_chunks::<9>();
+                ensure!(remainder.is_empty(), "invalid API member index");
+                let member_names = api_blob(&mut input)?;
                 ensure!(
                     by_name.insert(name, class).is_none(),
                     "duplicate API class {name}"
@@ -162,6 +161,7 @@ impl ApiCatalog {
                     bytes,
                     parents,
                     members,
+                    member_names,
                 });
                 providers
                     .entry(name)
@@ -175,10 +175,7 @@ impl ApiCatalog {
                 by_name,
             });
         }
-        ensure!(
-            input.position == bytes.len(),
-            "trailing API declaration data"
-        );
+        ensure!(input.remaining() == 0, "trailing API declaration data");
         let boot_providers: Vec<_> = providers
             .get("java/lang/Object")
             .into_iter()
@@ -219,18 +216,27 @@ impl ApiCatalog {
 
 impl Definition {
     fn declares(&self, member: &requirements::Member) -> bool {
-        let key = (
-            member.name.as_str(),
-            member.descriptor.as_str(),
+        let requested = (
+            member.name.as_bytes(),
+            member.descriptor.as_bytes(),
             member.field,
+            member.is_static,
         );
-        match member.is_static {
-            Some(is_static) => self.members.contains(&(key.0, key.1, key.2, is_static)),
-            None => {
-                self.members.contains(&(key.0, key.1, key.2, false))
-                    || self.members.contains(&(key.0, key.1, key.2, true))
-            }
-        }
+        self.members
+            .binary_search_by_key(&requested, |entry| {
+                let start = u32::from_be_bytes(entry[..4].try_into().unwrap()) as usize;
+                let name_len = u16::from_be_bytes([entry[4], entry[5]]) as usize;
+                let desc_len = u16::from_be_bytes([entry[6], entry[7]]) as usize;
+                let (name, desc) =
+                    self.member_names[start..start + name_len + desc_len].split_at(name_len);
+                (
+                    name,
+                    desc,
+                    entry[8] & 2 != 0,
+                    member.is_static.map(|_| entry[8] & 1 != 0),
+                )
+            })
+            .is_ok()
     }
 }
 
@@ -292,42 +298,52 @@ impl ApiSelection {
     }
 }
 
-struct Reader {
-    bytes: &'static [u8],
-    position: usize,
-}
-
-impl Reader {
-    fn take(&mut self, length: usize) -> Result<&'static [u8]> {
-        let end = self
-            .position
-            .checked_add(length)
-            .context("API pack offset overflow")?;
-        let bytes = self
-            .bytes
-            .get(self.position..end)
-            .context("truncated API declaration pack")?;
-        self.position = end;
-        Ok(bytes)
-    }
-    fn byte(&mut self) -> Result<u8> {
-        Ok(self.take(1)?[0])
-    }
-    fn u16(&mut self) -> Result<u16> {
-        Ok(u16::from_be_bytes(self.take(2)?.try_into()?))
-    }
-    fn count(&mut self) -> Result<usize> {
-        Ok(u32::from_be_bytes(self.take(4)?.try_into()?) as usize)
-    }
-    fn text(&mut self) -> Result<&'static str> {
-        let length = self.count()?;
-        Ok(std::str::from_utf8(self.take(length)?)?)
-    }
+fn api_blob<'a>(input: &mut Reader<'a>) -> Result<&'a [u8]> {
+    let length = input.u4()? as usize;
+    input.take(length)
 }
 
 #[cfg(test)]
-mod publication_tests {
+mod tests {
     use super::*;
+
+    #[test]
+    fn provider_lookup_agrees_with_its_exported_field_and_method_declarations() {
+        for library in &ApiCatalog::bundled().unwrap().libraries {
+            for definition in &library.classes {
+                let class = ClassFile::parse(definition.bytes).unwrap();
+                let fields = class
+                    .fields
+                    .iter()
+                    .map(|f| (&f.name, &f.descriptor, f.access_flags, true));
+                let methods = class
+                    .methods
+                    .iter()
+                    .map(|m| (&m.name, &m.descriptor, m.access_flags, false));
+                let mut visible = 0;
+                for (name, descriptor, access, field) in fields.chain(methods) {
+                    let public_api = access & 2 == 0;
+                    visible += usize::from(public_api);
+                    for is_static in [None, Some(false), Some(true)] {
+                        let member = requirements::Member {
+                            name: name.clone(),
+                            descriptor: descriptor.clone(),
+                            field,
+                            is_static,
+                        };
+                        assert_eq!(
+                            definition.declares(&member),
+                            public_api && is_static.is_none_or(|s| s == (access & 8 != 0)),
+                            "{} in {}: {member:?}",
+                            class.name,
+                            library.name
+                        );
+                    }
+                }
+                assert_eq!(definition.members.len(), visible, "{}", class.name);
+            }
+        }
+    }
 
     #[test]
     fn failed_export_preserves_previous_api_jar() {

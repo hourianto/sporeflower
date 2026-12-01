@@ -215,13 +215,21 @@ fn dominated_comparisons(ir: &MethodIr) -> IdVec<BlockId, Option<bool>> {
         }
     }
     let dom = crate::cfg::Dominators::new(&successors, &predecessors, ir.entry);
+    // A branch or exception edge back to the first bytecode block can resample its values.
+    let single_entry = match ir.blocks[ir.entry].terminator {
+        Terminator::Goto(block)
+            if predecessors[ir.entry].is_empty()
+                && predecessors[block].as_slice() == [ir.entry] =>
+        {
+            Some(block)
+        }
+        _ => None,
+    };
     let same = |left: ValueId, right: ValueId| match (&ir.values[left].kind, &ir.values[right].kind)
     {
         (ValueKind::Parameter { .. }, ValueKind::Parameter { .. }) => left == right,
         (ValueKind::Literal(a), ValueKind::Literal(b)) => a.same_constant(b),
-        // A producer or phi may execute again after a backedge. Its arena ID
-        // alone is not a persistent value; only entry values are stable here.
-        _ => false,
+        _ => left == right && Some(ir.values[left].block) == single_entry,
     };
     ir.blocks
         .iter_enumerated()
