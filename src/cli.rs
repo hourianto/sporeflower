@@ -49,7 +49,7 @@ pub struct DecompileArgs {
     /// Maximum simultaneous workers. Defaults to min(CPU count, 8).
     #[arg(short = 'j', long, default_value_t = default_threads())]
     pub threads: usize,
-    /// Do not load the bundled CLDC/MIDP and vendor API declarations.
+    /// Skip the bundled CLDC/MIDP and vendor API declarations.
     #[arg(long)]
     pub no_api: bool,
     /// Export the selected API declarations as a compilation-only JAR.

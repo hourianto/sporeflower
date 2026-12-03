@@ -103,6 +103,260 @@ impl Fixture {
 }
 
 #[test]
+fn remap_summary_reports_authored_coverage_and_semantics() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("a.java");
+    fs::write(
+        &source,
+        r#"
+package original;
+class b { static int live; }
+class Settings { static int x; int get() { return x; } }
+public class a extends b implements Comparable<a> {
+    static int dead;
+    static final int LIMIT = 7;
+    static final String TITLE = "title";
+    int[] values;
+    static { dead = LIMIT + TITLE.length(); }
+    public int a(int n) { dead = n; return live; }
+    public int b(int[] n) { values = n; return values[0]; }
+    public int compareTo(a other) { return live; }
+    public int c(int n) { return n; }
+    public int d(int n) { return -n; }
+    public int[] e(int[] n) { return n; }
+}
+"#,
+    )
+    .unwrap();
+    let classes = temp.path().join("classes");
+    compile(&[source], &classes, None);
+    let input = temp.path().join("game.jar");
+    jar(&input, &classes, &[("data.bin", &[1, 2, 3])]);
+    let root = temp.path().join("project");
+    fs::create_dir_all(root.join("mappings")).unwrap();
+    let mapping = root.join("mappings/Names.map");
+    fs::write(
+        &mapping,
+        r#"
+package original;
+@AlreadyMapped class Settings {}
+@ValueDomain interface State { int READY = 1; }
+@SlotDomain interface Entry { int STATE = 0; }
+class Engine /* was a */ {
+    int unused /* was dead */;
+    @Domain(State.class) int[] states /* was values */;
+    @Domain(State.class) int read(@Domain(State.class) int state) /* was a */;
+    @DomainFromParameter(0) int identity(int value) /* was c */;
+    @DomainFromParameter(0) int negate(int value) /* was d */;
+    @Records(value = Entry.class, stride = 1)
+    int[] copy(@Planes(value = Entry.class, stride = 4) int[] data) /* was e */;
+}
+"#,
+    )
+    .unwrap();
+    let init = checked(
+        cli()
+            .arg("init")
+            .arg("--jar")
+            .arg(&input)
+            .arg("--project")
+            .arg(&root),
+    );
+    let coverage = "Coverage: 1/2 classes, 1/2 fields, 4/6 methods (62.5% members, 3 remaining)";
+    let semantics = "Semantics: 2 domains, 2 values; scalars: 0 fields, 1 returns, 1 parameters";
+    let arrays = "Arrays: 3; dimensions: 1 record, 1 plane; elements: 1";
+    let init_text = String::from_utf8_lossy(&init.stderr);
+    assert!(init_text.contains(coverage), "{init_text}");
+    let remap = checked(
+        cli()
+            .arg("remap")
+            .arg("--project")
+            .arg(&root)
+            .arg("--no-builtin-mappings"),
+    );
+    let text = String::from_utf8_lossy(&remap.stderr);
+    for expected in [
+        coverage,
+        semantics,
+        arrays,
+        "Derived domains: 2 parameter returns",
+        "Excluded: 3 unread fields, 1 already mapped classes",
+        "decompiled/ (5 Java files; 3 classes,",
+        "out/game-mapped.jar (3 classes, 1 resources)",
+        "out/: coverage.md usage-priority.tsv semantic-summary.md",
+    ] {
+        assert!(text.contains(expected), "missing {expected:?}:\n{text}");
+    }
+    assert!(!text.contains("folded decisions"), "{text}");
+    assert!(!text.contains("0 failed"), "{text}");
+    let report = fs::read_to_string(root.join("out/coverage.md")).unwrap();
+    assert!(report.contains(coverage), "{report}");
+    let report = fs::read_to_string(root.join("out/semantic-summary.md")).unwrap();
+    assert!(report.contains(semantics), "{report}");
+    assert!(report.contains(arrays), "{report}");
+    assert!(
+        report.contains("Derived domains: 2 parameter returns"),
+        "{report}"
+    );
+    assert!(
+        report.contains("- `original/a.a(I)I`: return: `State`; parameter 0: `State`"),
+        "{report}"
+    );
+    assert_eq!(report.matches("`original/a.a(I)I`").count(), 1);
+    let usage = fs::read_to_string(root.join("out/usage-priority.tsv")).unwrap();
+    let mut rows = usage.lines();
+    assert_eq!(
+        rows.next().unwrap(),
+        "uses\tkind\towner\tname\tdescriptor\tsource_owner\tsource_name\tmapped\tstatus"
+    );
+    let rows: Vec<Vec<_>> = rows.map(|row| row.split('\t').collect()).collect();
+    let first_unread = rows.iter().position(|row| row[8] == "UNREAD").unwrap();
+    let unread = &rows[first_unread];
+    assert_eq!(
+        (unread[0], unread[1], unread[3], unread[7], unread[8]),
+        ("2", "field", "dead", "true", "UNREAD")
+    );
+    assert_eq!(rows.len() - first_unread, 3);
+    assert!(rows[first_unread..].iter().all(|row| row[8] == "UNREAD"));
+    for name in ["LIMIT", "TITLE"] {
+        let constant = rows.iter().find(|row| row[3] == name).unwrap();
+        assert_eq!(
+            (constant[0], constant[1], constant[7], constant[8]),
+            ("0", "field", "false", "UNREAD")
+        );
+    }
+    assert!(
+        rows[..first_unread]
+            .iter()
+            .any(|row| row[0] == "0" && row[8] == "UNMAPPED")
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row[3] == "values" && row[8] == "MAPPED")
+    );
+    let json: serde_json::Value =
+        serde_json::from_slice(&fs::read(root.join("out/decompile.json")).unwrap()).unwrap();
+    assert!(json["simplifications"]["folded_decisions"].is_number());
+    assert_eq!(json["failed_methods"], 0);
+
+    let quiet = checked(
+        cli()
+            .arg("remap")
+            .arg("--project")
+            .arg(&root)
+            .arg("--quiet"),
+    );
+    assert!(quiet.stdout.is_empty());
+    assert!(
+        quiet.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&quiet.stderr)
+    );
+    fs::write(
+        root.join("mappings/Other.map"),
+        "package alternative; @ValueDomain interface State { int OTHER = 2; }\n",
+    )
+    .unwrap();
+    checked(
+        cli()
+            .arg("remap")
+            .arg("--project")
+            .arg(&root)
+            .arg("--quiet"),
+    );
+    let report = fs::read_to_string(root.join("out/semantic-summary.md")).unwrap();
+    assert!(report.contains("|`original.State`|Value|1|0|"), "{report}");
+    assert!(
+        report.contains("|`alternative.State`|Value|1|0|"),
+        "{report}"
+    );
+    assert!(
+        report.contains(
+            "- `original/a.a(I)I`: return: `original.State`; parameter 0: `original.State`"
+        ),
+        "{report}"
+    );
+    let raw = checked(cli().arg("remap").arg("--project").arg(&root).arg("--raw"));
+    let text = String::from_utf8_lossy(&raw.stderr);
+    assert!(
+        text.contains(
+            "Coverage: 0/3 classes, 0/3 fields, 0/7 methods (0.0% members, 10 remaining)"
+        ),
+        "{text}"
+    );
+    assert!(text.contains("Semantics: 0 domains, 0 values"), "{text}");
+    let report = fs::read_to_string(root.join("out/semantic-summary.md")).unwrap();
+    assert!(
+        report.contains("Semantics: 0 domains, 0 values"),
+        "{report}"
+    );
+    assert!(!report.contains("## Domains"), "{report}");
+    assert!(!report.contains("|Domain|"), "{report}");
+    let usage = fs::read_to_string(root.join("out/usage-priority.tsv")).unwrap();
+    assert!(
+        usage.lines().last().unwrap().ends_with("\tfalse\tUNREAD"),
+        "{usage}"
+    );
+
+    fs::write(&mapping, "class Missing {}\n").unwrap();
+    let failed = cli()
+        .arg("remap")
+        .arg("--project")
+        .arg(&root)
+        .arg("--quiet")
+        .output()
+        .unwrap();
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("Missing"));
+}
+
+#[test]
+fn project_summary_resolves_reports_relative_to_the_invocation_directory() {
+    let fixture = Fixture::new();
+    fixture.init();
+    let parent = fixture._temp.path();
+    let project_name = fixture.project.file_name().unwrap();
+    for directory in [
+        PathBuf::from("reports"),
+        PathBuf::from(project_name).join("reports"),
+    ] {
+        let output = checked(
+            cli()
+                .current_dir(parent)
+                .arg("decompile")
+                .arg("--project")
+                .arg(project_name)
+                .arg("-o")
+                .arg(fixture.project.join("decompiled"))
+                .arg("--mapping-report")
+                .arg(&directory),
+        );
+        let text = String::from_utf8_lossy(&output.stderr);
+        let project = fixture.project.canonicalize().unwrap();
+        for name in ["coverage.md", "usage-priority.tsv", "semantic-summary.md"] {
+            let report = parent.join(&directory).join(name).canonicalize().unwrap();
+            let reports = report.parent().unwrap();
+            let displayed = reports.strip_prefix(&project).unwrap_or(reports);
+            assert!(
+                text.lines().any(|line| line
+                    == format!(
+                        "  {}/: coverage.md usage-priority.tsv semantic-summary.md",
+                        displayed.display()
+                    )),
+                "{text}"
+            );
+        }
+        if directory == Path::new("reports") {
+            assert!(
+                !text.lines().any(|line| line.starts_with("  reports/:")),
+                "{text}"
+            );
+            assert!(!fixture.project.join("reports").exists());
+        }
+    }
+}
+
+#[test]
 fn project_maps_distinguish_explicit_fields_from_compiler_owned_captures() {
     use sporeflower::classfile::ClassFile;
 

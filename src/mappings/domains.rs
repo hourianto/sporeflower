@@ -169,7 +169,7 @@ impl Resolver<'_, '_> {
                             "fixed" => {
                                 ensure!(
                                     !annotation.args.contains_key("divisor"),
-                                    "fixed format uses fractionBits, not divisor"
+                                    "remove divisor from fixed format; use fractionBits"
                                 );
                                 let fraction_bits =
                                     annotation.nonnegative("fractionBits", Some(0))?;
@@ -182,7 +182,7 @@ impl Resolver<'_, '_> {
                             "scaled" => {
                                 ensure!(
                                     !annotation.args.contains_key("fractionBits"),
-                                    "scaled format uses divisor, not fractionBits"
+                                    "remove fractionBits from scaled format; use divisor"
                                 );
                                 let divisor = annotation.integer("divisor", None)?;
                                 ensure!(divisor > 0, "scaled divisor must be positive");

@@ -147,7 +147,7 @@ impl Project {
 pub fn remap(args: RemapArgs) -> Result<bool> {
     let project = Project::read(&args.location.project)?;
     let out = project.root.join("out");
-    let result = decompile::run_project(
+    decompile::run_project(
         DecompileArgs {
             output: Some(project.root.join("decompiled")),
             classpath: args.classpath,
@@ -166,15 +166,7 @@ pub fn remap(args: RemapArgs) -> Result<bool> {
         &project,
         &out,
         args.raw,
-    )?;
-    if !args.quiet {
-        eprintln!(
-            "Project outputs: {} and {}",
-            out.display(),
-            project.root.join("decompiled").display()
-        );
-    }
-    Ok(result)
+    )
 }
 
 pub fn init(args: InitArgs) -> Result<bool> {
@@ -190,7 +182,7 @@ pub fn init(args: InitArgs) -> Result<bool> {
         .unwrap_or_else(|| source.file_name().unwrap().to_string_lossy().into_owned());
     ensure!(
         !name.is_empty() && !name.contains(['/', '\\', ':', '\0']) && name != "." && name != "..",
-        "--as requires a filename, not a path"
+        "--as requires a plain filename"
     );
     if !name.to_ascii_lowercase().ends_with(".jar") {
         name.push_str(".jar");

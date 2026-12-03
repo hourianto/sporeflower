@@ -169,11 +169,12 @@ fn run_resolved(
         .as_deref()
         .map(|path| plan.output("JSON summary", path))
         .transpose()?;
-    if let Some(directory) = &args.mapping_report {
-        for name in mapping_reports::NAMES {
-            plan.output("mapping report", directory.join(name))?;
-        }
-    }
+    let report_paths = args
+        .mapping_report
+        .iter()
+        .flat_map(|directory| mapping_reports::NAMES.map(|name| directory.join(name)))
+        .map(|path| plan.output("mapping report", path))
+        .collect::<Result<Vec<_>>>()?;
     plan.protect_directory(&summary.input, "class", true)?;
     for path in classpath.paths() {
         plan.protect_directory(path, "class", true)?;
@@ -188,12 +189,15 @@ fn run_resolved(
     // Inputs, mappings, and every destination have been validated. Generated
     // sources are disposable; a failed write can be completed by rerunning.
     output::reset_directory(&output)?;
-    if let Some(jar) = mapped_jar {
-        let report = pool.install(|| {
-            sporeflower::remap::remap_jar_with_mappings(&jar, &program, &names, &mappings)
+    let remap_report = if let Some(jar) = &mapped_jar {
+        let mut report = pool.install(|| {
+            sporeflower::remap::remap_jar_with_mappings(jar, &program, &names, &mappings)
         })?;
-        summary.diagnostics.extend(report.warnings);
-    }
+        summary.diagnostics.append(&mut report.warnings);
+        Some(report)
+    } else {
+        None
+    };
     if let Some(path) = artifact_mapping {
         output::write_file(&path, bytecode_mapping_text(&program, &names)?.as_bytes())?;
     }
@@ -201,10 +205,10 @@ fn run_resolved(
         output::write_file(&path, units.mapping_text(&program, &names)?.as_bytes())?;
     }
     // Mapping validation must precede all artifact writes, including API stubs.
-    let api = match (&selected_api, api_path) {
+    let api = match (&selected_api, &api_path) {
         (Some(selected), Some(path)) => {
-            selected.write_jar(&path)?;
-            ApiInput::Exported(path)
+            selected.write_jar(path)?;
+            ApiInput::Exported(path.clone())
         }
         (Some(_), None) => ApiInput::NotExported,
         (None, _) => ApiInput::Disabled,
@@ -249,13 +253,15 @@ fn run_resolved(
                 if !source.is_empty() {
                     output::write_file(path, source.as_bytes())?;
                 }
-                Ok((*id, class))
+                Ok((*id, class, !source.is_empty()))
             })
             .collect::<Result<Vec<_>>>()
     })?;
     // Scheduling must not change diagnostic or summary ordering.
-    results.sort_unstable_by_key(|(index, _)| *index);
-    for (_, result) in results {
+    results.sort_unstable_by_key(|(index, _, _)| *index);
+    let mut source_files = domains.len();
+    for (_, result, written) in results {
+        source_files += usize::from(written);
         summary.failed_classes += result.failed_classes;
         summary.methods += result.total_methods;
         summary.failed_methods += result.failed_methods;
@@ -268,9 +274,11 @@ fn run_resolved(
         output::write_file(&path, source.as_bytes())?;
     }
     compile_inputs.write(&output, project_root)?;
-    if let Some(directory) = args.mapping_report {
-        mapping_reports::write(&directory, &program, &names, &mappings)?;
-    }
+    let mapping_summary = args
+        .mapping_report
+        .as_deref()
+        .map(|directory| mapping_reports::write(directory, &program, &names, &mappings))
+        .transpose()?;
     summary.elapsed_ms = start.elapsed().as_millis();
     if let Some(path) = json_path {
         output::write_file(&path, &serde_json::to_vec_pretty(&summary)?)?;
@@ -279,23 +287,85 @@ fn run_resolved(
         eprintln!("{diagnostic}");
     }
     if !args.quiet {
+        if let Some(mapping_summary) = mapping_summary {
+            eprintln!("{mapping_summary}");
+        }
         let mode = if args.preserve_bytecode {
             "bytecode inspection"
         } else {
             "simplified Java"
         };
+        if summary.failed_classes > 0 || summary.failed_methods > 0 {
+            eprintln!(
+                "Failed: {} classes, {} methods",
+                summary.failed_classes, summary.failed_methods
+            );
+        }
+        if summary.fallback_methods > 0 {
+            eprintln!(
+                "Control-flow fallbacks: {} methods use a generated state machine",
+                summary.fallback_methods
+            );
+        }
+        if summary.inspection_fallback_methods > 0 {
+            eprintln!(
+                "Inspection fallbacks: {} methods required simplification",
+                summary.inspection_fallback_methods
+            );
+        }
+        let root = project.map_or(Path::new(""), |project| project.root.as_path());
+        let display = |path: &Path| {
+            path.strip_prefix(root)
+                .unwrap_or(path)
+                .display()
+                .to_string()
+        };
+        if project.is_some() {
+            eprintln!("\nOutput: {}/", root.display());
+        } else {
+            eprintln!("\nOutput:");
+        }
         eprintln!(
-            "{mode}: {} classes, {} methods; {} failed classes, {} failed methods, {} dispatcher fallbacks, {} inspection fallbacks; {} folded decisions, {} redundant field reads removed; {:.3}s",
+            "  {}/ ({source_files} Java files; {} classes, {} methods; {mode})",
+            display(&output),
             summary.classes,
-            summary.methods,
-            summary.failed_classes,
-            summary.failed_methods,
-            summary.fallback_methods,
-            summary.inspection_fallback_methods,
-            summary.simplifications.folded_decisions,
-            summary.simplifications.redundant_field_reads,
-            start.elapsed().as_secs_f64()
+            summary.methods
         );
+        if let (Some(path), Some(report)) = (&mapped_jar, remap_report) {
+            eprintln!(
+                "  {} ({} classes, {} resources)",
+                display(path),
+                report.classes,
+                report.resources
+            );
+        }
+        if let Some(path) = api_path {
+            eprintln!("  {}", display(&path));
+        }
+        if let Some(parent) = report_paths.first().and_then(|path| path.parent())
+            && report_paths
+                .iter()
+                .zip(mapping_reports::NAMES)
+                .all(|(path, name)| {
+                    path.parent() == Some(parent)
+                        && path.file_name().is_some_and(|file| file == name)
+                })
+        {
+            let directory = display(parent);
+            eprintln!(
+                "  {}/: {}",
+                if directory.is_empty() {
+                    "."
+                } else {
+                    &directory
+                },
+                mapping_reports::NAMES.join(" ")
+            );
+        } else {
+            for path in report_paths {
+                eprintln!("  {}", display(&path));
+            }
+        }
     }
     Ok(summary.failed_classes == 0 && summary.failed_methods == 0)
 }

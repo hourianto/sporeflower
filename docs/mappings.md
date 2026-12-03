@@ -465,6 +465,14 @@ equality checks and nonzero range endpoints can use domain constants.
 
 ## Reports and diagnostics
 
+`remap` prints mapping coverage, semantic contract totals and generated files.
+Semantic totals include contracts inherited by overriding methods.
+Coverage excludes `@AlreadyMapped` classes, constructors, class
+initializers, compiler-generated members and fields with no bytecode reads.
+Automatic name repairs do not count as authored mappings. Use `--quiet` to hide
+the summary while keeping diagnostics. Decompiler counters and elapsed time are in
+`out/decompile.json`.
+
 Use `out/coverage.md` to find unnamed classes and `out/usage-priority.tsv` to
 choose members by their bytecode reference counts. The latter includes original
 owners, names and descriptors. After remapping, inspect both named substitutions
