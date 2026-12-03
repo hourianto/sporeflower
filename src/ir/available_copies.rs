@@ -365,18 +365,24 @@ fn analyze(ir: &MethodIr) -> AvailableCopies {
     // None is the lattice's initial top. Entry knows only the receiver;
     // sharing unchanged sparse maps makes straight-line regions cheap.
     let mut outputs: IdVec<BlockId, _> = vec![Completion::default(); count].into();
+    let mut entries: IdVec<BlockId, Option<Rc<Facts>>> = vec![None; count].into();
     let mut pending: VecDeque<_> = ir.blocks.ids().collect();
     let mut queued: IdVec<BlockId, _> = vec![true; count].into();
     while let Some(block) = pending.pop_front() {
         queued[block] = false;
-        let Some(mut facts) = incoming(
+        let incoming = incoming(
             block,
             &predecessors,
             &seeds,
             &outputs,
             &entry_facts,
             &caught,
-        ) else {
+        );
+        if entries[block] == incoming {
+            continue;
+        }
+        entries[block] = incoming.clone();
+        let Some(mut facts) = incoming else {
             continue;
         };
         let mut escaping = None;
@@ -422,20 +428,6 @@ fn analyze(ir: &MethodIr) -> AvailableCopies {
             }
         }
     }
-    let entries = ir
-        .blocks
-        .ids()
-        .map(|block| {
-            incoming(
-                block,
-                &predecessors,
-                &seeds,
-                &outputs,
-                &entry_facts,
-                &caught,
-            )
-        })
-        .collect();
     AvailableCopies {
         entries,
         actions,
@@ -640,33 +632,37 @@ fn content(facts: &Facts, local: LocalId) -> Content {
 fn common_contents(left: &Facts, right: &Facts) -> Facts {
     // Refine classes by pairs of incoming identities. A shared-object copy on
     // one predecessor and two nulls on another still prove equality at the join.
-    // A singleton on the left cannot contribute a relation, so only its
-    // represented locals (including class representatives) need signatures.
-    let mut locals: Vec<_> = left
-        .keys()
-        .copied()
-        .chain(left.values().filter_map(|content| content.representative()))
-        .collect();
-    // Visiting the smallest local first establishes each class representative
-    // without retaining a separate vector for every pair of incoming identities.
-    locals.sort_unstable();
-    locals.dedup();
-    let mut groups = HashMap::<(Content, Content), Content>::default();
+    // A local absent from the left is its own nullable representative, so
+    // only explicit left entries can contribute an entry to the result.
     let mut result = Facts::default();
-    for local in locals {
-        let pair = (content(left, local), content(right, local));
-        let shared = if pair.0 == pair.1 {
-            // Both maps already name this class by its smallest local or literal.
-            pair.0
-        } else {
-            *groups.entry(pair).or_insert_with(|| {
-                if pair.0.is_non_null() && pair.1.is_non_null() {
-                    Content::NonNull(local)
-                } else {
-                    Content::Local(local)
-                }
-            })
-        };
+    let mut differing = Vec::new();
+    for (&local, &a) in left {
+        let b = content(right, local);
+        if a == b {
+            result.insert(local, a);
+            continue;
+        }
+        // A nullable representative is implicit in its map. When it also
+        // belongs to the right-hand class it remains this pair's smallest
+        // member; every other implicit left root remains absent in the meet.
+        if let Content::Local(root) = a
+            && content(right, root) == b
+        {
+            result.insert(local, a);
+            continue;
+        }
+        differing.push((local, (a, b)));
+    }
+    differing.sort_unstable_by_key(|&(local, _)| local);
+    let mut groups = HashMap::<(Content, Content), Content>::default();
+    for (local, pair) in differing {
+        let shared = *groups.entry(pair).or_insert_with(|| {
+            if pair.0.is_non_null() && pair.1.is_non_null() {
+                Content::NonNull(local)
+            } else {
+                Content::Local(local)
+            }
+        });
         if shared != Content::Local(local) {
             result.insert(local, shared);
         }

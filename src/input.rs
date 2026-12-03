@@ -91,7 +91,8 @@ impl Input {
             input.push(fs::read(path)?, &path.display().to_string())?;
         } else {
             let file = fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
-            let mut archive = zip::ZipArchive::new(file).context("read JAR directory")?;
+            let mut archive = zip::ZipArchive::new(std::io::BufReader::new(file))
+                .context("read JAR directory")?;
             let mut entries = BTreeSet::new();
             for i in 0..archive.len() {
                 let entry = archive.by_index_data(i)?;

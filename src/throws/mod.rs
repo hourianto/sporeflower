@@ -360,46 +360,39 @@ impl<'a, 'b> Engine<'a, 'b> {
         // may narrow its parent; an unrelated sibling's external no-throws
         // override must never constrain this method's declaration.
         for owner in 0..program.own_count() {
-            let mut identities: HashMap<(&str, &str), Vec<MemberId>> = HashMap::default();
-            for class in std::iter::once(owner).chain(program.ancestors(owner).iter().copied()) {
-                for (index, method) in program.class(class).methods.iter().enumerate() {
-                    if method.name.starts_with('<')
-                        || method.access_flags & (0x0002 | 0x0008) != 0
-                        || !program.visible_from(method.access_flags, class, owner)
+            for &class in program.ancestors(owner) {
+                for (index, declaration) in program.class(class).methods.iter().enumerate() {
+                    if declaration.name.starts_with('<')
+                        || declaration.access_flags
+                            & (crate::classfile::PRIVATE | crate::classfile::STATIC)
+                            != 0
+                        || !program.visible_from(declaration.access_flags, class, owner)
                     {
                         continue;
                     }
-                    let identity = (method.name.as_str(), method.descriptor.as_str());
-                    identities
-                        .entry(identity)
-                        .or_default()
-                        .push(MemberId { class, index });
-                }
-            }
-            for ((name, descriptor), visible) in identities {
-                let implementation = program
-                    .declared_method(owner, name, descriptor)
-                    .filter(|member| program.method(*member).access_flags & (0x0002 | 0x0008) == 0)
-                    .or_else(|| {
-                        let member =
-                            program.resolve_method(&program.class(owner).name, name, descriptor)?;
-                        // Inherited class methods can implement interfaces added by
-                        // a subclass. Merely co-inheriting two interface declarations
-                        // does not make either declaration an implementation.
-                        (program.class(member.class).access_flags & 0x0200 == 0
-                            && program.method(member).access_flags & (0x0002 | 0x0008) == 0)
-                            .then_some(member)
-                    });
-                let Some(implementation) =
-                    implementation.filter(|member| program.is_own(member.class))
-                else {
-                    continue;
-                };
-                let node = methods[implementation.class][implementation.index].node;
-                for member in visible {
-                    if member == implementation {
+                    let member = MemberId { class, index };
+                    let Some(implementation) = program.resolve_method(
+                        &program.class(owner).name,
+                        &declaration.name,
+                        &declaration.descriptor,
+                    ) else {
+                        continue;
+                    };
+                    // A class method may implement an interface added by a subclass.
+                    // Two co-inherited interface declarations do not implement each other.
+                    if member == implementation
+                        || !program.is_own(implementation.class)
+                        || implementation.class != owner
+                            && program.class(implementation.class).access_flags
+                                & crate::classfile::INTERFACE
+                                != 0
+                        || program.method(implementation).access_flags
+                            & (crate::classfile::PRIVATE | crate::classfile::STATIC)
+                            != 0
+                    {
                         continue;
                     }
+                    let node = methods[implementation.class][implementation.index].node;
                     if program.is_own(member.class) {
                         inherited.insert((node, methods[member.class][member.index].node));
                     } else {

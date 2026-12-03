@@ -86,12 +86,17 @@ impl Program<'_> {
     /// parallel work; serial callers may still request each summary lazily.
     pub fn prepare_source(&mut self, preserve_bytecode: bool) {
         self.prepare_source_initialization(preserve_bytecode);
+        self.prepare_source_effects(preserve_bytecode);
+    }
+
+    /// Prepare Boolean and exception facts independently of source naming.
+    pub fn prepare_source_effects(&self, preserve_bytecode: bool) {
         if self.analyze_boolean_slots(preserve_bytecode) {
             prepare(&self.analyses.boolean_slots, || {
                 crate::ir::boolean_slots::BooleanSlots::build(self, MethodScans::Workers)
             });
         }
-        self.prepare_analysis();
+        self.prepare_source_throws();
     }
 
     pub(crate) fn incomplete_inputs(&self) -> &[ClassId] {
@@ -123,7 +128,7 @@ impl Program<'_> {
         self.prepare_source_initialization(false);
     }
 
-    pub fn prepare_source_initialization(&mut self, preserve_bytecode: bool) {
+    pub fn prepare_source_initialization(&self, preserve_bytecode: bool) {
         prepare(&self.analyses.initialization, || {
             InitializationPlan::build(self, MethodScans::Workers)
         });

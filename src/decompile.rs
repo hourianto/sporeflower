@@ -86,7 +86,7 @@ fn run_resolved(
         diagnostics: std::mem::take(&mut input.warnings),
         ..Summary::default()
     };
-    let mut program = Program::from_input(
+    let program = Program::from_input(
         &input,
         Libraries {
             explicit: &libraries,
@@ -98,16 +98,29 @@ fn run_resolved(
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(args.threads)
         .build()?;
-    pool.install(|| program.prepare_source(args.preserve_bytecode));
-    let mappings = mapping_inputs.resolve(&program, !args.no_semantic_mappings)?;
-    let names = NamePlan::build_with_mapping_origins(
-        &program,
-        &RenameOptions {
-            rename_obfuscated: args.rename_obfuscated,
-        },
-        &mappings.names,
-        &mappings.origins,
-    )?;
+    // Naming needs initialization facts, while rendering also needs Boolean and throws facts.
+    let (_, plans) = pool.install(|| {
+        rayon::join(
+            || program.prepare_source_effects(args.preserve_bytecode),
+            || -> Result<_> {
+                let (_, mappings) = rayon::join(
+                    || program.prepare_source_initialization(args.preserve_bytecode),
+                    || mapping_inputs.resolve(&program, !args.no_semantic_mappings),
+                );
+                let mappings = mappings?;
+                let names = NamePlan::build_with_mapping_origins(
+                    &program,
+                    &RenameOptions {
+                        rename_obfuscated: args.rename_obfuscated,
+                    },
+                    &mappings.names,
+                    &mappings.origins,
+                )?;
+                Ok((mappings, names))
+            },
+        )
+    });
+    let (mappings, names) = plans?;
     summary
         .diagnostics
         .extend(mappings.diagnostics.iter().map(ToString::to_string));
@@ -123,7 +136,7 @@ fn run_resolved(
     let mut plan = ArtifactPlan::for_directory(&output)?;
     let mut java_path = |name: &str| plan.output("Java source", source_path(&output, name)?);
     let units = SourceUnits::new(&program, &names);
-    let source_paths = (0..program.own_count())
+    let mut source_paths = (0..program.own_count())
         .filter(|&id| units.root(id) == id)
         .map(|id| Ok((id, java_path(names.class_name(id))?)))
         .collect::<Result<Vec<_>>>()?;
@@ -213,20 +226,35 @@ fn run_resolved(
             .max()
             .unwrap(),
     };
-    let results = pool.install(|| {
+    // Include nested declarations in the estimate: they share the root's task.
+    let mut source_costs = vec![0usize; program.own_count()];
+    for id in 0..program.own_count() {
+        source_costs[units.root(id)] += program
+            .class(id)
+            .methods
+            .iter()
+            .filter_map(|method| method.code.as_ref())
+            .map(|code| code.bytes.len())
+            .sum::<usize>();
+    }
+    source_paths.sort_by_key(|(id, _)| std::cmp::Reverse(source_costs[*id]));
+    let mut results = pool.install(|| {
         source_paths
-            .par_iter()
+            .iter()
+            .par_bridge()
             .map(|(id, path)| {
                 let mut class = units.decompile(&program, &names, *id, &options)?;
                 let source = std::mem::take(&mut class.source);
                 if !source.is_empty() {
                     output::write_file(path, source.as_bytes())?;
                 }
-                Ok(class)
+                Ok((*id, class))
             })
             .collect::<Result<Vec<_>>>()
     })?;
-    for result in results {
+    // Scheduling must not change diagnostic or summary ordering.
+    results.sort_unstable_by_key(|(index, _)| *index);
+    for (_, result) in results {
         summary.failed_classes += result.failed_classes;
         summary.methods += result.total_methods;
         summary.failed_methods += result.failed_methods;

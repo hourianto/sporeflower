@@ -509,20 +509,27 @@ fn counter_graph(
 #[test]
 fn induction_is_body_only_and_preserves_record_alignment() {
     let mut graph = counter_graph(1, 3, 20, CompareOp::Lt, JvmType::Int);
-    let reads: Vec<_> = graph
+    // The loop body uses i in its alias expression and as the left operand of i + step.
+    let body_reads: Vec<_> = graph
         .nodes
         .iter()
-        .enumerate()
-        .filter(|(_, node)| matches!(node.op, Op::Read { .. }))
+        .filter_map(|node| match node.op {
+            Op::Copy(value) | Op::Binary { left: value, .. } => Some(value),
+            _ => None,
+        })
         .collect();
+    assert_eq!(body_reads.len(), 2);
     assert!(
-        reads
+        body_reads
             .iter()
-            .any(|(node, _)| induction(&graph, *node).is_some())
+            .all(|&id| matches!(graph.nodes[id].op, Op::Read { .. }))
     );
-    for (node, data) in reads {
+    for (node, data) in graph.nodes.iter().enumerate() {
+        if !matches!(data.op, Op::Read { .. }) {
+            continue;
+        }
         let proof = induction(&graph, node);
-        assert_eq!(proof.is_some(), data.site.block == BlockId::from_index(2));
+        assert_eq!(proof.is_some(), body_reads.contains(&node));
         if let Some(proof) = proof {
             assert_eq!(proof.range, Range { min: 1, max: 19 });
             assert_eq!(
@@ -542,8 +549,9 @@ fn induction_is_body_only_and_preserves_record_alignment() {
     let exit_read = graph
         .nodes
         .iter()
-        .position(|node| {
-            node.site.block == BlockId::from_index(3) && matches!(node.op, Op::Read { .. })
+        .find_map(|node| match node.op {
+            Op::Return(value) => Some(value),
+            _ => None,
         })
         .unwrap();
     std::rc::Rc::make_mut(&mut graph.nodes[exit_read].guards).insert(later_bound);

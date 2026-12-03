@@ -379,6 +379,10 @@ fn prune_default(
 /// Storage and return decisions retain their ladder; a single diamond remains
 /// an expression. Stack-join assignments can still form nested expressions.
 pub(super) fn owns_ladder(statement: &bound::Statement, result: &bound::ValueType) -> bool {
+    if !matches!(statement, bound::Statement::If { yes, no, .. } if yes.len() == 1 && no.len() == 1)
+    {
+        return false;
+    }
     let mut pending = vec![statement];
     let mut destination = None;
     let mut decisions = 0;

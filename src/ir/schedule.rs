@@ -163,28 +163,28 @@ pub(super) fn schedule(
     // Stable arena order is bytecode definition order inside a block, so operand
     // depths are available as we visit definitions; phis and parameters stop it.
     let mut depths: IdVec<ValueId, _> = vec![0; count].into();
+    let mut depth_changed = false;
     for events in &raw.events {
         for event in events {
             if let EventKind::Define(value) = event.kind {
-                let depth = raw.ir.values[value]
+                let mut depth = 0;
+                raw.ir.values[value]
                     .kind
-                    .operands()
-                    .into_iter()
-                    .map(|v| depths[v])
-                    .max()
-                    .unwrap_or(0)
-                    + 1;
-                if depth >= MAX_EXPRESSION_DEPTH {
+                    .for_each_operand(|operand| depth = depth.max(depths[operand]));
+                let depth = depth + 1;
+                if depth >= MAX_EXPRESSION_DEPTH && !materialize[value] {
                     materialize[value] = true;
+                    depth_changed = true;
                 }
                 depths[value] = if materialize[value] { 0 } else { depth };
             }
         }
     }
-    // Embedding an expression is valid exactly when Java evaluates observable
-    // definitions in their original order. Pin only definitions participating in
-    // an inversion; ordinary nested calls remain compact expression trees.
-    order.enforce(&mut materialize);
+    // Depth splitting changes the expression frontier only when it adds a local.
+    // Otherwise the first order proof still applies to exactly the same trees.
+    if depth_changed {
+        order.enforce(&mut materialize);
+    }
     drop(order);
 
     // A void invocation is already an anchored statement; it has no value that
@@ -982,7 +982,7 @@ struct EvaluationOrder<'a> {
 
 struct BlockOrder {
     original: Vec<Effect>,
-    positions: HashMap<Effect, usize>,
+    positions: std::cell::OnceCell<HashMap<Effect, usize>>,
 }
 
 impl<'a> EvaluationOrder<'a> {
@@ -1032,14 +1032,9 @@ impl<'a> EvaluationOrder<'a> {
                     _ => {}
                 }
             }
-            let positions = original
-                .iter()
-                .enumerate()
-                .map(|(index, &effect)| (effect, index))
-                .collect();
             blocks.push(BlockOrder {
                 original,
-                positions,
+                positions: Default::default(),
             });
         }
         Self {
@@ -1072,6 +1067,13 @@ impl<'a> EvaluationOrder<'a> {
                 original,
                 positions: order,
             } = &blocks[block];
+            // Only a displaced, still-inline value can require another local.
+            if !original.iter().any(|effect| {
+                matches!(effect, Effect::Operation(Operation::Complete(v))
+                if !materialize[*v] && raw.ir.values[*v].ty != JvmType::Void)
+            }) {
+                continue;
+            }
             loop {
                 let mut actual = vec![];
                 for (event_index, event) in events.iter().enumerate() {
@@ -1110,6 +1112,7 @@ impl<'a> EvaluationOrder<'a> {
                 if actual == *original {
                     break;
                 }
+                let order = order.get_or_init(|| original.iter().copied().zip(0..).collect());
                 let positions: Vec<_> = actual
                     .iter()
                     .map(|effect| order.get(effect).copied())

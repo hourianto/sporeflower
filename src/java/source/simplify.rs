@@ -2,8 +2,8 @@
 //! Ordered evaluation effects and structured liveness constrain substitution.
 use super::bound::{Body, Simple, Statement};
 use super::evaluation::{
-    Cost, Effects, Evaluation, Operation, add_counts, cost, effects, evaluate_header, immediate,
-    statement_effects, walk_body,
+    Cost, Effects, Evaluation, Operation, add_counts, cost, effects, evaluate_header, evaluations,
+    immediate, statement_effects, walk_body,
 };
 use super::normalize;
 use crate::{
@@ -13,11 +13,11 @@ use crate::{
 use std::collections::BTreeMap;
 
 #[derive(Clone, Default, PartialEq, Eq)]
-struct Live(Vec<u64>);
+struct Live(tinyvec::TinyVec<[u64; 1]>);
 
 impl Live {
     fn new() -> Self {
-        Self(Vec::new())
+        Self(tinyvec::TinyVec::new())
     }
 
     fn insert(&mut self, local: LocalId) {
@@ -99,7 +99,7 @@ impl Scope {
     }
 
     fn lookup<'a>(targets: &'a [(Option<String>, Live)], label: &Option<String>) -> &'a Live {
-        static EMPTY: Live = Live(Vec::new());
+        static EMPTY: Live = Live(tinyvec::TinyVec::Heap(Vec::new()));
         targets
             .iter()
             .rev()
@@ -265,7 +265,7 @@ fn live_after_head(
             header,
             body,
         } => {
-            let mut header_reads = Live::default();
+            let mut header_reads = Live::new();
             evaluate_header(header, &mut header_reads);
             let mut repeated = after.clone();
             repeated.union_with(&header_reads);
@@ -340,8 +340,23 @@ fn inline_body(
         .iter()
         .map(|statement| preserve || super::choices::owns_ladder(statement, result))
         .collect();
+    // Only nested bodies consume this pass's continuations.
+    let first_nested = body
+        .iter()
+        .position(|statement| {
+            matches!(
+                statement,
+                Statement::If { .. }
+                    | Statement::Loop { .. }
+                    | Statement::Switch { .. }
+                    | Statement::Try { .. }
+                    | Statement::Synchronized { .. }
+                    | Statement::Block { .. }
+            )
+        })
+        .unwrap_or(body.len());
     let mut after = continuation.clone();
-    for (statement, owner) in body.iter_mut().zip(&owners).rev() {
+    for (statement, owner) in body.iter_mut().zip(&owners).skip(first_nested).rev() {
         if let Statement::Loop { label, body, .. } = statement {
             super::loops::remove_tail_continues(body, label);
         }
@@ -353,8 +368,13 @@ fn inline_body(
         after = live_before_statement(statement, &after, scope);
     }
     let mut original = Effects::default();
-    walk_body(body, &mut original);
-    if super::choices::place_defaults(body, result, &|local| scope.observers.contains(local)) {
+    let nested = first_nested < body.len();
+    if nested {
+        walk_body(body, &mut original);
+    }
+    if nested
+        && super::choices::place_defaults(body, result, &|local| scope.observers.contains(local))
+    {
         subtract_counts(accesses, original.occurrences());
         let mut presented = Effects::default();
         walk_body(body, &mut presented);
@@ -528,7 +548,10 @@ fn present_choices(
     let mut summaries: Vec<Effects> = Vec::new();
     let mut changed = false;
     for (mut statement, owner) in std::mem::take(body).into_iter().zip(std::mem::take(owners)) {
-        let original = statement_effects(&mut statement);
+        // Only an if can fold or merge its arms. Other roots keep their
+        // finalized children, so count just their own normalized evaluations.
+        let recursive = matches!(statement, Statement::If { .. });
+        let original = presentation_effects(&mut statement, recursive);
         super::choices::append_bound(&mut output, statement, result, owner);
         subtract_counts(accesses, original.occurrences());
         let mut removed_statements = original.statements;
@@ -541,7 +564,7 @@ fn present_choices(
         output_owners.push(owner);
         let tail = output.last_mut().unwrap();
         normalize::statement(tail, result);
-        let summary = statement_effects(tail);
+        let summary = presentation_effects(tail, recursive);
         changed |= summary.statements < removed_statements
             || original.reads != summary.reads
             || original.writes != summary.writes;
@@ -563,18 +586,24 @@ fn present_loops(
     let mut output_owners = Vec::new();
     let mut changed = false;
     for (mut statement, owner) in std::mem::take(body).into_iter().zip(std::mem::take(owners)) {
-        let original = statement_effects(&mut statement);
         if !super::completion::can_complete(&output) {
-            subtract_counts(accesses, original.occurrences());
+            subtract_counts(accesses, statement_effects(&mut statement).occurrences());
             changed = true;
             continue;
         }
+        let recursive = matches!(
+            statement,
+            Statement::If { .. } | Statement::Loop { .. } | Statement::Block { label: Some(_), .. }
+        );
+        let original = presentation_effects(&mut statement, recursive);
         let presented = super::loops::present_statement(statement, accesses);
         subtract_counts(accesses, original.occurrences());
         let mut statements = 0;
         for mut statement in presented {
             normalize::statement(&mut statement, result);
-            let summary = statement_effects(&mut statement);
+            // A flattened loop or label still needs all of its former children
+            // counted, even when the resulting roots cannot themselves fold.
+            let summary = presentation_effects(&mut statement, recursive);
             statements += summary.statements;
             add_counts(accesses, summary.occurrences());
             output_owners.push(owner || super::choices::owns_ladder(&statement, result));
@@ -585,6 +614,16 @@ fn present_loops(
     *body = output;
     *owners = output_owners;
     changed
+}
+
+fn presentation_effects(statement: &mut Statement, recursive: bool) -> Effects {
+    if recursive {
+        return statement_effects(statement);
+    }
+    let mut result = Effects::default();
+    result.statement();
+    evaluations(statement, &mut result);
+    result
 }
 
 fn subtract_counts(

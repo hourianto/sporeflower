@@ -1,7 +1,6 @@
 //! Scheduled occurrences, rather than printable locals, are the semantic graph.
 //! A local read is connected to the definitions which can reach that exact read.
 //! Embedded writes and exceptional exits retain Java's evaluation order.
-use super::Site;
 use crate::classfile::JvmType;
 use crate::hash::HashSet;
 use crate::index::IdVec;
@@ -112,7 +111,6 @@ pub(super) enum Op {
 pub(super) struct Node {
     pub value: Option<ValueId>,
     pub root: bool,
-    pub site: Site,
     pub ty: JvmType,
     pub op: Op,
     pub guards: Guards,
@@ -199,16 +197,7 @@ impl Graph {
         let mut graph = Self::default();
         // Every uninitialized entry is explicit uncertainty; the empty set is
         // reserved for a not-yet-reached dataflow edge.
-        let unknown = graph.add(
-            None,
-            true,
-            Site {
-                block: ir.entry,
-                statement: 0,
-            },
-            JvmType::Int,
-            Op::Unknown,
-        );
+        let unknown = graph.add(None, true, JvmType::Int, Op::Unknown);
         graph.nodes[unknown].reachable = true;
         let unknown_definitions = Rc::new(BTreeSet::from([unknown]));
         let mut definitions: IdVec<LocalId, _> = vec![unknown_definitions; ir.locals.len()].into();
@@ -219,16 +208,7 @@ impl Graph {
                 } => Op::Parameter(index),
                 _ => Op::Unknown,
             };
-            let node = graph.add(
-                Some(value),
-                true,
-                Site {
-                    block: ir.entry,
-                    statement: 0,
-                },
-                ir.values[value].ty.clone(),
-                op,
-            );
+            let node = graph.add(Some(value), true, ir.values[value].ty.clone(), op);
             graph.nodes[node].reachable = true;
             if let Op::Parameter(index) = graph.nodes[node].op {
                 graph.parameters.insert(index, node);
@@ -240,29 +220,17 @@ impl Graph {
         let blocks = Occurrences {
             ir,
             graph: &mut graph,
-            site: Site {
-                block: ir.entry,
-                statement: 0,
-            },
         }
         .build();
         graph.connect(ir, &blocks, definitions, Rc::clone(&graph.empty_guards));
         graph
     }
 
-    fn add(
-        &mut self,
-        value: Option<ValueId>,
-        root: bool,
-        site: Site,
-        ty: JvmType,
-        op: Op,
-    ) -> NodeId {
+    fn add(&mut self, value: Option<ValueId>, root: bool, ty: JvmType, op: Op) -> NodeId {
         let node = self.nodes.len();
         self.nodes.push(Node {
             value,
             root,
-            site,
             ty,
             op,
             guards: Rc::clone(&self.empty_guards),
@@ -271,8 +239,8 @@ impl Graph {
         node
     }
 
-    fn effect(&mut self, site: Site, op: Op, events: &mut Vec<NodeId>) {
-        let node = self.add(None, true, site, JvmType::Void, op);
+    fn effect(&mut self, op: Op, events: &mut Vec<NodeId>) {
+        let node = self.add(None, true, JvmType::Void, op);
         events.push(node);
     }
 
@@ -693,7 +661,6 @@ pub(super) fn relation(op: CompareOp) -> u8 {
 struct Occurrences<'a, 'g> {
     ir: &'a MethodIr,
     graph: &'g mut Graph,
-    site: Site,
 }
 
 impl Occurrences<'_, '_> {
@@ -702,10 +669,6 @@ impl Occurrences<'_, '_> {
         let mut evaluator = Evaluator::new(ir, self, false);
         let mut blocks = IdVec::with_capacity(ir.blocks.len());
         for (block_id, block) in ir.blocks.iter_enumerated() {
-            evaluator.fold.site = Site {
-                block: block_id,
-                statement: 0,
-            };
             let mut events = Vec::new();
             if let Some(value) = block.caught_exception {
                 let node = evaluator.fold.observed(
@@ -716,17 +679,14 @@ impl Occurrences<'_, '_> {
                     &mut events,
                 );
                 if let Some(local) = ir.values[value].local {
-                    evaluator.fold.graph.effect(
-                        evaluator.fold.site,
-                        Op::Write(local, node),
-                        &mut events,
-                    );
+                    evaluator
+                        .fold
+                        .graph
+                        .effect(Op::Write(local, node), &mut events);
                 }
             }
-            for (statement, action) in block.statements.iter().enumerate() {
-                evaluator.fold.site.statement = statement;
+            for action in &block.statements {
                 let inputs = evaluator.statement(action, &mut events);
-                let site = evaluator.fold.site;
                 let graph = &mut evaluator.fold.graph;
                 let op = match action {
                     ir::Statement::Assign { .. } | ir::Statement::Eval(_) => continue,
@@ -737,7 +697,7 @@ impl Occurrences<'_, '_> {
                         ..
                     } => {
                         if receiver.is_some() {
-                            graph.effect(site, Op::Observe(inputs[0]), &mut events);
+                            graph.effect(Op::Observe(inputs[0]), &mut events);
                         }
                         Op::PutField {
                             field: field.clone(),
@@ -758,9 +718,8 @@ impl Occurrences<'_, '_> {
                     },
                     ir::Statement::Monitor { .. } => Op::Observe(inputs[0]),
                 };
-                graph.effect(site, op, &mut events);
+                graph.effect(op, &mut events);
             }
-            evaluator.fold.site.statement = block.statements.len();
             let inputs = evaluator.terminator(&block.terminator, &mut events);
             let op = match &block.terminator {
                 ir::Terminator::Branch { condition, .. } => Some(Op::Compare {
@@ -777,10 +736,7 @@ impl Occurrences<'_, '_> {
                 _ => None,
             };
             if let Some(op) = op {
-                evaluator
-                    .fold
-                    .graph
-                    .effect(evaluator.fold.site, op, &mut events);
+                evaluator.fold.graph.effect(op, &mut events);
             }
             blocks.push(Block { events, inputs });
         }
@@ -795,7 +751,7 @@ impl Occurrences<'_, '_> {
         op: Op,
         events: &mut Vec<NodeId>,
     ) -> NodeId {
-        let node = self.graph.add(value, root, self.site, ty, op);
+        let node = self.graph.add(value, root, ty, op);
         events.push(node);
         node
     }
@@ -845,7 +801,7 @@ impl Fold for Occurrences<'_, '_> {
                 no,
             },
         };
-        self.graph.effect(self.site, op, events);
+        self.graph.effect(op, events);
     }
 }
 
@@ -901,7 +857,7 @@ impl Occurrences<'_, '_> {
                 ..
             } => {
                 for &input in inputs {
-                    self.graph.effect(self.site, Op::Observe(input), events);
+                    self.graph.effect(Op::Observe(input), events);
                 }
                 Op::Field(field.clone())
             }
@@ -948,7 +904,7 @@ impl Occurrences<'_, '_> {
             ValueKind::Phi { .. } => Op::Unknown,
             _ => {
                 for &input in inputs {
-                    self.graph.effect(self.site, Op::Observe(input), events);
+                    self.graph.effect(Op::Observe(input), events);
                 }
                 Op::Unknown
             }
@@ -956,7 +912,6 @@ impl Occurrences<'_, '_> {
         let node = self.graph.add(
             Some(usage.value()),
             matches!(usage, ValueUse::Definition(_)),
-            self.site,
             source.ty.clone(),
             op,
         );
@@ -973,7 +928,7 @@ impl Occurrences<'_, '_> {
                     value: node,
                 },
             };
-            self.graph.effect(self.site, effect, events);
+            self.graph.effect(effect, events);
         }
         events.push(node);
         node
@@ -995,9 +950,9 @@ impl Occurrences<'_, '_> {
             },
         };
         let mut value = self.observed(None, false, source.ty.clone(), op, events);
-        self.graph.effect(self.site, Op::Throw, events);
+        self.graph.effect(Op::Throw, events);
         if let ir::UpdateTarget::Array { .. } = target {
-            self.graph.effect(self.site, Op::Index(inputs[1]), events);
+            self.graph.effect(Op::Index(inputs[1]), events);
         }
         if let ValueKind::CompoundUpdate { operation_type, .. } = &source.kind
             && source.ty != *operation_type

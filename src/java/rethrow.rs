@@ -35,6 +35,15 @@ impl RethrowHelpers {
         }
     }
 
+    /// A worker body can be reused when every helper it names already has that spelling.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn includes(&self, worker: &Self) -> bool {
+        worker
+            .names
+            .iter()
+            .all(|(key, name)| self.names.get(key) == Some(name))
+    }
+
     pub fn request(&mut self, checked: &[String], bridge: Option<String>) -> String {
         let key = (checked.to_vec(), bridge);
         if let Some(name) = self.names.get(&key) {

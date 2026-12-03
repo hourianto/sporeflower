@@ -34,6 +34,7 @@ mod naming;
 mod normal_returns;
 mod null_storage;
 mod output;
+mod parallel_output;
 mod parameter_storage;
 mod project_commands;
 mod protected_prefix;

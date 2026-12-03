@@ -159,12 +159,15 @@ impl<'a, 'b> EmissionContext<'a, 'b> {
             helper_container: self.helper_container.clone(),
             inner_support: self.inner_support.clone(),
         };
-        let value = build(&child)?;
+        child.into_artifact(build)
+    }
+
+    pub fn into_artifact<T>(self, build: impl FnOnce(&Self) -> Result<T>) -> Result<Artifact<T>> {
         Ok(Artifact {
-            value,
-            support: child.support.into_inner(),
-            generated: child.generated.into_inner(),
-            imports: types.take_imports(),
+            value: build(&self)?,
+            support: self.support.into_inner(),
+            generated: self.generated.into_inner(),
+            imports: self.types.take_imports(),
         })
     }
 
@@ -173,6 +176,58 @@ impl<'a, 'b> EmissionContext<'a, 'b> {
         *self.generated.borrow_mut() = artifact.generated;
         self.types.commit_imports(artifact.imports);
         artifact.value
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn can_lower_independently(&self) -> bool {
+        self.generated.borrow().is_empty() && self.support.borrow().relaxed_finals.is_empty()
+    }
+
+    /// The worker starts with empty support. Final-field decisions and generated
+    /// contracts can affect any later method. Numbered helpers depend only on
+    /// earlier requests for the same family. Retry conflicting methods in order.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn publish_independent<T>(&self, artifact: Artifact<T>) -> Option<T> {
+        if !self.can_lower_independently() {
+            return None;
+        }
+        let mut support = self.support.borrow_mut();
+        let Support {
+            helpers,
+            rethrows,
+            boundary,
+            class_names,
+            constructor_failure_markers,
+            allocation_arguments,
+            diagnostics,
+            relaxed_finals,
+            simplifications,
+        } = artifact.support;
+        if support
+            .rethrows
+            .as_ref()
+            .zip(rethrows.as_ref())
+            .is_some_and(|(current, worker)| !current.includes(worker))
+            || !support.class_names.is_empty() && !class_names.is_empty()
+        {
+            return None;
+        }
+        support.helpers.extend(helpers);
+        support.diagnostics.extend(diagnostics);
+        support.allocation_arguments.extend(allocation_arguments);
+        support
+            .constructor_failure_markers
+            .extend(constructor_failure_markers);
+        support.relaxed_finals = relaxed_finals;
+        support.simplifications += simplifications;
+        if !class_names.is_empty() {
+            support.class_names = class_names;
+        }
+        support.rethrows = support.rethrows.take().or(rethrows);
+        support.boundary = support.boundary.take().or(boundary);
+        *self.generated.borrow_mut() = artifact.generated;
+        self.types.commit_imports(artifact.imports);
+        Some(artifact.value)
     }
 
     pub fn register(

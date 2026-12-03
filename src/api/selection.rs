@@ -249,36 +249,41 @@ impl Selection<'_> {
         if self.requirements.floating_point {
             required_core.extend(["java/lang/Float", "java/lang/Double"]);
         }
-        self.catalog
-            .boot_providers
-            .iter()
-            .copied()
-            .min_by_key(|&library| {
-                let provider = &self.catalog.libraries[library];
-                let absent = required_core
-                    .iter()
-                    .filter(|owner| !provider.by_name.contains_key(**owner))
-                    .count();
-                let missing = required_core
-                    .iter()
-                    .filter_map(|owner| provider.by_name.get(*owner))
-                    .map(|&class| self.missing(Candidate { library, class }))
-                    .sum::<usize>();
-                let broad = provider
+        // The last five tie breakers depend only on the provider. In that order
+        // a complete match ends the search, including the member checks.
+        let mut providers = self.catalog.boot_providers.clone();
+        providers.sort_by_key(|&library| {
+            let provider = &self.catalog.libraries[library];
+            (
+                provider
                     .by_name
-                    .contains_key("javax/microedition/midlet/MIDlet");
-                let core_mismatch =
-                    provider.by_name.contains_key("java/lang/Float") == self.wants_cldc10;
-                (
-                    absent,
-                    missing,
-                    broad,
-                    core_mismatch,
-                    provider.fallback,
-                    provider.classes.len(),
-                    provider.name,
-                )
-            })
+                    .contains_key("javax/microedition/midlet/MIDlet"),
+                provider.by_name.contains_key("java/lang/Float") == self.wants_cldc10,
+                provider.fallback,
+                provider.classes.len(),
+                provider.name,
+            )
+        });
+        let mut best = None;
+        for library in providers {
+            let provider = &self.catalog.libraries[library];
+            let mut absent = 0;
+            let mut missing = 0;
+            for owner in &required_core {
+                if let Some(&class) = provider.by_name.get(*owner) {
+                    missing += self.missing(Candidate { library, class });
+                } else {
+                    absent += 1;
+                }
+            }
+            if (absent, missing) == (0, 0) {
+                return Some(library);
+            }
+            if best.is_none_or(|(score, _)| (absent, missing) < score) {
+                best = Some(((absent, missing), library));
+            }
+        }
+        best.map(|(_, library)| library)
     }
 
     fn choose(&self, owner: &str, boot: Option<usize>) -> Option<Candidate> {
@@ -367,11 +372,7 @@ impl Selection<'_> {
     }
 
     fn materialize(mut self, boot: Option<usize>, include_all: bool) -> Result<ApiSelection> {
-        let (mut inferred, inference_warnings) =
-            super::inferred::build(&self.requirements, |name| {
-                self.project.contains_key(name) || self.choose(name, boot).is_some()
-            })?;
-        self.requirements.warnings.extend(inference_warnings);
+        let mut extensions = BTreeMap::new();
         let mut pending: VecDeque<String> = if include_all {
             self.catalog
                 .providers
@@ -440,7 +441,7 @@ impl Selection<'_> {
                     .flatten()
                     .cloned()
                     .collect();
-                inferred.insert(
+                extensions.insert(
                     name,
                     super::inferred::CompileClass::reconstructed(definition.bytes, members),
                 );
@@ -449,6 +450,14 @@ impl Selection<'_> {
                 classes.insert(name, class);
             }
         }
+        let (mut inferred, inference_warnings) =
+            super::inferred::build(&self.requirements, |name| {
+                self.project.contains_key(name)
+                    || selected.contains_key(name)
+                    || !visited.contains(name) && self.choose(name, boot).is_some()
+            })?;
+        inferred.append(&mut extensions);
+        self.requirements.warnings.extend(inference_warnings);
         for (owner, members) in &self.requirements.members {
             if self.project.contains_key(owner.as_str()) || !selected.contains_key(owner.as_str()) {
                 continue;

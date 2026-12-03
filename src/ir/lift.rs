@@ -169,6 +169,7 @@ struct Frame {
 
 #[derive(Default)]
 struct BlockState {
+    join: bool,
     entry: Option<Frame>,
     processed: bool,
 }
@@ -255,6 +256,14 @@ pub(super) fn lift(
         layout,
         live,
     };
+    // The prologue and exception transfers are incoming edges outside the normal CFG.
+    for block in &cfg.blocks {
+        lifter.states[block.id].join |=
+            block.predecessors.len() + usize::from(block.id == cfg.entry) > 1;
+        for handler in crate::cfg::dispatch::effective(&block.handlers) {
+            lifter.states[handler.target].join = true;
+        }
+    }
     let mut frame = Frame {
         locals: vec![None; local_count],
         stack: vec![],
@@ -355,6 +364,9 @@ impl Lifter<'_> {
         pred: BlockId,
         throw_pc: Option<u32>,
     ) -> ValueId {
+        if !self.states[block].join {
+            return source;
+        }
         self.value(
             block,
             self.raw.ir.blocks[block].pc,

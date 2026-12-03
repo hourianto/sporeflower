@@ -25,7 +25,9 @@ fn generate() -> Result<()> {
         .collect::<std::io::Result<Vec<_>>>()?;
     paths.retain(|path| path.extension().is_some_and(|ext| ext == "json"));
     paths.sort();
-    let mut out = b"SFAPI\0\x04\0".to_vec();
+    let mut out = Vec::new();
+    let mut payload = Vec::new();
+    let mut definition_count = 0usize;
     out.extend(u32::try_from(paths.len())?.to_be_bytes());
     for path in paths {
         let mut catalog: schema::Catalog = serde_json::from_slice(&fs::read(&path)?)
@@ -57,7 +59,7 @@ fn generate() -> Result<()> {
             text(&mut out, &base.name)?;
             let bytes = writer::class_bytes(&base)?;
             out.extend(u32::try_from(bytes.len())?.to_be_bytes());
-            out.extend(bytes);
+            payload.extend(bytes);
             for field in ext.fields {
                 ensure!(
                     !base.fields.iter().any(|f| f.name == field.name),
@@ -82,13 +84,14 @@ fn generate() -> Result<()> {
         }
         catalog.classes.sort_by(|a, b| a.name.cmp(&b.name));
         out.extend(u32::try_from(catalog.classes.len())?.to_be_bytes());
+        definition_count += catalog.classes.len();
         for class in catalog.classes {
             text(&mut out, &class.name)?;
             out.extend((class.access as u16).to_be_bytes());
             let bytes = writer::class_bytes(&class)
                 .with_context(|| format!("{} in {}", class.name, path.display()))?;
             out.extend(u32::try_from(bytes.len())?.to_be_bytes());
-            out.extend(bytes);
+            payload.extend(bytes);
             out.extend(
                 u32::try_from(class.interfaces.len() + usize::from(class.super_name.is_some()))?
                     .to_be_bytes(),
@@ -124,20 +127,25 @@ fn generate() -> Result<()> {
             let mut strings = Vec::new();
             out.extend(u32::try_from(members.len() * 9)?.to_be_bytes());
             for (name, descriptor, flags) in members {
-                out.extend(u32::try_from(strings.len())?.to_be_bytes());
-                out.extend(u16::try_from(name.len())?.to_be_bytes());
-                out.extend(u16::try_from(descriptor.len())?.to_be_bytes());
-                out.push(flags);
+                payload.extend(u32::try_from(strings.len())?.to_be_bytes());
+                payload.extend(u16::try_from(name.len())?.to_be_bytes());
+                payload.extend(u16::try_from(descriptor.len())?.to_be_bytes());
+                payload.push(flags);
                 strings.extend_from_slice(name.as_bytes());
                 strings.extend_from_slice(descriptor.as_bytes());
             }
             out.extend(u32::try_from(strings.len())?.to_be_bytes());
-            out.extend(strings);
+            payload.extend(strings);
         }
     }
     let path =
         PathBuf::from(std::env::var_os("OUT_DIR").context("missing OUT_DIR")?).join("j2me-api.bin");
-    fs::File::create(path)?.write_all(&out)?;
+    let mut file = fs::File::create(path)?;
+    file.write_all(b"SFAPI\0\x06\0")?;
+    file.write_all(&u32::try_from(out.len())?.to_be_bytes())?;
+    file.write_all(&u32::try_from(definition_count)?.to_be_bytes())?;
+    file.write_all(&out)?;
+    file.write_all(&payload)?;
     Ok(())
 }
 

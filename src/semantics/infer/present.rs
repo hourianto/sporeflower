@@ -29,9 +29,8 @@ pub(super) struct Solved<'a> {
 
 pub(super) fn empty() -> Analysis {
     Analysis {
-        facts: HashMap::default(),
-        sites: HashMap::default(),
-        literals: crate::index::IdVec::new(),
+        selectors: HashMap::default(),
+        literals: HashMap::default(),
         switches: BTreeMap::new(),
         packed: HashMap::default(),
         offsets: HashMap::default(),
@@ -50,7 +49,11 @@ impl Solved<'_> {
         member: crate::program::MemberId,
     ) -> Analysis {
         let mut result = empty();
-        result.literals = vec![Facts::default(); self.ir.values.len()].into();
+        for block in &self.ir.blocks {
+            if let crate::ir::Terminator::Switch { value, .. } = block.terminator {
+                result.selectors.entry(value).or_default();
+            }
+        }
         // Ordinary string uses are a separate negative fact. A token-domain
         // consumer does not authorize relocating text shared with reflection.
         let mut pending: Vec<_> = self.ordinary.iter().copied().collect();
@@ -87,22 +90,18 @@ impl Solved<'_> {
             let Some(value) = data.value else {
                 continue;
             };
-            let facts = self.evidence.final_at(node, node);
-            result
-                .facts
-                .entry((value, data.root))
-                .or_default()
-                .merge(&facts);
-            result
-                .sites
-                .entry((value, data.root, data.site))
-                .or_default()
-                .merge(&facts);
+            if !data.root
+                && let Some(facts) = result.selectors.get_mut(&value)
+            {
+                facts.merge(&self.evidence.final_at(node, node));
+            }
             if matches!(data.op, Op::Literal(_)) {
                 let requested = self
                     .evidence
                     .resolve(node, self.required[node].clone(), true);
-                result.literals[value].merge(&requested);
+                if !requested.is_empty() {
+                    result.literals.entry(value).or_default().merge(&requested);
+                }
                 if matches!(data.op, Op::Literal(Literal::String(_))) {
                     let flags = class_names.entry(value).or_default();
                     flags.0 |= requested.class_name;
@@ -141,7 +140,15 @@ impl Solved<'_> {
             shared,
             &mut result,
         );
-        self.present_packed(&mut result);
+        if self
+            .evidence
+            .mappings
+            .domains()
+            .iter()
+            .any(|d| !d.bit_fields.is_empty())
+        {
+            self.present_packed(&mut result);
+        }
         let mut offsets: HashMap<ValueId, HashSet<Option<OffsetConstant>>> = HashMap::default();
         for (node, candidates) in self.offsets {
             if let Some(value) = self.evidence.graph.nodes[*node].value {
@@ -150,7 +157,10 @@ impl Solved<'_> {
         }
         for (value, candidates) in offsets {
             if candidates.len() == 1
-                && result.literals[value].domains.is_empty()
+                && result
+                    .literals
+                    .get(&value)
+                    .is_none_or(|facts| facts.domains.is_empty())
                 && let Some(Some(candidate)) = candidates.iter().next()
             {
                 result.offsets.insert(value, *candidate);
@@ -272,7 +282,12 @@ impl Solved<'_> {
             }
         }
         for (value, candidates) in constants {
-            if candidates.len() == 1 && result.literals[value].domains.is_empty() {
+            if candidates.len() == 1
+                && result
+                    .literals
+                    .get(&value)
+                    .is_none_or(|facts| facts.domains.is_empty())
+            {
                 result
                     .packed
                     .insert(value, *candidates.iter().next().unwrap());

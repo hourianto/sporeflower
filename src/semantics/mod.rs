@@ -7,18 +7,10 @@ mod packed;
 mod ranges;
 
 use crate::hash::{HashMap, HashSet};
-use crate::index::IdVec;
 use crate::ir::{BlockId, LocalId, MethodIr, ValueId};
 use crate::mappings::{ContainerContract, Contract, DomainId, MappingPlan};
 use crate::program::{MemberId, Program};
 use std::collections::BTreeMap;
-
-/// An exact scheduled statement; the statement count denotes its terminator.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Site {
-    pub block: BlockId,
-    pub statement: usize,
-}
 
 /// Alternative producer meanings. Empty and known is neutral evidence (a literal),
 /// while `unknown` records a real opaque alternative and survives joins.
@@ -168,13 +160,10 @@ pub struct ClassNameField<'a> {
     pub translate: bool,
 }
 
-/// Frozen queries consumed while Java expressions are still bound to IR values.
-/// Aggregate queries agree across all occurrences; exact-site queries retain
-/// meanings which are only established along one execution path.
+/// Semantic facts consumed when choosing Java names and constants.
 pub struct Analysis {
-    facts: HashMap<(ValueId, bool), Facts>,
-    sites: HashMap<(ValueId, bool, Site), Facts>,
-    literals: IdVec<ValueId, Facts>,
+    selectors: HashMap<ValueId, Facts>,
+    literals: HashMap<ValueId, Facts>,
     switches: BTreeMap<BlockId, Facts>,
     packed: HashMap<ValueId, PackedConstant>,
     offsets: HashMap<ValueId, OffsetConstant>,
@@ -194,22 +183,13 @@ impl Analysis {
     ) -> Self {
         infer::analyze(ir, program, mappings, member)
     }
-    pub fn facts(&self, value: ValueId, root: bool) -> Facts {
-        self.facts
-            .get(&(value, root))
-            .cloned()
-            .unwrap_or_else(Facts::unknown)
-    }
-    pub fn facts_at(&self, value: ValueId, root: bool, site: Site) -> Facts {
-        self.sites
-            .get(&(value, root, site))
-            .cloned()
-            .unwrap_or_else(|| self.facts(value, root))
+    pub fn selector_domain(&self, value: ValueId) -> Option<DomainId> {
+        self.selectors.get(&value).and_then(Facts::domain)
     }
     pub fn literal_domains(&self, value: ValueId) -> Vec<DomainId> {
         let Some(facts) = self
             .literals
-            .get(value)
+            .get(&value)
             .filter(|facts| !facts.unknown && facts.dependent.is_empty())
         else {
             return Vec::new();

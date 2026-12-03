@@ -66,9 +66,11 @@ pub(super) fn effects(ir: &MethodIr) -> IdVec<BlockId, BlockEffects> {
             statements: block
                 .statements
                 .iter()
-                .map(|statement| local_effects::statement(ir, statement, true))
+                .map(|statement| {
+                    local_effects::statement(ir, statement, !block.handlers.is_empty())
+                })
                 .collect(),
-            terminal: local_effects::terminator(ir, &block.terminator, true),
+            terminal: local_effects::terminator(ir, &block.terminator, !block.handlers.is_empty()),
         })
         .collect()
 }

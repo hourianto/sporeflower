@@ -45,16 +45,7 @@ fn plan(graph: &mut Graph, blocks: Vec<TestBlock>) -> IdVec<BlockId, Block> {
                         no: events(graph, no),
                     },
                 };
-                graph.add(
-                    None,
-                    true,
-                    Site {
-                        block: B0,
-                        statement: 0,
-                    },
-                    JvmType::Void,
-                    op,
-                )
+                graph.add(None, true, JvmType::Void, op)
             })
             .collect()
     }
@@ -90,16 +81,7 @@ fn method(block_count: usize) -> MethodIr {
 fn graph(operations: impl IntoIterator<Item = Op>) -> Graph {
     let mut graph = Graph::default();
     for op in operations {
-        graph.add(
-            None,
-            true,
-            Site {
-                block: B0,
-                statement: 0,
-            },
-            JvmType::Int,
-            op,
-        );
+        graph.add(None, true, JvmType::Int, op);
     }
     graph
 }

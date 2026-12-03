@@ -22,6 +22,11 @@ pub(super) struct Members {
 }
 
 impl Members {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn is_empty(&self) -> bool {
+        self.contracts.is_empty()
+    }
+
     pub fn insert(&mut self, member: &Member, contract: Contract) {
         assert_eq!(member.descriptor, contract.signature.descriptor());
         self.contracts

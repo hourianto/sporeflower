@@ -17,6 +17,10 @@ pub fn reset_directory(root: &Path) -> Result<()> {
 }
 
 pub fn write_file(path: &Path, contents: &[u8]) -> Result<()> {
+    match fs::write(path, contents) {
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        result => return result.with_context(|| format!("write {}", path.display())),
+    }
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).with_context(|| format!("create {}", parent.display()))?;
     }

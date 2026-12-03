@@ -67,7 +67,7 @@ pub(super) fn refine(raw: &mut RawIr, reference_assignable: Option<ReferenceAssi
                     .as_ref()
                     .map(|array| array_element(element_type, array))
             }
-            _ => facts[id].clone(),
+            _ => continue,
         };
         // The conservative fallback is not a least upper bound for unknown
         // sibling types. Once widened to Object, a cyclic phi must not narrow
@@ -204,7 +204,7 @@ fn refine_booleans(raw: &mut RawIr, users: &IdVec<ValueId, Vec<ValueId>>) {
                     ValueKind::New { descriptor, .. } => descriptor,
                     _ => unreachable!(),
                 };
-                if let Ok(signature) = MethodDescriptor::parse(descriptor) {
+                if let Some(signature) = boolean_signature(descriptor) {
                     for (&argument, ty) in args.iter().zip(signature.parameters) {
                         if ty == JvmType::Boolean {
                             demands.push(argument);
@@ -225,7 +225,7 @@ fn refine_booleans(raw: &mut RawIr, users: &IdVec<ValueId, Vec<ValueId>>) {
     // A local used only in logical comparisons has no descriptor to demand
     // boolean. Infer that role over its complete producer/use component. Raw
     // slots survive Boolean storage, eager operators and Boolean equality.
-    let truth_only = truth_only_values(raw, &possible);
+    let truth_only = std::cell::LazyCell::new(|| truth_only_values(raw, &possible));
     for block in &raw.ir.blocks {
         if let Terminator::Branch { condition, .. } = &block.terminator
             && boolean_comparison(condition, &possible)
@@ -250,7 +250,7 @@ fn refine_booleans(raw: &mut RawIr, users: &IdVec<ValueId, Vec<ValueId>>) {
                     ..
                 }) => demands.push(*value),
                 EventKind::Action(Statement::ConstructorCall { method, args, .. }) => {
-                    if let Ok(signature) = MethodDescriptor::parse(&method.descriptor) {
+                    if let Some(signature) = boolean_signature(&method.descriptor) {
                         for (&argument, ty) in args.iter().zip(signature.parameters) {
                             if ty == JvmType::Boolean {
                                 demands.push(argument);
@@ -422,8 +422,16 @@ fn truth_only_values(raw: &RawIr, possible: &IdVec<ValueId, bool>) -> IdVec<Valu
     truth_only
 }
 
+// Only descriptors containing Z can impose a boolean parameter demand.
+fn boolean_signature(descriptor: &str) -> Option<MethodDescriptor> {
+    descriptor
+        .contains('Z')
+        .then(|| MethodDescriptor::parse(descriptor).ok())
+        .flatten()
+}
+
 fn numeric_arguments(descriptor: &str, args: &[ValueId], truth_only: &mut IdVec<ValueId, bool>) {
-    let signature = MethodDescriptor::parse(descriptor).ok();
+    let signature = boolean_signature(descriptor);
     for (index, &argument) in args.iter().enumerate() {
         if signature
             .as_ref()

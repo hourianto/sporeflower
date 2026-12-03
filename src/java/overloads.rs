@@ -1,6 +1,6 @@
 //! Descriptor casts are needed only when Java would select another overload.
 //! J2ME has widening conversions, but no boxing, varargs or generic inference.
-use crate::classfile::{JvmType, MethodDescriptor};
+use crate::classfile::JvmType;
 use crate::hash::HashSet;
 use crate::{
     naming::NamePlan,
@@ -78,19 +78,20 @@ pub(super) fn casts(
                 return exact();
             }
             for (index, method) in definition.methods.iter().enumerate() {
+                let id = MemberId { class, index };
                 if (method.name == "<init>") != site.constructor
-                    || names.method_name(MemberId { class, index }) != site.name
+                    || names.method_name(id) != site.name
                     || !program.visible_from(method.access_flags, class, caller)
                 {
                     continue;
                 }
-                let Ok(descriptor) = MethodDescriptor::parse(&method.descriptor) else {
+                let Some(descriptor) = program.method_signature(id) else {
                     return exact();
                 };
                 if descriptor.parameters.len() == parameters.len()
                     && descriptor.parameters != parameters
                 {
-                    candidates.push(descriptor.parameters);
+                    candidates.push(&descriptor.parameters);
                 }
             }
         }
@@ -111,7 +112,7 @@ pub(super) fn casts(
         // Otherwise one descriptor cast suffices to reject this competitor.
         if let Some(index) = parameters
             .iter()
-            .zip(&candidate)
+            .zip(candidate)
             .position(|(desired, competing)| !converts(program, desired, competing))
         {
             pinned[index] = true;

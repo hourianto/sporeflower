@@ -2,8 +2,8 @@
 //! Source naming consumes this program without changing its JVM identities.
 use crate::Result;
 use crate::classfile::{
-    ClassFile, FINAL, Field, INTERFACE, InnerClass, JvmType, Method, PRIVATE, PROTECTED, PUBLIC,
-    STATIC, SUPER, package,
+    ClassFile, FINAL, Field, INTERFACE, InnerClass, JvmType, Method, MethodDescriptor, PRIVATE,
+    PROTECTED, PUBLIC, STATIC, SUPER, package,
 };
 use crate::hash::{HashMap, HashSet};
 use anyhow::{bail, ensure};
@@ -84,6 +84,7 @@ pub struct Program<'a> {
     hierarchy_complete: Vec<bool>,
     scope: AnalysisScope,
     methods: Vec<HashMap<(&'a str, &'a str), usize>>,
+    signatures: Vec<Vec<std::sync::OnceLock<Option<MethodDescriptor>>>>,
     fields: Vec<HashMap<(&'a str, &'a str), usize>>,
     analyses: Analyses,
 }
@@ -174,6 +175,10 @@ impl<'a> Program<'a> {
             hierarchy_complete: vec![false; classes.len()],
             scope,
             analyses: Analyses::default(),
+            signatures: classes
+                .iter()
+                .map(|class| vec![Default::default(); class.methods.len()])
+                .collect(),
             classes,
             input: None,
             own_count: own.len(),
@@ -239,6 +244,12 @@ impl<'a> Program<'a> {
                 });
         marks[id] = 2;
         Ok(())
+    }
+
+    pub(crate) fn method_signature(&self, id: MemberId) -> Option<&MethodDescriptor> {
+        self.signatures[id.class][id.index]
+            .get_or_init(|| MethodDescriptor::parse(&self.method(id).descriptor).ok())
+            .as_ref()
     }
 
     pub fn class(&self, id: ClassId) -> &'a ClassFile {

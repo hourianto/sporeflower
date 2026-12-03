@@ -22,6 +22,8 @@ mod literals;
 mod local_flow;
 mod local_names;
 mod overloads;
+#[cfg(not(target_arch = "wasm32"))]
+mod parallel;
 mod prepare;
 mod resources;
 mod rethrow;
@@ -193,7 +195,16 @@ fn declaration(
     // Bind the complete body before spelling its package/import header.
     let mut static_body = CodeWriter::new(1);
     let mut static_initializers = Vec::new();
+    let lower = |cx: &EmissionContext<'_, '_>, member, names: &[String]| {
+        lower_method(cx, &linkage, &field_plan, member, names)
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let mut prepare = parallel::bodies(&cx, lower);
     for (index, method) in class.methods.iter().enumerate() {
+        #[cfg(not(target_arch = "wasm32"))]
+        let prepared = prepare(index);
+        #[cfg(target_arch = "wasm32")]
+        let prepared = None;
         if method.name == "<clinit>" && interface {
             if interface_fields.is_some() {
                 continue;
@@ -223,10 +234,10 @@ fn declaration(
         }
         static_initializers.extend(emit_method(
             &cx,
-            &linkage,
-            &field_plan,
             generated_delegations,
             index,
+            prepared,
+            lower,
             destination,
             &mut result,
         )?);
@@ -595,10 +606,10 @@ fn method_artifact<T>(
 
 fn emit_method(
     cx: &EmissionContext<'_, '_>,
-    linkage: &linkage::LinkagePlan,
-    field_plan: &fields::FieldPlan,
     generated_delegations: &constructors::GeneratedDelegations,
     index: usize,
+    prepared: Option<RenderedMethod>,
+    lower: impl Fn(&EmissionContext<'_, '_>, MemberId, &[String]) -> Result<RenderedMethod>,
     out: &mut CodeWriter,
     result: &mut DecompiledClass,
 ) -> Result<Vec<source::bound::Initializer>> {
@@ -609,9 +620,13 @@ fn emit_method(
     let method = &class.methods[index];
     let member = MemberId { class: id, index };
     let parameter_names = local_names::parameters(method, member, types)?;
-    let body = method_artifact(cx, &method.name, &method.descriptor, result, out, |cx| {
-        lower_method(cx, linkage, field_plan, member, &parameter_names)
-    });
+    let body = match prepared {
+        Some(body) => Ok(body),
+        None => method_artifact(cx, &method.name, &method.descriptor, result, out, |cx| {
+            lower(cx, member, &parameter_names)
+        })
+        .map(|artifact| cx.commit(artifact)),
+    };
     let mut header = method_header(cx, index, &parameter_names)?;
     rename_comment(cx, out, &method.name, types.names.method_name(member));
     let failure = body.as_ref().err().map(|error| {
@@ -645,8 +660,7 @@ fn emit_method(
     }
     let mut declarations = String::new();
     let initializers = match body {
-        Ok(artifact) => {
-            let rendered = cx.commit(artifact);
+        Ok(rendered) => {
             result.fallback_methods += usize::from(rendered.fallback);
             if method.name != "<clinit>" || !rendered.body.is_empty() {
                 out.open(format!("{header} {{"));

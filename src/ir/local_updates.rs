@@ -84,6 +84,8 @@ pub(super) fn recover(raw: &mut RawIr) {
         .iter()
         .filter_map(|access| {
             let (old, increment) = unit_update(&raw.ir, access.value)?;
+            raw.ir.values[old].local?;
+            raw.ir.values[access.value].local?;
             (access.store
                 && (access.replaced == Some(old) || carried(&raw.ir, &stored, old, access.value)))
             .then_some((
@@ -100,8 +102,16 @@ pub(super) fn recover(raw: &mut RawIr) {
     if updates.is_empty() {
         return;
     }
-    let Ok(liveness) = super::scheduled_liveness::LocalLiveness::analyze(&raw.ir) else {
-        return;
+    let liveness = if updates
+        .iter()
+        .any(|(block, ..)| !raw.ir.blocks[*block].handlers.is_empty())
+    {
+        let Ok(liveness) = super::scheduled_liveness::LocalLiveness::analyze(&raw.ir) else {
+            return;
+        };
+        Some(liveness)
+    } else {
+        None
     };
     // This pass precedes coalescing. Keep that storage-identity precondition
     // explicit: the first read of this local must be the selected SSA read.
@@ -155,21 +165,20 @@ pub(super) fn recover(raw: &mut RawIr) {
         let [target] = targets.as_slice() else {
             continue;
         };
-        let observed =
+        let observed = liveness.as_ref().is_some_and(|liveness| {
             crate::cfg::dispatch::effective(&raw.ir.blocks[block].handlers).any(|handler| {
                 liveness
                     .at_handler(&raw.ir, handler.target)
                     .contains(&destination)
-            });
+            })
+        });
         let mut reached = false;
         let valid = raw.ir.blocks[block].statements[definition + 1..]
             .iter()
-            .map(|s| local_effects::statement(&raw.ir, s, true))
-            .chain(std::iter::once(local_effects::terminator(
-                &raw.ir,
-                &raw.ir.blocks[block].terminator,
-                true,
-            )))
+            .map(|s| local_effects::statement(&raw.ir, s, observed))
+            .chain(std::iter::once_with(|| {
+                local_effects::terminator(&raw.ir, &raw.ir.blocks[block].terminator, observed)
+            }))
             .all(|effect| safe_commit(&effect, source, destination, observed, &mut reached));
         if !valid || !reached {
             continue;

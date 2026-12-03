@@ -40,7 +40,7 @@ pub struct ApiOptions {
 /// Immutable, shared API metadata. Class bytes and names borrow the embedded pack.
 pub struct ApiCatalog {
     libraries: Vec<Library>,
-    providers: BTreeMap<&'static str, Vec<Candidate>>,
+    providers: HashMap<&'static str, tinyvec::TinyVec<[Candidate; 1]>>,
     core_owners: HashSet<&'static str>,
     boot_providers: Vec<usize>,
 }
@@ -58,12 +58,12 @@ struct Definition {
     name: &'static str,
     access: u16,
     bytes: &'static [u8],
-    parents: Vec<&'static str>,
+    parents: tinyvec::TinyVec<[&'static str; 1]>,
     members: &'static [[u8; 9]],
     member_names: &'static [u8],
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Candidate {
     library: usize,
     class: usize,
@@ -127,14 +127,18 @@ impl ApiCatalog {
     }
 
     fn read(bytes: &'static [u8]) -> Result<Self> {
-        let mut input = Reader::new(bytes);
+        let mut data = Reader::new(bytes);
         ensure!(
-            input.take(8)? == b"SFAPI\0\x04\0",
+            data.take(8)? == b"SFAPI\0\x06\0",
             "unsupported API declaration pack"
         );
+        let index_len = data.u4()? as usize;
+        let definition_count = data.u4()? as usize;
+        let mut input = Reader::new(data.take(index_len)?);
         let library_count = input.u4()? as usize;
         let mut libraries = Vec::with_capacity(library_count);
-        let mut providers: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        let mut providers: HashMap<_, tinyvec::TinyVec<[Candidate; 1]>> =
+            HashMap::with_capacity_and_hasher(definition_count, Default::default());
         for library in 0..library_count {
             let name = std::str::from_utf8(api_blob(&mut input)?)?;
             let fallback = input.u1()? != 0;
@@ -143,7 +147,7 @@ impl ApiCatalog {
             if compile_only {
                 for _ in 0..input.u4()? {
                     let owner = std::str::from_utf8(api_blob(&mut input)?)?;
-                    extension_bases.insert(owner, api_blob(&mut input)?);
+                    extension_bases.insert(owner, data.take(input.u4()? as usize)?);
                 }
             }
             let class_count = input.u4()? as usize;
@@ -152,15 +156,15 @@ impl ApiCatalog {
             for class in 0..class_count {
                 let name = std::str::from_utf8(api_blob(&mut input)?)?;
                 let access = input.u2()?;
-                let bytes = api_blob(&mut input)?;
+                let bytes = data.take(input.u4()? as usize)?;
                 let parent_count = input.u4()? as usize;
-                let mut parents = Vec::with_capacity(parent_count);
+                let mut parents = tinyvec::TinyVec::with_capacity(parent_count);
                 for _ in 0..parent_count {
                     parents.push(std::str::from_utf8(api_blob(&mut input)?)?);
                 }
-                let (members, remainder) = api_blob(&mut input)?.as_chunks::<9>();
+                let (members, remainder) = data.take(input.u4()? as usize)?.as_chunks::<9>();
                 ensure!(remainder.is_empty(), "invalid API member index");
-                let member_names = api_blob(&mut input)?;
+                let member_names = data.take(input.u4()? as usize)?;
                 ensure!(
                     by_name.insert(name, class).is_none(),
                     "duplicate API class {name}"
@@ -187,7 +191,10 @@ impl ApiCatalog {
                 by_name,
             });
         }
-        ensure!(input.remaining() == 0, "trailing API declaration data");
+        ensure!(
+            input.remaining() == 0 && data.remaining() == 0,
+            "trailing API declaration data"
+        );
         let boot_providers: Vec<_> = providers
             .get("java/lang/Object")
             .into_iter()

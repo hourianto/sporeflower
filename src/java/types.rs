@@ -8,7 +8,7 @@ use crate::{
 };
 use std::cell::RefCell;
 use std::collections::BTreeSet;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use super::syntax::Expr;
 
@@ -17,7 +17,7 @@ pub struct TypeNames<'a> {
     pub names: &'a NamePlan,
     pub owner: ClassId,
     pub(super) units: &'a super::SourceUnits,
-    spellings: Rc<Spellings>,
+    spellings: Arc<Spellings>,
     shadowing_types: [&'a HashSet<String>; 2],
     used_imports: RefCell<BTreeSet<String>>,
 }
@@ -135,7 +135,7 @@ impl<'a> TypeNames<'a> {
             names,
             units,
             owner,
-            spellings: Rc::new(Spellings {
+            spellings: Arc::new(Spellings {
                 by_original: types,
                 shadowing_values,
                 local_reservations,
@@ -151,7 +151,7 @@ impl<'a> TypeNames<'a> {
             names: self.names,
             units: self.units,
             owner: self.owner,
-            spellings: Rc::clone(&self.spellings),
+            spellings: Arc::clone(&self.spellings),
             shadowing_types: self.shadowing_types,
             used_imports: RefCell::default(),
         }
@@ -312,7 +312,7 @@ pub(super) fn reconcile_unit(classes: &mut [super::Declaration<'_>]) {
         .collect();
     for class in classes {
         let captured = class.types.units.capture(class.types.owner).is_some();
-        let bindings = Rc::make_mut(&mut class.types.spellings);
+        let bindings = Arc::make_mut(&mut class.types.spellings);
         if captured {
             bindings
                 .local_reservations

@@ -195,7 +195,7 @@ impl ExprPlanner<'_, '_> {
         let literal = Literal::Int(key);
         let shadowed = |name: &str| self.local_shadows(name);
         self.semantic_analysis()
-            .and_then(|analysis| analysis.facts(selector, false).domain())
+            .and_then(|analysis| analysis.selector_domain(selector))
             .and_then(|domain| {
                 super::semantic::literal(
                     self.cx,

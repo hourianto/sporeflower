@@ -876,7 +876,7 @@ pub(super) fn plane_offsets(
 
 #[cfg(test)]
 pub(super) fn test_graph(ops: Vec<(JvmType, Op)>) -> Graph {
-    use super::{Site, flow::Node};
+    use super::flow::Node;
     use crate::{
         index::IdVec,
         ir::{BlockId, IrBlock, MethodIr, Terminator},
@@ -904,10 +904,6 @@ pub(super) fn test_graph(ops: Vec<(JvmType, Op)>) -> Graph {
         .map(|(ty, op)| Node {
             value: None,
             root: true,
-            site: Site {
-                block,
-                statement: 0,
-            },
             ty,
             op,
             guards: Default::default(),
