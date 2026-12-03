@@ -15,7 +15,6 @@ use crate::classfile::JvmType;
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{Literal, LocalId, MethodIr, ValueId};
 use crate::mappings::{DomainId, DomainKind};
-use std::collections::BTreeMap;
 
 pub(super) struct Solved<'a> {
     pub evidence: Evidence<'a>,
@@ -27,28 +26,13 @@ pub(super) struct Solved<'a> {
     pub offsets: &'a HashMap<NodeId, HashSet<Option<OffsetConstant>>>,
 }
 
-pub(super) fn empty() -> Analysis {
-    Analysis {
-        selectors: HashMap::default(),
-        literals: HashMap::default(),
-        switches: BTreeMap::new(),
-        packed: HashMap::default(),
-        offsets: HashMap::default(),
-        local_names: HashMap::default(),
-        class_names: HashSet::default(),
-        shared_class_names: HashSet::default(),
-        class_name_groups: Vec::new(),
-        diagnostics: Vec::new(),
-    }
-}
-
 impl Solved<'_> {
     pub(super) fn finish(
         mut self,
         program: &crate::program::Program<'_>,
         member: crate::program::MemberId,
     ) -> Analysis {
-        let mut result = empty();
+        let mut result = Analysis::default();
         for block in &self.ir.blocks {
             if let crate::ir::Terminator::Switch { value, .. } = block.terminator {
                 result.selectors.entry(value).or_default();

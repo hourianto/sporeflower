@@ -214,6 +214,7 @@ fn cyclic_record_residues_check_every_seed_and_backedge_without_giving_bounds() 
         sources: BTreeSet::from([10]),
     };
     graph.nodes.push(capture);
+    graph.invalidate_queries();
     assert_eq!(
         offset_literal(&Queries::new(&graph), captured, &layout(8, 0, false), 1),
         Some(9)
@@ -222,11 +223,13 @@ fn cyclic_record_residues_check_every_seed_and_backedge_without_giving_bounds() 
         local: LocalId::from_index(1),
         sources: BTreeSet::from([9, 10]),
     };
+    graph.invalidate_queries();
     assert_eq!(
         offset_literal(&Queries::new(&graph), captured, &layout(8, 0, false), 1),
         None
     );
     graph.nodes[captured].op = Op::Copy(captured);
+    graph.invalidate_queries();
     assert_eq!(
         offset_literal(&Queries::new(&graph), captured, &layout(8, 0, false), 1),
         None
@@ -235,11 +238,14 @@ fn cyclic_record_residues_check_every_seed_and_backedge_without_giving_bounds() 
     assert!(induction(&graph, 4).is_none());
 
     graph.nodes[1].op = int(1).1;
+    graph.invalidate_queries();
     assert_eq!(slot(&Queries::new(&graph), 10, &layout(8, 0, false)), None);
     graph.nodes[1].op = Op::Unknown;
+    graph.invalidate_queries();
     assert_eq!(slot(&Queries::new(&graph), 10, &layout(8, 0, false)), None);
     graph.nodes[1].op = int(16).1;
     graph.nodes[3].op = int(15).1;
+    graph.invalidate_queries();
     assert_eq!(slot(&Queries::new(&graph), 10, &layout(8, 0, false)), None);
 
     graph.nodes[3].op = int(16).1;
@@ -247,6 +253,7 @@ fn cyclic_record_residues_check_every_seed_and_backedge_without_giving_bounds() 
         local,
         sources: BTreeSet::from([9]),
     };
+    graph.invalidate_queries();
     assert_eq!(
         slot(&Queries::new(&graph), 10, &layout(8, 0, false)),
         None,

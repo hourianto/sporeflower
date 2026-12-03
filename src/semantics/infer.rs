@@ -19,6 +19,7 @@ use crate::mappings::{
     ContainerContract, Contract, DerivedDomain, DomainId, DomainKind, MappingPlan, Target,
 };
 use crate::program::{MemberId, Program};
+use crate::semantics::FactSet;
 use bindings::{Bindings, is_unboxing, is_wrapper, wrapper_type};
 pub(super) use evidence::Dependent;
 use evidence::Evidence;
@@ -28,15 +29,15 @@ use shape::require;
 struct Solver<'a, 'p> {
     bindings: Bindings<'a, 'p>,
     graph: &'a Graph,
-    ranges: ranges::Queries<'a>,
+    ranges: &'a ranges::Queries<'a>,
     // Current forward evidence with consumer requirements applied in pass two.
     facts: Vec<Facts>,
     // Frozen producer evidence cannot be redefined by consumer requirements.
     producer: Option<Vec<Facts>>,
     required: Vec<Facts>,
-    readers: Vec<Vec<NodeId>>,
+    readers: &'a [Vec<NodeId>],
     worklist: Worklist,
-    heap: Heap,
+    heap: &'a Heap,
     ordinary: HashSet<NodeId>,
     // None records a producer alternative which does not support this layout.
     offsets: HashMap<NodeId, HashSet<Option<OffsetConstant>>>,
@@ -56,7 +57,7 @@ pub(super) fn analyze(
         member,
     };
     if !bindings.has_evidence(ir) {
-        return present::empty();
+        return Analysis::default();
     }
     let graph = Graph::build(ir);
     let count = graph.nodes.len();
@@ -71,9 +72,10 @@ pub(super) fn analyze(
         }
     }
     let heap = Heap::analyze(&graph, &bindings);
-    let mut readers = ranges.readers.clone();
-    for node in 0..count {
-        for &(index, value) in heap.stores(node) {
+    let mut readers = std::borrow::Cow::Borrowed(ranges.readers.as_slice());
+    for (node, stores) in heap.stores.iter().enumerate() {
+        for &(index, value) in stores {
+            let readers = readers.to_mut();
             readers[index].push(node);
             readers[value].push(node);
         }
@@ -81,13 +83,13 @@ pub(super) fn analyze(
     let mut engine = Solver {
         bindings,
         graph: &graph,
-        ranges,
+        ranges: &ranges,
         facts: vec![Facts::default(); count],
         producer: None,
         required: vec![Facts::default(); count],
-        readers,
+        readers: &readers,
         worklist: Worklist::new(count),
-        heap,
+        heap: &heap,
         ordinary: HashSet::default(),
         offsets: HashMap::default(),
         packing_layouts: vec![HashSet::default(); count],
@@ -104,7 +106,7 @@ pub(super) fn analyze(
     present::Solved {
         evidence: engine.evidence(),
         ir,
-        heap: &engine.heap,
+        heap: engine.heap,
         required: &engine.required,
         packing_layouts: &engine.packing_layouts,
         ordinary,
@@ -121,7 +123,7 @@ impl Solver<'_, '_> {
     fn evidence(&self) -> Evidence<'_> {
         Evidence {
             graph: self.graph,
-            ranges: &self.ranges,
+            ranges: self.ranges,
             mappings: self.bindings.mappings,
             facts: &self.facts,
             layout: self.producer(),
@@ -164,7 +166,7 @@ impl Solver<'_, '_> {
             let produced = produce::Producer {
                 evidence: self.evidence(),
                 bindings: &self.bindings,
-                heap: &self.heap,
+                heap: self.heap,
             }
             .compute(node);
             if !contextual {
@@ -202,14 +204,14 @@ impl Solver<'_, '_> {
     }
 
     fn node_uses(&mut self, node: NodeId) {
-        let op = self.graph.nodes[node].op.clone();
-        match op {
+        let graph = self.graph;
+        match graph.nodes[node].op {
             Op::Call {
-                method,
+                ref method,
                 receiver,
-                args,
+                ref args,
                 offset,
-            } => self.call_uses(node, &method, receiver.value(), &args, offset),
+            } => self.call_uses(node, method, receiver.value(), args, offset),
             Op::ArrayLoad { array, index } => self.index_use(array, index),
             Op::Binary {
                 op: BinaryOp::And | BinaryOp::Or | BinaryOp::Xor,
@@ -226,8 +228,10 @@ impl Solver<'_, '_> {
                     self.demand(right, &flags);
                 }
             }
-            Op::PutField { field, value, .. } => {
-                let contract = self.bindings.field(&field);
+            Op::PutField {
+                ref field, value, ..
+            } => {
+                let contract = self.bindings.field(field);
                 self.demand(
                     value,
                     &shape::contract(&contract, &self.graph.nodes[value].ty),
@@ -250,7 +254,7 @@ impl Solver<'_, '_> {
                 for shape in &source.arrays {
                     requested.merge(&shape::project(
                         self.bindings.mappings,
-                        &self.ranges,
+                        self.ranges,
                         shape,
                         index,
                         &self.graph.nodes[value].ty,
@@ -445,7 +449,7 @@ impl Solver<'_, '_> {
                 self.demand(
                     first,
                     &Facts {
-                        arrays: HashSet::from_iter([Contract {
+                        arrays: FactSet::from_iter([Contract {
                             leaf: Some(domain),
                             ..Contract::default()
                         }]),
@@ -477,7 +481,7 @@ impl Solver<'_, '_> {
 
     fn index_use(&mut self, array: NodeId, index: NodeId) {
         let source = self.evidence().at(array, index);
-        let mut domains = HashSet::default();
+        let mut domains = FactSet::default();
         let mut unknown = source.unknown;
         for shape in &source.arrays {
             let Some(binding) = shape.arrays.get(&0) else {
@@ -503,8 +507,8 @@ impl Solver<'_, '_> {
                             .and_then(|dimension| dimension.records.as_ref())
                             != Some(layout)
                     });
-                if let Some(slot) = ranges::slot(&self.ranges, index, layout)
-                    && let Some(literal) = ranges::offset_literal(&self.ranges, index, layout, slot)
+                if let Some(slot) = ranges::slot(self.ranges, index, layout)
+                    && let Some(literal) = ranges::offset_literal(self.ranges, index, layout, slot)
                 {
                     self.demand(
                         literal,
@@ -598,19 +602,21 @@ impl Solver<'_, '_> {
                 }
             }
         }
-        match self.graph.nodes[node].op.clone() {
-            Op::Read { sources, .. } => {
+        let graph = self.graph;
+        let heap = self.heap;
+        match graph.nodes[node].op {
+            Op::Read { ref sources, .. } => {
                 if unknown && !self.heap.is_local(node) {
                     // Invalidate earlier contextual evidence if a later fixed
                     // point exposes an opaque reaching alternative.
-                    for source in sources {
+                    for &source in sources {
                         if !self.required[source].is_empty() {
                             self.demand(source, &Facts::unknown());
                         }
                     }
                     return;
                 }
-                for source in sources {
+                for &source in sources {
                     self.demand_source(source, required.clone());
                 }
             }
@@ -619,13 +625,13 @@ impl Solver<'_, '_> {
                 self.demand_source(yes, required.clone());
                 self.demand_source(no, required);
             }
-            Op::Cast { value, ty } => {
-                if shape::cast_preserves(&self.graph.nodes[value].ty, &ty)
-                    || shape::named_cast_preserves(&self.ranges, value, &ty)
+            Op::Cast { value, ref ty } => {
+                if shape::cast_preserves(&self.graph.nodes[value].ty, ty)
+                    || shape::named_cast_preserves(self.ranges, value, ty)
                     || required
                         .domains
                         .iter()
-                        .all(|&domain| shape::fits(self.bindings.mappings, domain, &ty))
+                        .all(|&domain| shape::fits(self.bindings.mappings, domain, ty))
                 {
                     self.demand_source(value, required);
                 }
@@ -648,11 +654,10 @@ impl Solver<'_, '_> {
                     }
                 }
             }
-            Op::Array { elements } => {
-                let JvmType::Array(element_type) = &self.graph.nodes[node].ty else {
+            Op::Array { ref elements } => {
+                let JvmType::Array(element_type) = &graph.nodes[node].ty else {
                     return;
                 };
-                let element_type = *element_type.clone();
                 for shape in &required.arrays {
                     for (index, &value) in elements.iter().enumerate() {
                         self.demand(
@@ -661,16 +666,16 @@ impl Solver<'_, '_> {
                                 self.bindings.mappings,
                                 shape,
                                 index as i64,
-                                &element_type,
+                                element_type,
                             ),
                         );
                     }
-                    for (index, value) in self.heap.stores(node).to_vec() {
+                    for &(index, value) in heap.stores(node) {
                         self.demand(
                             value,
                             &shape::project(
                                 self.bindings.mappings,
-                                &self.ranges,
+                                self.ranges,
                                 shape,
                                 index,
                                 &self.graph.nodes[value].ty,
@@ -680,9 +685,9 @@ impl Solver<'_, '_> {
                 }
             }
             Op::Call {
-                method,
+                ref method,
                 receiver,
-                args,
+                ref args,
                 ..
             } => {
                 if is_wrapper(&method.owner)
@@ -692,17 +697,16 @@ impl Solver<'_, '_> {
                     self.demand(args[0], &required);
                 } else if receiver == Receiver::New {
                     if is_container(&method.owner) {
-                        for caller in self.heap.calls(node).to_vec() {
-                            let Op::Call { method, args, .. } = self.graph.nodes[caller].op.clone()
-                            else {
+                        for &caller in heap.calls(node) {
+                            let Op::Call { method, args, .. } = &graph.nodes[caller].op else {
                                 continue;
                             };
                             for shape in &required.containers {
-                                self.container_uses(&method, &args, shape);
+                                self.container_uses(method, args, shape);
                             }
                         }
                     }
-                } else if is_unboxing(&method) {
+                } else if is_unboxing(method) {
                     if let Some(receiver) = receiver.value()
                         && (wrapper_type(&method.owner).as_ref()
                             == Some(&self.graph.nodes[node].ty)
@@ -717,7 +721,7 @@ impl Solver<'_, '_> {
                         self.demand(receiver, &required);
                     }
                 } else if let Some(DerivedDomain::Parameter(index)) =
-                    self.bindings.method(&method, None).derived
+                    self.bindings.method(method, None).derived
                     && let Some(&argument) = args.get(index)
                 {
                     self.demand(argument, &required);

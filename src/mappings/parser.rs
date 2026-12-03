@@ -166,10 +166,21 @@ pub(crate) fn parse(source: &MappingSource) -> Result<ParsedSource> {
 }
 
 pub(crate) fn parse_all(sources: &[MappingSource]) -> Result<Vec<ParsedSource>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if sources.len() > 1 && rayon::current_thread_index().is_some() {
+        use rayon::prelude::*;
+        return collect_sources(sources.par_iter().map(parse).collect::<Vec<_>>());
+    }
+    collect_sources(sources.iter().map(parse))
+}
+
+fn collect_sources(
+    results: impl IntoIterator<Item = Result<ParsedSource>>,
+) -> Result<Vec<ParsedSource>> {
     let mut parsed = Vec::new();
     let mut errors = MappingDiagnostics::default();
-    for source in sources {
-        match parse(source) {
+    for result in results {
+        match result {
             Ok(source) => parsed.push(source),
             Err(error) => errors.push(error),
         }

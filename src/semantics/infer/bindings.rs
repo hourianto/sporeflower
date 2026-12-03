@@ -66,7 +66,7 @@ impl Bindings<'_, '_> {
                     })
                     .is_some()
             })
-            || mappings.calls().keys().any(|call| call.method == member)
+            || mappings.has_calls(member)
         {
             return true;
         }

@@ -5,7 +5,7 @@ use super::{
 use crate::hash::{HashMap, HashSet};
 use crate::{
     Result,
-    classfile::{Constant, JvmType, MethodDescriptor},
+    classfile::{Constant, JvmType, MethodDescriptor, PRIVATE, PROTECTED, PUBLIC, STATIC, package},
     naming::is_identifier,
     program::{ClassId, MemberId, Program},
 };
@@ -218,42 +218,45 @@ pub(crate) fn resolve<'a>(
         }
     }
     resolver.validate_domains()?;
-    resolver.inherit_contracts()?;
+    resolver.inherit_contracts();
+    let mut source_owners = std::collections::BTreeSet::new();
     for domain in &resolver.domains {
         if domain.generated() {
+            source_owners.insert(domain.owner.as_str());
             resolver
                 .origins
                 .reserved_classes
                 .insert(domain.owner.clone(), domain.origin.clone());
+            let mapped = emitted_classes.get(&domain.owner);
             ensure!(
                 program
                     .id(&domain.owner)
                     .is_none_or(|id| program.is_own(id))
-                    && !resolver
-                        .names
-                        .classes
-                        .values()
-                        .any(|name| name == &domain.owner),
+                    && mapped.is_none(),
                 MappingDiagnostic::with_origins(
                     format!(
                         "generated semantic domain collides with class {}",
                         domain.owner
                     ),
                     [domain.origin.clone()].into_iter().chain(
-                        resolver
-                            .names
-                            .classes
-                            .iter()
-                            .filter(|(_, name)| *name == &domain.owner)
-                            .filter_map(|(id, _)| resolver.origins.classes.get(id).cloned())
+                        mapped
+                            .and_then(|id| resolver.origins.classes.get(id))
+                            .cloned()
                     )
                 )
                 .hint("give the generated domain and mapped class distinct names")
             );
             resolver.names.reserved_classes.insert(domain.owner.clone());
         }
+        for (constant, _) in &domain.values {
+            if let Some(field) = constant.source {
+                source_owners.insert(program.class(field.class).name.as_str());
+            }
+        }
     }
     Ok(MappingPlan {
+        call_methods: resolver.calls.keys().map(|site| site.method).collect(),
+        source_owners: source_owners.into_iter().map(str::to_owned).collect(),
         names: resolver.names,
         origins: resolver.origins,
         diagnostics: resolver.diagnostics,
@@ -925,86 +928,75 @@ impl Resolver<'_, '_> {
         Ok(())
     }
 
-    fn inherit_contracts(&mut self) -> Result<()> {
-        // Resolve all explicit ancestors before inserting inherited facts. A nearest
-        // explicit contract hides a farther one for this whole target, independently
-        // for each return/argument; unrelated interface branches must agree.
-        let explicit = self.bindings.clone();
-        for owner in 0..self.program.classes().len() {
-            for (index, method) in self.program.class(owner).methods.iter().enumerate() {
-                if method.name.starts_with('<') || method.access_flags & 0xa != 0 {
+    fn inherit_contracts(&mut self) {
+        let for_method = |method, parameter| match parameter {
+            Some(index) => Target::Parameter { method, index },
+            None => Target::Return(method),
+        };
+        // Propagate only explicit contracts. Keep target order stable for diagnostics.
+        let mut candidates = std::collections::BTreeMap::<_, Vec<_>>::new();
+        for (&target, binding) in &self.bindings {
+            let (parent, parameter) = match target {
+                Target::Field(_) => continue,
+                Target::Return(method) => (method, None),
+                Target::Parameter { method, index } => (method, Some(index)),
+            };
+            let declaration = self.program.method(parent);
+            if declaration.name.starts_with('<')
+                || declaration.access_flags & (STATIC | PRIVATE) != 0
+            {
+                continue;
+            }
+            for &owner in self.program.descendants(parent.class) {
+                if owner == parent.class
+                    || declaration.access_flags & (PUBLIC | PROTECTED) == 0
+                        && package(&self.program.class(parent.class).name)
+                            != package(&self.program.class(owner).name)
+                {
                     continue;
                 }
-                let member = MemberId {
-                    class: owner,
-                    index,
-                };
-                let descriptor = MethodDescriptor::parse(&method.descriptor)?;
-                for target in std::iter::once(Target::Return(member)).chain(
-                    (0..descriptor.parameters.len()).map(|index| Target::Parameter {
-                        method: member,
-                        index,
-                    }),
-                ) {
-                    if explicit.contains_key(&target) {
-                        continue;
-                    }
-                    let candidates: Vec<_> = self
-                        .program
-                        .ancestors(owner)
-                        .iter()
-                        .filter_map(|ancestor| {
-                            let id = self.program.declared_method(
-                                *ancestor,
-                                &method.name,
-                                &method.descriptor,
-                            )?;
-                            let declaration = self.program.method(id);
-                            if declaration.access_flags & 0xa != 0 {
-                                return None;
-                            }
-                            if declaration.access_flags & 0x5 == 0
-                                && package(&self.program.class(id.class).name)
-                                    != package(&self.program.class(owner).name)
-                            {
-                                return None;
-                            }
-                            let parent = match target {
-                                Target::Return(_) => Target::Return(id),
-                                Target::Parameter { index, .. } => {
-                                    Target::Parameter { method: id, index }
-                                }
-                                _ => unreachable!(),
-                            };
-                            explicit.get(&parent).map(|contract| (id, contract))
-                        })
-                        .collect();
-                    let nearest: Vec<_> = candidates
-                        .iter()
-                        .filter(|(id, _)| {
-                            !candidates.iter().any(|(other, _)| {
-                                other.class != id.class
-                                    && self.program.ancestors(other.class).contains(&id.class)
-                            })
-                        })
-                        .collect();
-                    if let Some((_, contract)) = nearest.first() {
-                        if nearest
-                            .iter()
-                            .all(|(_, other)| other.value == contract.value)
-                        {
-                            self.bindings.insert(target, (*contract).clone());
-                        } else if nearest.iter().any(|(_, binding)| !binding.builtin) {
-                            self.diagnostics.push(MappingDiagnostic::with_origins(
-                                format!("conflicting inherited contracts leave {}.{}{} {} unbound", self.program.class(owner).name, method.name, method.descriptor, match target { Target::Return(_) => "return".to_owned(), Target::Parameter { index, .. } => format!("parameter {index}"), _ => unreachable!() }),
-                                nearest.iter().map(|(_, binding)| binding.origin.clone()),
-                            ).warning().hint("add an explicit contract on this declaration, or make its inherited contracts agree"));
-                        }
-                    }
+                if let Some(method) =
+                    self.program
+                        .declared_method(owner, &declaration.name, &declaration.descriptor)
+                    && self.program.method(method).access_flags & (STATIC | PRIVATE) == 0
+                    && !self.bindings.contains_key(&for_method(method, parameter))
+                {
+                    candidates
+                        .entry((method, parameter))
+                        .or_default()
+                        .push((parent.class, binding));
                 }
             }
         }
-        Ok(())
+        let mut inherited = Vec::new();
+        for ((method, parameter), parents) in candidates {
+            // A nearer explicit contract hides a farther one for this target.
+            let nearest: Vec<_> = parents
+                .iter()
+                .filter(|(owner, _)| {
+                    !parents
+                        .iter()
+                        .any(|(other, _)| self.program.ancestors(*other).contains(owner))
+                })
+                .collect();
+            let first = nearest[0].1;
+            if nearest
+                .iter()
+                .all(|(_, binding)| binding.value == first.value)
+            {
+                inherited.push((for_method(method, parameter), first.clone()));
+            } else if nearest.iter().any(|(_, binding)| !binding.builtin) {
+                let owner = &self.program.class(method.class).name;
+                let declaration = self.program.method(method);
+                let slot =
+                    parameter.map_or_else(|| "return".into(), |index| format!("parameter {index}"));
+                self.diagnostics.push(MappingDiagnostic::with_origins(
+                    format!("conflicting inherited contracts leave {owner}.{}{} {slot} unbound", declaration.name, declaration.descriptor),
+                    nearest.iter().map(|(_, binding)| binding.origin.clone()),
+                ).warning().hint("add an explicit contract on this declaration, or make its inherited contracts agree"));
+            }
+        }
+        self.bindings.extend(inherited);
     }
 }
 
@@ -1050,9 +1042,6 @@ fn insert_name<K: std::hash::Hash + Eq + Copy>(
     map.insert(key, value);
     origins.entry(key).or_insert_with(|| origin.clone());
     Ok(())
-}
-fn package(owner: &str) -> &str {
-    owner.rsplit_once('/').map_or("", |(package, _)| package)
 }
 pub(crate) fn integral(ty: &JvmType) -> bool {
     matches!(

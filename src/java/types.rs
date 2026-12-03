@@ -364,17 +364,7 @@ fn source_candidates(
             .map(str::to_owned),
     );
     if let Some(mappings) = mappings {
-        for domain in mappings.domains() {
-            if domain.generated() {
-                candidates.insert(domain.owner.clone());
-            }
-            for constant in &domain.values {
-                if let Some(field) = constant.source {
-                    let owner = &program.class(field.class).name;
-                    candidates.insert(owner.clone());
-                }
-            }
-        }
+        candidates.extend(mappings.source_owners.iter().cloned());
     }
     candidates
 }

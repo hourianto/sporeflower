@@ -151,6 +151,16 @@ fn all_contract_shapes_are_parsed_and_typed() {
         }
     "#)]).unwrap();
     assert_eq!(plan.domains.len(), 6);
+    assert_eq!(
+        plan.source_owners,
+        [
+            "defpackage/Kind",
+            "defpackage/Mask",
+            "defpackage/Packed",
+            "defpackage/Slot",
+            "defpackage/Token"
+        ]
+    );
     assert_eq!(plan.bindings.len(), 12);
     let rows = plan
         .contract(Target::Field(MemberId { class: 0, index: 0 }))
@@ -314,6 +324,11 @@ fn call_contracts_require_exact_invocation_offsets_and_argument_ordinals() {
         plan.call_domain(MemberId { class: 0, index: 0 }, 1, Some(0)),
         Some(DomainId(0))
     );
+    assert!(plan.has_calls(MemberId { class: 0, index: 0 }));
+    assert!(!plan.has_calls(MemberId { class: 0, index: 1 }));
+    let names_only = plan.without_semantics();
+    assert!(!names_only.has_calls(MemberId { class: 0, index: 0 }));
+    assert!(names_only.source_owners.is_empty());
     assert!(parse_sources(&program, &[source(&mapping(2, ""))]).is_err());
     assert!(parse_sources(&program, &[source(&mapping(1, ",parameter=1"))]).is_err());
 }
@@ -381,6 +396,24 @@ fn api_roots_include_real_constant_providers_before_binding() {
         .unwrap();
     assert_eq!(transform.values.len(), 8);
     assert!(transform.values.iter().all(|value| value.source.is_some()));
+    let expected: std::collections::BTreeSet<_> = plan
+        .domains()
+        .iter()
+        .flat_map(|domain| {
+            domain
+                .generated()
+                .then_some(domain.owner.clone())
+                .into_iter()
+                .chain(
+                    domain
+                        .values
+                        .iter()
+                        .filter_map(|value| value.source)
+                        .map(|field| program.class(field.class).name.clone()),
+                )
+        })
+        .collect();
+    assert_eq!(plan.source_owners, expected.into_iter().collect::<Vec<_>>());
     assert!(inputs.required_api_roots(&own, false).unwrap().is_empty());
 }
 

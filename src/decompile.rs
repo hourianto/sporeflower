@@ -63,6 +63,9 @@ fn run_resolved(
 ) -> Result<bool> {
     anyhow::ensure!(args.threads > 0, "--threads must be positive");
     let start = Instant::now();
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(args.threads)
+        .build()?;
     let Loaded {
         input_path,
         mut input,
@@ -71,7 +74,7 @@ fn run_resolved(
         selected_api,
         classpath,
         mapping_paths,
-    } = Loaded::read(&args, project, project_mappings, artifacts.is_some())?;
+    } = pool.install(|| Loaded::read(&args, project, project_mappings, artifacts.is_some()))?;
     let output = resolved(
         &args
             .output
@@ -95,9 +98,6 @@ fn run_resolved(
                 .map_or(&[], |api| api.classes.as_slice()),
         },
     )?;
-    let pool = rayon::ThreadPoolBuilder::new()
-        .num_threads(args.threads)
-        .build()?;
     // Naming needs initialization facts, while rendering also needs Boolean and throws facts.
     let (_, plans) = pool.install(|| {
         rayon::join(
@@ -189,8 +189,9 @@ fn run_resolved(
     // sources are disposable; a failed write can be completed by rerunning.
     output::reset_directory(&output)?;
     if let Some(jar) = mapped_jar {
-        let report =
-            sporeflower::remap::remap_jar_with_mappings(&jar, &program, &names, &mappings)?;
+        let report = pool.install(|| {
+            sporeflower::remap::remap_jar_with_mappings(&jar, &program, &names, &mappings)
+        })?;
         summary.diagnostics.extend(report.warnings);
     }
     if let Some(path) = artifact_mapping {
@@ -329,12 +330,17 @@ impl Loaded {
                 .clone()
                 .context("input or --project is required")?
         };
-        let mut input = if remap {
-            Input::read_for_remap(&input_path)?
+        let read = if remap {
+            Input::read_for_remap
         } else {
-            Input::read(&input_path)?
+            Input::read
         };
-        let mapping_inputs = mappings::MappingInputs::read(&mapping_paths)?;
+        let (input, mapping_inputs) = rayon::join(
+            || read(&input_path),
+            || mappings::MappingInputs::read(&mapping_paths),
+        );
+        let mut input = input?;
+        let mapping_inputs = mapping_inputs?;
         let mut paths = project
             .map(|project| project.classpath())
             .unwrap_or_default();

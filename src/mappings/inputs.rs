@@ -119,6 +119,14 @@ impl MappingInputs {
             .iter()
             .map(|name| name.rsplit('.').next().unwrap())
             .collect();
+        providers.retain(|name, _| !authored.contains(name));
+        let mut simple_providers = HashMap::<_, Vec<usize>>::default();
+        for (domain, &index) in &providers {
+            simple_providers
+                .entry(domain.rsplit('.').next().unwrap())
+                .or_default()
+                .push(index);
+        }
         let mut roots = BTreeSet::new();
         let mut requested_packs = HashSet::default();
         for source in &self.sources {
@@ -155,10 +163,15 @@ impl MappingInputs {
                 }
                 for annotation in annotations {
                     for name in annotation_classes(annotation) {
-                        for (domain, index) in &providers {
-                            if domain_matches(source, name, domain) && !authored.contains(domain) {
-                                requested_packs.insert(*index);
-                            }
+                        if let Some(qualified) = name
+                            .contains('.')
+                            .then_some(name)
+                            .or_else(|| source.explicit_import(name))
+                        {
+                            requested_packs.extend(providers.get(qualified));
+                        } else if let Some(indices) = simple_providers.get(name) {
+                            // Load all candidates; resolution diagnoses ambiguous names.
+                            requested_packs.extend(indices);
                         }
                     }
                 }
@@ -265,16 +278,4 @@ fn annotation_classes(annotation: &Annotation) -> Vec<&str> {
         collect(value, &mut names);
     }
     names
-}
-
-fn domain_matches(source: &ParsedSource, name: &str, domain: &str) -> bool {
-    if name.contains('.') {
-        return name == domain;
-    }
-    if let Some(import) = source.explicit_import(name) {
-        return import == domain;
-    }
-    // Resolution later rejects ambiguity; bringing candidate providers into the
-    // classpath here must not choose a meaning prematurely.
-    domain.rsplit('.').next() == Some(name)
 }

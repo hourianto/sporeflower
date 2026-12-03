@@ -459,3 +459,145 @@ fn shared_switch_targets_merge_guards_and_revisited_definitions() {
     assert!(graph.excludes_at(4, 4, 0));
     assert!(graph.excludes_at(4, 4, 1));
 }
+
+#[test]
+fn integer_queries_share_diamond_results_and_reject_cycles() {
+    let mut graph = graph([Op::Literal(Literal::Int(7))]);
+    let mut previous = 0;
+    for _ in 0..40 {
+        let copy = graph.add(None, true, JvmType::Int, Op::Copy(previous));
+        previous = graph.add(
+            None,
+            true,
+            JvmType::Int,
+            Op::Read {
+                local: L0,
+                sources: BTreeSet::from([previous, copy]),
+            },
+        );
+    }
+    assert_eq!(graph.integer(previous), Some(7));
+    assert_eq!(graph.integer(previous), Some(7));
+
+    let cycle = graph.nodes.len();
+    graph.add(None, true, JvmType::Int, Op::Copy(cycle + 1));
+    graph.add(
+        None,
+        true,
+        JvmType::Int,
+        Op::Read {
+            local: L0,
+            sources: BTreeSet::from([previous, cycle]),
+        },
+    );
+    assert_eq!(graph.integer(cycle), None);
+    assert_eq!(graph.integer(cycle + 1), None);
+    assert_eq!(graph.integer(previous), Some(7));
+}
+
+#[test]
+fn cyclic_key_queries_keep_their_own_recursion_root() {
+    let graph = graph([
+        Op::Read {
+            local: L0,
+            sources: BTreeSet::from([1]),
+        },
+        Op::Read {
+            local: L1,
+            sources: BTreeSet::from([0]),
+        },
+    ]);
+    let first = Some(Key {
+        root: KeyRoot::Local(L1, BTreeSet::from([0])),
+        mask: None,
+    });
+    let second = Some(Key {
+        root: KeyRoot::Local(L0, BTreeSet::from([1])),
+        mask: None,
+    });
+    for _ in 0..3 {
+        assert_eq!(graph.key(0), first);
+        assert_eq!(graph.key(1), second);
+    }
+}
+
+#[test]
+fn key_queries_share_acyclic_diamond_results() {
+    let mut graph = graph([Op::Parameter(0)]);
+    let mut previous = 0;
+    for _ in 0..40 {
+        let copy = graph.add(None, true, JvmType::Int, Op::Copy(previous));
+        previous = graph.add(
+            None,
+            true,
+            JvmType::Int,
+            Op::Read {
+                local: L0,
+                sources: BTreeSet::from([previous, copy]),
+            },
+        );
+    }
+    assert_eq!(
+        graph.key(previous),
+        Some(Key {
+            root: KeyRoot::Value(0),
+            mask: None
+        })
+    );
+    assert_eq!(graph.key(previous - 1), graph.key(previous));
+}
+
+#[test]
+fn cached_keys_match_uncached_queries_across_cyclic_graphs() {
+    fn uncached(graph: &Graph, node: NodeId, visiting: &mut HashSet<NodeId>) -> Option<Key> {
+        if !visiting.insert(node) {
+            return None;
+        }
+        let result = match &graph.nodes[node].op {
+            Op::Copy(value) => uncached(graph, *value, visiting),
+            Op::Read { local, sources } => agreed(
+                sources
+                    .iter()
+                    .map(|&source| uncached(graph, source, visiting)),
+            )
+            .or_else(|| {
+                (!sources.is_empty()).then(|| Key {
+                    root: KeyRoot::Local(*local, sources.clone()),
+                    mask: None,
+                })
+            }),
+            Op::Literal(_) | Op::Unknown => None,
+            Op::Parameter(_) => Some(Key {
+                root: KeyRoot::Value(node),
+                mask: None,
+            }),
+            _ => unreachable!(),
+        };
+        visiting.remove(&node);
+        result
+    }
+    let mut random = 7u32;
+    for _ in 0..400 {
+        let mut next = || {
+            random = random.wrapping_mul(1664525).wrapping_add(1013904223);
+            (random >> 16) as usize
+        };
+        let graph = graph((0..12).map(|_| match next() % 5 {
+            0 => Op::Parameter(0),
+            1 => Op::Unknown,
+            2 => Op::Copy(next() % 12),
+            _ => Op::Read {
+                local: if next() % 2 == 0 { L0 } else { L1 },
+                sources: BTreeSet::from([next() % 12, next() % 12]),
+            },
+        }));
+        let start = next() % 12;
+        for offset in 0..24 {
+            let node = (start + offset) % 12;
+            assert_eq!(
+                graph.key(node),
+                uncached(&graph, node, &mut HashSet::default())
+            );
+        }
+    }
+}

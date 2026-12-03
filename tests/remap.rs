@@ -122,6 +122,20 @@ public class Main {
     let output = work.path().join("mapped.jar");
     let report = remap_jar(&output, &program, &names).unwrap();
     assert_eq!(report.classes, 5);
+    let expected_archive = fs::read(&output).unwrap();
+    for threads in [1, 4] {
+        let parallel = work.path().join(format!("mapped-{threads}.jar"));
+        let actual = rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()
+            .unwrap()
+            .install(|| remap_jar(&parallel, &program, &names))
+            .unwrap();
+        assert_eq!(actual.classes, report.classes);
+        assert_eq!(actual.resources, report.resources);
+        assert_eq!(actual.warnings, report.warnings);
+        assert_eq!(fs::read(parallel).unwrap(), expected_archive);
+    }
     let entries = jar(&output);
     assert_eq!(entries["old/data.bin"], [71]);
     assert_eq!(entries["newpkg/data.bin"], [71]);
@@ -836,24 +850,33 @@ fn native_remap_retains_archive_and_directory_resources_after_loading() {
         fs::rename(&source, work.path().join("moved-input")).unwrap();
         let program = Program::from_input(&input, &[]).unwrap();
         let mut overrides = NameOverrides::default();
-        overrides.classes.insert(0, "newpkg/Readable".into());
+        overrides.classes.insert(0, "新/Readable".into());
         let names = NamePlan::build_with_overrides(&program, &RenameOptions::default(), &overrides)
             .unwrap();
         let destination = work.path().join("mapped.jar");
         remap_jar(&destination, &program, &names).unwrap();
         let mapped = jar(&destination);
         assert_eq!(
-            ClassFile::parse(&mapped["newpkg/Readable.class"])
-                .unwrap()
-                .name,
-            "newpkg/Readable"
+            ClassFile::parse(&mapped["新/Readable.class"]).unwrap().name,
+            "新/Readable"
         );
         assert_eq!(mapped["pkg/data.bin"], b"original resource");
-        assert_eq!(mapped["newpkg/data.bin"], b"original resource");
+        assert_eq!(mapped["新/data.bin"], b"original resource");
         assert_eq!(mapped["icon.class"], b"not bytecode");
         assert!(
             String::from_utf8_lossy(&mapped["META-INF/MANIFEST.MF"])
-                .contains("Main-Class: newpkg.Readable")
+                .contains("Main-Class: 新.Readable")
+        );
+        let mut reference = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        for (name, bytes) in mapped {
+            let file = zip::write::PreparedZipFile::from_data(name, options, &bytes).unwrap();
+            reference.add_prepared_file(file).unwrap();
+        }
+        assert_eq!(
+            fs::read(destination).unwrap(),
+            reference.finish().unwrap().into_inner()
         );
     }
 }

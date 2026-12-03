@@ -3,7 +3,8 @@ use crate::{
     Result, input::safe_entry_name, mappings::MappingPlan, naming::NamePlan, program::Program,
 };
 use anyhow::{Context, ensure};
-use std::{collections::BTreeMap, fs, io::Write, path::Path, sync::Arc};
+use rayon::prelude::*;
+use std::{borrow::Cow, collections::BTreeMap, fs, path::Path};
 
 pub(super) fn write(
     destination: &Path,
@@ -17,20 +18,28 @@ pub(super) fn write(
         .context("native remapping requires Input::read_for_remap and Program::from_input")?;
     let mut report = RemapReport::default();
     let mut output = BTreeMap::new();
-    let mut resources = BTreeMap::new();
-    for owner in 0..program.own_count() {
-        let original = &program.class(owner).name;
-        let bytes = class::remap(
-            &input.classes[original],
-            program,
-            owner,
-            names,
-            mappings,
-            &mut report.warnings,
-        )
-        .with_context(|| format!("remap {original}"))?;
+    let classes = (0..program.own_count())
+        .into_par_iter()
+        .map(|owner| {
+            let original = &program.class(owner).name;
+            let mut warnings = Vec::new();
+            let bytes = class::remap(
+                &input.classes[original],
+                program,
+                owner,
+                names,
+                mappings,
+                &mut warnings,
+            )
+            .with_context(|| format!("remap {original}"))?;
+            Ok((bytes, warnings))
+        })
+        .collect::<Vec<Result<_>>>();
+    for (owner, class) in classes.into_iter().enumerate() {
+        let (bytes, warnings) = class?;
         let mapped = format!("{}.class", names.class_name(owner));
         insert(&mut output, mapped, bytes.into())?;
+        report.warnings.extend(warnings);
         report.classes += 1;
     }
     for (name, bytes) in &input.resources {
@@ -40,38 +49,38 @@ pub(super) fn write(
                 .push(format!("removed invalidated JAR signature {name}"));
         } else {
             let bytes = if name.eq_ignore_ascii_case("META-INF/MANIFEST.MF") {
-                manifest(bytes, names).into()
+                Cow::Owned(manifest(bytes, names))
             } else {
-                bytes.clone()
+                Cow::Borrowed(bytes.as_slice())
             };
-            resources.insert(name.clone(), bytes);
+            insert(&mut output, name.clone(), bytes)?;
         }
     }
     // Keep original paths for absolute lookups, and alias moved packages for
     // Class.getResourceAsStream's relative paths, including computed strings.
     // Conflicting aliases fail rather than choosing a resource nondeterministically.
-    for (name, bytes) in &resources {
-        insert(&mut output, name.clone(), bytes.clone())?;
-    }
     for (original, emitted) in names.package_moves() {
         let prefix = if original.is_empty() {
             String::new()
         } else {
             format!("{original}/")
         };
-        for (name, bytes) in &resources {
-            if name.to_ascii_uppercase().starts_with("META-INF/") {
+        for (name, bytes) in input.resources.range(prefix.clone()..) {
+            let Some(tail) = name.strip_prefix(&prefix) else {
+                break;
+            };
+            if name
+                .get(..9)
+                .is_some_and(|s| s.eq_ignore_ascii_case("META-INF/"))
+            {
                 continue;
             }
-            let Some(tail) = name.strip_prefix(&prefix) else {
-                continue;
-            };
             let alias = if emitted.is_empty() {
                 tail.to_owned()
             } else {
                 format!("{emitted}/{tail}")
             };
-            insert(&mut output, alias, bytes.clone())?;
+            insert(&mut output, alias, Cow::Borrowed(bytes.as_slice()))?;
         }
     }
     report.resources = output.len() - report.classes;
@@ -85,9 +94,41 @@ pub(super) fn write(
         let mut jar = zip::ZipWriter::new(temporary.as_file_mut());
         let options = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated);
-        for (name, bytes) in output {
-            jar.start_file(name, options)?;
-            jar.write_all(&bytes)?;
+        // Aliases borrow the same input slice. Compress it under the first name in ZIP order.
+        let mut first_names = crate::hash::HashMap::default();
+        let entries: Vec<_> = output
+            .iter()
+            .map(|(name, bytes)| {
+                let first = match bytes {
+                    Cow::Borrowed(resource) => *first_names
+                        .entry(std::ptr::from_ref(*resource))
+                        .or_insert(name),
+                    Cow::Owned(_) => name,
+                };
+                (name.as_str(), first.as_str(), bytes.as_ref())
+            })
+            .collect();
+        for batch in entries.chunks(rayon::current_num_threads() * 2) {
+            let prepared = batch
+                .par_iter()
+                .map(|&(name, first, bytes)| {
+                    (name == first)
+                        .then(|| zip::write::PreparedZipFile::from_data(name, options, bytes))
+                        .transpose()
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            for (&(name, first, _), file) in batch.iter().zip(prepared) {
+                if let Some(file) = file {
+                    jar.add_prepared_file(file)?;
+                } else {
+                    // deep_copy_file skips the prepared writer's local-header length check.
+                    ensure!(
+                        name.len() + 30 < u16::MAX as usize,
+                        "JAR entry name too long"
+                    );
+                    jar.deep_copy_file(first, name)?;
+                }
+            }
         }
         jar.finish()?;
     }
@@ -100,7 +141,11 @@ pub(super) fn write(
     Ok(report)
 }
 
-fn insert(entries: &mut BTreeMap<String, Arc<[u8]>>, name: String, bytes: Arc<[u8]>) -> Result<()> {
+fn insert<'a>(
+    entries: &mut BTreeMap<String, Cow<'a, [u8]>>,
+    name: String,
+    bytes: Cow<'a, [u8]>,
+) -> Result<()> {
     safe_entry_name(&name)?;
     if let Some(previous) = entries.get(&name) {
         ensure!(previous == &bytes, "remapped JAR entry collision at {name}");

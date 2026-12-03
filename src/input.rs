@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
 };
 #[cfg(not(target_arch = "wasm32"))]
-use std::{collections::BTreeSet, fs, io::Read, sync::Arc};
+use std::{collections::BTreeSet, fs, io::Read};
 
 /// Classes retain their original binary identities, regardless of ZIP entry spelling.
 /// Parsed classes are immutable while attached to their original bytes.
@@ -24,8 +24,8 @@ pub struct Input {
 #[derive(Default)]
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) struct NativeInput {
-    pub classes: BTreeMap<String, Arc<[u8]>>,
-    pub resources: BTreeMap<String, Arc<[u8]>>,
+    pub classes: BTreeMap<String, Vec<u8>>,
+    pub resources: BTreeMap<String, Vec<u8>>,
 }
 
 impl Input {
@@ -163,7 +163,7 @@ impl Input {
             }
         }
         if let Some(native) = &mut self.native {
-            native.resources.insert(name.to_owned(), bytes.into());
+            native.resources.insert(name.to_owned(), bytes);
         }
         Ok(())
     }
@@ -175,7 +175,7 @@ impl Input {
             self.warnings.push(format!("{}: {warning}", class.name));
         }
         if let Some(native) = &mut self.native {
-            native.classes.insert(class.name.clone(), bytes.into());
+            native.classes.insert(class.name.clone(), bytes);
         }
         self.classes.push(class);
         Ok(())

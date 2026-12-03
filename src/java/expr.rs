@@ -188,7 +188,7 @@ impl ExprPlanner<'_, '_> {
         {
             return Some(expression);
         }
-        super::semantic::literal(self.cx, &analysis.literal_domains(id), literal, scope)
+        super::semantic::literal(self.cx, analysis.literal_domains(id), literal, scope)
     }
 
     pub(super) fn switch_key(&self, selector: ValueId, key: i32) -> Option<Expr> {

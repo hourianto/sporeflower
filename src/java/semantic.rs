@@ -52,14 +52,14 @@ pub(super) fn literal(
     scope: Scope<'_>,
 ) -> Option<ConstantExpression> {
     let mappings = cx.options.mappings?;
-    let mut domains = domains.iter().copied().collect::<BTreeSet<_>>();
-    let unique = domains.len() == 1;
-    let domain = mappings.domain(domains.pop_first()?);
+    let (&domain, domains) = domains.split_first()?;
+    let unique = domains.is_empty();
+    let domain = mappings.domain(domain);
     match literal {
         Literal::String(units) if unique => {
             let text = String::from_utf16(units).ok()?;
             let constant = domain.values.iter().find(|constant| {
-                constant.value == ConstantValue::String(text.clone())
+                matches!(&constant.value, ConstantValue::String(value) if value == &text)
                     && accessible(cx, domain, constant, scope)
             })?;
             Some(ConstantExpression {
@@ -78,7 +78,7 @@ pub(super) fn literal(
 fn integral(
     cx: &EmissionContext<'_, '_>,
     domain: &Domain,
-    remaining: BTreeSet<DomainId>,
+    remaining: &[DomainId],
     unique: bool,
     value: i64,
     wide: bool,
@@ -86,7 +86,7 @@ fn integral(
 ) -> Option<ConstantExpression> {
     if let Some(format) = &domain.format {
         let mut format = format;
-        for other in remaining {
+        for &other in remaining {
             let other = cx.options.mappings?.domain(other).format.as_ref()?;
             match (format, other) {
                 (NumberFormat::Rgb, NumberFormat::Argb) => format = other,
@@ -103,15 +103,9 @@ fn integral(
     if !unique {
         return None;
     }
-    let available = domain
-        .values
-        .iter()
-        .filter(|constant| accessible(cx, domain, constant, scope))
-        .collect::<Vec<_>>();
-    if let Some(constant) = available
-        .iter()
-        .find(|constant| constant.value == ConstantValue::Integral(value))
-    {
+    if let Some(constant) = domain.values.iter().find(|constant| {
+        constant.value == ConstantValue::Integral(value) && accessible(cx, domain, constant, scope)
+    }) {
         return Some(preserve_width(
             reference(cx, domain, constant, scope),
             primitive(&constant.descriptor)?,
@@ -126,6 +120,11 @@ fn integral(
     if target == 0 || target == mask {
         return None;
     }
+    let available = domain
+        .values
+        .iter()
+        .filter(|constant| accessible(cx, domain, constant, scope))
+        .collect::<Vec<_>>();
     let positive = cover(&available, target, mask, |bits| {
         domain.exclusive_masks.iter().all(|exclusive| {
             let selected = bits & *exclusive as u64 & mask;

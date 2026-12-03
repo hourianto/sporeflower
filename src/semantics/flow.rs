@@ -10,7 +10,11 @@ use crate::ir::{
     execution::{Boundary, Evaluator, Fold, Operation},
 };
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, VecDeque};
-use std::{borrow::Cow, rc::Rc};
+use std::{
+    borrow::Cow,
+    cell::{Cell, OnceCell},
+    rc::Rc,
+};
 
 pub(super) type NodeId = usize;
 
@@ -185,14 +189,23 @@ impl State {
     }
 }
 
+type QueryCache<T> = OnceCell<Vec<T>>;
+
 #[derive(Default)]
 pub(super) struct Graph {
     empty_guards: Guards,
+    integers: QueryCache<Cell<Option<Option<i64>>>>,
+    keys: QueryCache<OnceCell<(Option<Key>, bool)>>,
     pub nodes: Vec<Node>,
     pub parameters: BTreeMap<usize, NodeId>,
 }
 
 impl Graph {
+    pub(super) fn invalidate_queries(&mut self) {
+        self.integers.take();
+        self.keys.take();
+    }
+
     pub fn build(ir: &MethodIr) -> Self {
         let mut graph = Self::default();
         // Every uninitialized entry is explicit uncertainty; the empty set is
@@ -227,6 +240,7 @@ impl Graph {
     }
 
     fn add(&mut self, value: Option<ValueId>, root: bool, ty: JvmType, op: Op) -> NodeId {
+        self.invalidate_queries();
         let node = self.nodes.len();
         self.nodes.push(Node {
             value,
@@ -265,6 +279,7 @@ impl Graph {
         for (rank, block) in postorder.into_iter().enumerate() {
             priority[block] = rank;
         }
+        self.invalidate_queries();
         self.solve(ir, blocks, State::Definitions(definitions), &priority);
         // Guard keys use the complete reaching definitions at each read.
         self.solve(ir, blocks, State::Guards(guards), &priority);
@@ -499,51 +514,64 @@ impl Graph {
     }
 
     pub fn integer(&self, node: NodeId) -> Option<i64> {
-        self.integer_inner(node, &mut HashSet::default())
-    }
-    fn integer_inner(&self, node: NodeId, visiting: &mut HashSet<NodeId>) -> Option<i64> {
-        if !visiting.insert(node) {
-            return None;
+        let cache = &self
+            .integers
+            .get_or_init(|| vec![Cell::new(None); self.nodes.len()])[node];
+        if let Some(result) = cache.get() {
+            return result;
         }
+        // A constant requires every source to agree. A cycle already rules that out.
+        cache.set(Some(None));
         let result = match &self.nodes[node].op {
             Op::Literal(Literal::Int(value)) => Some(i64::from(*value)),
             Op::Literal(Literal::Long(value)) => Some(*value),
-            Op::Copy(value) => self.integer_inner(*value, visiting),
-            Op::Read { sources, .. } => agreed(
-                sources
-                    .iter()
-                    .map(|&source| self.integer_inner(source, visiting)),
-            ),
-            Op::Cast { value, ty } => {
-                self.integer_inner(*value, visiting)
-                    .and_then(|value| match ty {
-                        JvmType::Byte => Some(i64::from(value as i8)),
-                        JvmType::Short => Some(i64::from(value as i16)),
-                        JvmType::Char => Some(i64::from(value as u16)),
-                        JvmType::Int => Some(i64::from(value as i32)),
-                        JvmType::Long => Some(value),
-                        _ => None,
-                    })
-            }
+            Op::Copy(value) => self.integer(*value),
+            Op::Read { sources, .. } => agreed(sources.iter().map(|&source| self.integer(source))),
+            Op::Cast { value, ty } => self.integer(*value).and_then(|value| match ty {
+                JvmType::Byte => Some(i64::from(value as i8)),
+                JvmType::Short => Some(i64::from(value as i16)),
+                JvmType::Char => Some(i64::from(value as u16)),
+                JvmType::Int => Some(i64::from(value as i32)),
+                JvmType::Long => Some(value),
+                _ => None,
+            }),
             _ => None,
         };
-        visiting.remove(&node);
+        cache.set(Some(result));
         result
     }
 
     pub fn key(&self, node: NodeId) -> Option<Key> {
-        self.key_inner(node, &mut HashSet::default())
+        self.key_inner(node, &mut HashSet::default(), &mut 0)
     }
-    fn key_inner(&self, node: NodeId, visiting: &mut HashSet<NodeId>) -> Option<Key> {
+    fn key_inner(
+        &self,
+        node: NodeId,
+        visiting: &mut HashSet<NodeId>,
+        cycles: &mut usize,
+    ) -> Option<Key> {
+        let cache = &self
+            .keys
+            .get_or_init(|| vec![OnceCell::new(); self.nodes.len()])[node];
+        // Cyclic local keys depend on the recursion root. Only acyclic
+        // results can also answer queries made inside another root's walk.
+        let root = visiting.is_empty();
+        if let Some((result, cyclic)) = cache.get()
+            && (root || !cyclic)
+        {
+            return result.clone();
+        }
         if !visiting.insert(node) {
+            *cycles += 1;
             return None;
         }
+        let before = *cycles;
         let result = match &self.nodes[node].op {
-            Op::Copy(value) => self.key_inner(*value, visiting),
+            Op::Copy(value) => self.key_inner(*value, visiting, cycles),
             Op::Read { local, sources } => agreed(
                 sources
                     .iter()
-                    .map(|&source| self.key_inner(source, visiting)),
+                    .map(|&source| self.key_inner(source, visiting, cycles)),
             )
             .or_else(|| {
                 (!sources.is_empty()).then(|| Key {
@@ -552,7 +580,7 @@ impl Graph {
                 })
             }),
             Op::Cast { value, ty } if *ty == JvmType::Long || self.nodes[*value].ty == *ty => {
-                self.key_inner(*value, visiting)
+                self.key_inner(*value, visiting, cycles)
             }
             Op::Binary {
                 op: BinaryOp::And,
@@ -564,7 +592,7 @@ impl Graph {
                     .map(|mask| (*left, mask))
                     .or_else(|| self.integer(*left).map(|mask| (*right, mask)));
                 pair.and_then(|(value, mask)| {
-                    self.key_inner(value, visiting).map(|mut key| {
+                    self.key_inner(value, visiting, cycles).map(|mut key| {
                         key.mask = Some(key.mask.map_or(mask, |previous| previous & mask));
                         key
                     })
@@ -577,6 +605,9 @@ impl Graph {
             }),
         };
         visiting.remove(&node);
+        if root || *cycles == before {
+            let _ = cache.set((result.clone(), *cycles != before));
+        }
         result
     }
 

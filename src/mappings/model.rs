@@ -92,14 +92,14 @@ impl Domain {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ArrayDimension {
     pub index: Option<DomainId>,
     pub slots: Option<DomainId>,
     pub records: Option<RecordLayout>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct RecordLayout {
     pub domain: DomainId,
     pub stride: u32,
@@ -107,14 +107,14 @@ pub struct RecordLayout {
     pub planes: bool,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ContainerContract {
     pub elements: Option<DomainId>,
     pub keys: Option<DomainId>,
     pub values: Option<DomainId>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ConditionalDomain {
     pub parameter: usize,
     pub domain: DomainId,
@@ -123,7 +123,7 @@ pub struct ConditionalDomain {
     pub otherwise: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum DerivedDomain {
     Parameter(usize),
     Slot {
@@ -135,7 +135,7 @@ pub enum DerivedDomain {
 }
 
 /// One complete contract. An explicit override replaces this entire value.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Contract {
     pub leaf: Option<DomainId>,
     pub arrays: BTreeMap<usize, ArrayDimension>,
@@ -162,6 +162,8 @@ pub struct MappingPlan {
     pub(super) bindings: HashMap<Target, Contract>,
     pub(super) real_values: HashMap<MemberId, DomainId>,
     pub(super) calls: HashMap<CallSite, DomainId>,
+    pub(super) call_methods: HashSet<MemberId>,
+    pub(crate) source_owners: Vec<String>,
     pub(super) ignored_classes: HashSet<ClassId>,
 }
 
@@ -174,6 +176,9 @@ impl MappingPlan {
     }
     pub fn calls(&self) -> &HashMap<CallSite, DomainId> {
         &self.calls
+    }
+    pub fn has_calls(&self, method: MemberId) -> bool {
+        self.call_methods.contains(&method)
     }
     pub fn real_value(&self, field: MemberId) -> Option<DomainId> {
         self.real_values.get(&field).copied()
@@ -207,6 +212,8 @@ impl MappingPlan {
         self.bindings.clear();
         self.real_values.clear();
         self.calls.clear();
+        self.call_methods.clear();
+        self.source_owners.clear();
         self.names.reserved_classes.clear();
         self
     }

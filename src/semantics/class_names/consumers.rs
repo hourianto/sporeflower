@@ -5,7 +5,7 @@ use super::is_for_name;
 use crate::hash::HashSet;
 use crate::{
     bytecode::decode,
-    classfile::{JvmType, MethodDescriptor, PRIVATE, STATIC},
+    classfile::{Constant, JvmType, PRIVATE, STATIC},
     ir::{Literal, Member},
     program::{MemberId, Program},
     semantics::flow::{Graph, NodeId, Op},
@@ -30,6 +30,18 @@ impl Consumers {
     }
 
     pub fn build(program: &Program<'_>) -> Self {
+        if !program.classes()[..program.own_count()]
+            .iter()
+            .any(|class| {
+                class
+                    .constant_pool
+                    .entries
+                    .iter()
+                    .any(|c| matches!(c, Constant::Utf8(name) if name == "forName"))
+            })
+        {
+            return Self::default();
+        }
         // Discover the reverse lookup-call closure from bytecode before lifting
         // bodies. Unrelated string-processing methods need no semantic graph.
         let mut callers = BTreeMap::<MemberId, Vec<MemberId>>::new();
@@ -37,14 +49,16 @@ impl Consumers {
         for class in 0..program.own_count() {
             let owner = program.class(class);
             for (index, method) in owner.methods.iter().enumerate() {
+                let caller = MemberId { class, index };
                 // Virtual dispatch must not select an overriding implementation
                 // that treats this argument as ordinary text.
                 let exact = method.access_flags & (STATIC | PRIVATE | 0x0010) != 0
                     || owner.access_flags & 0x0010 != 0;
                 if !exact
                     || method.name.starts_with('<')
-                    || !MethodDescriptor::parse(&method.descriptor)
-                        .is_ok_and(|descriptor| descriptor.parameters.iter().any(is_string))
+                    || !program
+                        .method_signature(caller)
+                        .is_some_and(|descriptor| descriptor.parameters.iter().any(is_string))
                 {
                     continue;
                 }
@@ -52,7 +66,6 @@ impl Consumers {
                 let Ok(instructions) = decode(&code.bytes) else {
                     continue;
                 };
-                let caller = MemberId { class, index };
                 for instruction in instructions {
                     if !matches!(instruction.opcode, 0xb6..=0xb9) {
                         continue;

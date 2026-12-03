@@ -77,10 +77,14 @@ impl ArtifactPlan {
     }
 
     pub fn protect_input(&self, input: &Path) -> Result<()> {
-        self.protect_from_clear(input)?;
-        let input = resolved(input)?;
-        if let Some(output) = self.overlapping(&input).or_else(|| {
-            file_identity(&input).and_then(|id| self.identities.get(&id).map(PathBuf::as_path))
+        self.check_clear(&self.resolve_output(input)?)?;
+        self.protect_file(&resolved(input)?)
+    }
+
+    fn protect_file(&self, input: &Path) -> Result<()> {
+        self.check_clear(input)?;
+        if let Some(output) = self.overlapping(input).or_else(|| {
+            file_identity(input).and_then(|id| self.identities.get(&id).map(PathBuf::as_path))
         }) {
             let role = &self.outputs[output];
             anyhow::bail!(
@@ -95,19 +99,22 @@ impl ArtifactPlan {
     /// Directory inputs read only their selected files. Source output may live
     /// beneath a class directory without becoming a binary input itself.
     pub fn protect_directory(&self, input: &Path, extension: &str, recursive: bool) -> Result<()> {
-        self.protect_from_clear(input)?;
         if input.is_dir() {
-            let mut directories = vec![input.to_owned()];
+            self.check_clear(&self.resolve_output(input)?)?;
+            let mut directories = vec![resolved(input)?];
             while let Some(directory) = directories.pop() {
                 for entry in fs::read_dir(directory)? {
                     let entry = entry?;
                     let kind = entry.file_type()?;
                     if recursive && kind.is_dir() {
                         directories.push(entry.path());
-                    } else if entry.path().extension().is_some_and(|ext| ext == extension)
-                        && (kind.is_file() || !recursive && entry.path().is_file())
-                    {
-                        self.protect_input(&entry.path())?;
+                    } else if entry.path().extension().is_some_and(|ext| ext == extension) {
+                        // Regular children of a canonical directory already have resolved paths.
+                        if kind.is_file() {
+                            self.protect_file(&entry.path())?;
+                        } else if !recursive && entry.path().is_file() {
+                            self.protect_input(&entry.path())?;
+                        }
                     }
                 }
             }
@@ -117,9 +124,8 @@ impl ArtifactPlan {
         Ok(())
     }
 
-    fn protect_from_clear(&self, input: &Path) -> Result<()> {
+    fn check_clear(&self, input: &Path) -> Result<()> {
         if let Some(directory) = &self.cleared_directory {
-            let input = self.resolve_output(input)?;
             anyhow::ensure!(
                 !input.starts_with(directory),
                 "output collision: generated directory {} would remove input {}",

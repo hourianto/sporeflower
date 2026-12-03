@@ -397,16 +397,14 @@ impl Rewrite<'_, '_> {
                     .parsed
                     .constant_pool
                     .utf8(u2(&self.tail, position + 4)?)?;
+                let mapped = descriptor(original_descriptor, self.names)?;
+                self.text_edge(position + 2, name)?;
+                self.text_edge(position + 4, &mapped)?;
                 ensure!(
-                    signatures.insert((
-                        name.to_owned(),
-                        descriptor(original_descriptor, self.names)?
-                    )),
+                    signatures.insert((name, mapped)),
                     "duplicate mapped member {}.{name}",
                     self.names.class_name(self.owner)
                 );
-                self.text_edge(position + 2, name)?;
-                self.descriptor_edge(position + 4)?;
                 position += 6;
                 position = self.attributes(
                     position,
@@ -433,18 +431,14 @@ impl Rewrite<'_, '_> {
         let count = u2(&self.tail, position)?;
         position += 2;
         for _ in 0..count {
-            let name = self
-                .parsed
-                .constant_pool
-                .utf8(u2(&self.tail, position)?)?
-                .to_owned();
+            let name = self.parsed.constant_pool.utf8(u2(&self.tail, position)?)?;
             let size = u4(&self.tail, position + 2)? as usize;
             let start = position + 6;
             let end = start
                 .checked_add(size)
                 .context("attribute length overflow")?;
             ensure!(end <= self.tail.len(), "truncated {name} attribute");
-            match name.as_str() {
+            match name {
                 "Code" => {
                     let Scope::Method(method) = scope else {
                         bail!("Code outside method")

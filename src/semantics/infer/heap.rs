@@ -11,8 +11,9 @@ const ESCAPED: u8 = 1;
 const PUBLISHED: u8 = 2;
 const OPAQUE: u8 = 4;
 
+#[derive(Default)]
 pub(super) struct Heap {
-    stores: Vec<Vec<(NodeId, NodeId)>>,
+    pub(super) stores: Vec<Vec<(NodeId, NodeId)>>,
     calls: Vec<Vec<NodeId>>,
     publication: Vec<u8>,
     local: Vec<bool>,
@@ -21,6 +22,18 @@ pub(super) struct Heap {
 
 impl Heap {
     pub(super) fn analyze(graph: &Graph, bindings: &Bindings<'_, '_>) -> Self {
+        // All other origins are external or empty, and cannot own stores or calls.
+        if !graph.nodes.iter().any(|data| match &data.op {
+            Op::Array { .. } => true,
+            Op::Call {
+                method,
+                receiver: Receiver::New,
+                ..
+            } => is_container(&method.owner),
+            _ => false,
+        }) {
+            return Self::default();
+        }
         let count = graph.nodes.len();
         // One inclusion graph represents values and array contents. The extra
         // origin `count` is external uncertainty, never a local allocation.
@@ -196,24 +209,28 @@ impl Heap {
     }
 
     pub(super) fn stores(&self, allocation: NodeId) -> &[(NodeId, NodeId)] {
-        &self.stores[allocation]
+        self.stores.get(allocation).map_or(&[], Vec::as_slice)
     }
     pub(super) fn calls(&self, allocation: NodeId) -> &[NodeId] {
-        &self.calls[allocation]
+        self.calls.get(allocation).map_or(&[], Vec::as_slice)
     }
     pub(super) fn escaped(&self, allocation: NodeId) -> bool {
-        self.publication[allocation] & ESCAPED != 0
+        self.publication
+            .get(allocation)
+            .is_some_and(|flags| flags & ESCAPED != 0)
     }
     pub(super) fn opaque(&self, allocation: NodeId) -> bool {
-        self.publication[allocation] & OPAQUE != 0
+        self.publication
+            .get(allocation)
+            .is_some_and(|flags| flags & OPAQUE != 0)
     }
     pub(super) fn is_local(&self, node: NodeId) -> bool {
-        self.local[node]
+        self.local.get(node) == Some(&true)
     }
     /// Literal enumeration needs stronger ownership than semantic propagation:
     /// even a fully annotated publication can replace elements elsewhere.
     pub(super) fn is_unpublished(&self, node: NodeId) -> bool {
-        self.unpublished[node]
+        self.unpublished.get(node) == Some(&true)
     }
 }
 
