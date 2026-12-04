@@ -277,7 +277,7 @@ fn recover_compound_updates(raw: &mut RawIr, class: &crate::classfile::ClassFile
                     continue;
                 }
                 if depth >= 32
-                    || (uses[value] != 1 && !matches!(source.kind, ValueKind::Literal(_)))
+                    || (uses[value] != 1 && !source.kind.is_plain_literal())
                     // An uninitialized object may span the target load in raw
                     // bytecode. Java cannot begin this RHS allocation before
                     // evaluating its compound lvalue and then resume it after.

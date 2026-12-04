@@ -821,9 +821,7 @@ impl ExprPlanner<'_, '_> {
             } else {
                 format!("p{slot}")
             }),
-            ValueKind::Literal(Literal::Class(ty)) => {
-                Expr::atom(self.cx.types.ty(ty)).member("class")
-            }
+            ValueKind::Literal(Literal::Class(ty)) => Expr::class_literal(self.cx.types.ty(ty)),
             ValueKind::Literal(literal) => {
                 actual.null = matches!(literal, Literal::Null);
                 if let Some(constant) = self.semantic_literal(id) {
@@ -1125,12 +1123,11 @@ impl ExprPlanner<'_, '_> {
         }
         // Keep the append sequence visible as a sequence of source operands.
         // Long chains are flat even when their bytecode receiver spine is deep.
-        let expression = Expr::concatenation(parts);
-        Ok(if concatenation.fresh_wrapper {
-            Expr::new(self.cx.types.class("java/lang/String"), vec![expression])
-        } else {
-            expression
-        })
+        Ok(Expr::concatenation(
+            parts,
+            self.cx.types.class(concatenation.constant_wrapper),
+            concatenation.constant_wrapper != "java/lang/String",
+        ))
     }
 
     fn array_initializer(
@@ -1323,10 +1320,6 @@ impl ExprPlanner<'_, '_> {
     }
 
     pub fn field(&self, field: &Member, receiver: Option<ValueId>) -> Result<Expr> {
-        Ok(self.bound_field(field, receiver)?.field())
-    }
-
-    fn bound_field(&self, field: &Member, receiver: Option<ValueId>) -> Result<Expr> {
         let program = self.cx.program;
         let declaration =
             match program.field_resolution(&field.owner, &field.name, &field.descriptor) {
@@ -1346,6 +1339,17 @@ impl ExprPlanner<'_, '_> {
                 }
                 _ => None,
             };
+        let bind = |reference: Expr| {
+            let mut access = reference.field();
+            access.facts.possible_constant_field = receiver.is_none()
+                && declaration.is_none_or(|id| {
+                    !matches!(
+                        super::fields::constant_field(program, id),
+                        super::fields::ConstantField::Nonconstant
+                    )
+                });
+            access
+        };
         let name = declaration.map_or(field.name.as_str(), |id| self.cx.types.names.field_name(id));
         if let Some(member) = self.cx.types.units.member(self.cx.types.owner)
             && member.capture.is_some()
@@ -1355,7 +1359,7 @@ impl ExprPlanner<'_, '_> {
                 .cx
                 .types
                 .class(&self.cx.program.class(member.owner).name);
-            return Ok(Expr::atom(format!("{outer}.this")));
+            return Ok(bind(Expr::atom(format!("{outer}.this"))));
         }
         // A field declared here wins inherited lookup, but a source local can
         // still shadow it. Keep the qualifier whenever either binding is unsure.
@@ -1376,7 +1380,7 @@ impl ExprPlanner<'_, '_> {
             })
             && !self.local_shadows(name)
         {
-            return Ok(Expr::atom(name));
+            return Ok(bind(Expr::atom(name)));
         }
         let owner = declaration
             .filter(|member| {
@@ -1492,7 +1496,7 @@ impl ExprPlanner<'_, '_> {
                 .get_or_insert_with(Default::default)
                 .initializer_access = Some(InitializerAccess::ConstructorRead(target));
         }
-        Ok(access)
+        Ok(bind(access))
     }
 
     /// A declaration hides fields above it, not below it. Looking through the

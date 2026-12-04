@@ -9,6 +9,145 @@ use sporeflower::{
 use std::{fs, process::Command};
 
 #[test]
+fn never_matching_optional_catch_keeps_its_runtime_dependency() {
+    use crate::common::{compile, execute};
+    use std::path::Path;
+    let work = tempfile::tempdir().unwrap();
+    let classes = work.path().join("classes");
+    let original = work.path().join("original");
+    let output = work.path().join("source");
+    let rebuilt = work.path().join("rebuilt");
+    let java = work.path().join("OptionalCatch.java");
+    fs::write(
+        &java,
+        r#"class OptionalCatch {
+        static int value(int p) {
+            try { return 1 / p; } catch (OptionalException e) { return 97; }
+        }
+    }
+    class OptionalException extends RuntimeException {}
+    class Driver {
+        public static void main(String[] args) {
+            for (int i = 1; i >= 0; i--) {
+                try { System.out.println(OptionalCatch.value(i)); }
+                catch (Throwable t) { System.out.println(t.getClass().getName()); }
+            }
+        }
+    }"#,
+    )
+    .unwrap();
+    compile(&[java], &classes, None);
+    fs::create_dir(&original).unwrap();
+    fs::copy(
+        classes.join("OptionalCatch.class"),
+        original.join("OptionalCatch.class"),
+    )
+    .unwrap();
+    let check = |root: &Path| {
+        fs::copy(classes.join("Driver.class"), root.join("Driver.class")).unwrap();
+        assert_eq!(
+            execute(root, "Driver"),
+            b"java.lang.NoClassDefFoundError\njava.lang.NoClassDefFoundError\n"
+        );
+        let cp = std::env::join_paths([root, classes.as_path()]).unwrap();
+        assert_eq!(
+            checked(
+                Command::new(crate::common::java())
+                    .args(["-Xverify:all", "-cp"])
+                    .arg(cp)
+                    .arg("Driver")
+            ),
+            b"1\njava.lang.ArithmeticException\n"
+        );
+    };
+    check(&original);
+    for flags in [&[][..], &["--preserve-bytecode"]] {
+        checked(
+            Command::new(env!("CARGO_BIN_EXE_sporeflower"))
+                .args(flags)
+                .arg("-c")
+                .arg(&classes)
+                .arg(original.join("OptionalCatch.class"))
+                .arg(&output),
+        );
+        compile(
+            &[output.join("OptionalCatch.java")],
+            &rebuilt,
+            Some(&classes),
+        );
+        check(&rebuilt);
+    }
+}
+
+#[test]
+fn shadowed_outer_catch_needs_a_matching_failure_elsewhere() {
+    use crate::common::{compile, execute, sources};
+    let work = tempfile::tempdir().unwrap();
+    let original = work.path().join("original");
+    let output = work.path().join("source");
+    let rebuilt = work.path().join("rebuilt");
+    let java = work.path().join("ReachableCatches.java");
+    fs::write(
+        &java,
+        r#"public class ReachableCatches {
+        static int calls, fail;
+        static void call(String name) {
+            calls++;
+            if (fail == 1) throw new IllegalArgumentException(name);
+        }
+        static String resolve() {
+            if (fail == 2) throw new IllegalStateException();
+            return "value";
+        }
+        static void deadOuter() {
+            try {
+                String name = "value";
+                try { call(name); }
+                catch (Exception inner) { return; }
+            } catch (Exception outer) { }
+        }
+        static void liveOuter() {
+            try {
+                String name = resolve();
+                try { call(name); }
+                catch (Exception inner) { return; }
+            } catch (Exception outer) { calls += 10; }
+        }
+        public static void main(String[] args) {
+            for (fail = 0; fail < 3; fail++) {
+                deadOuter();
+                liveOuter();
+                System.out.println(calls);
+            }
+        }
+    }"#,
+    )
+    .unwrap();
+    compile(&[java], &original, None);
+    let expected = execute(&original, "ReachableCatches");
+    assert_eq!(expected, b"2\n4\n15\n");
+    for flags in [
+        &[][..],
+        &["--preserve-bytecode"],
+        &["--no-api", "--preserve-bytecode"],
+    ] {
+        let mut cli = Command::new(env!("CARGO_BIN_EXE_sporeflower"));
+        checked(cli.args(flags).arg(&original).arg(&output));
+        let source = fs::read_to_string(output.join("ReachableCatches.java")).unwrap();
+        assert!(
+            !source.contains("Bytecode inspection used simplified Java"),
+            "{source}"
+        );
+        for (method, catches) in [("deadOuter", 1), ("liveOuter", 2)] {
+            let body = crate::common::source::method(&source, method);
+            assert_eq!(body.matches("catch (Exception").count(), catches, "{body}");
+        }
+        compile(&sources(&output), &rebuilt, None);
+        assert_eq!(execute(&rebuilt, "ReachableCatches"), expected);
+    }
+}
+
+#[test]
 fn nonthrowing_control_gaps_keep_one_owned_exception_region() {
     let work = tempfile::tempdir().unwrap();
     let original = work.path().join("original");

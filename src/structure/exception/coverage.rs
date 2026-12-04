@@ -1,9 +1,44 @@
 //! Can these additional lexical handlers change JVM dispatch at this block?
 use crate::cfg::HandlerEdge;
-use crate::cfg::dispatch::{same_dispatch, same_handler};
+use crate::cfg::dispatch::{effective_with, same_dispatch, same_handler};
 use crate::index::BlockId;
 use crate::ir::failures;
+use crate::structure::FlowGraph;
 use crate::structure::analysis::MethodAnalysis;
+
+/// A shadowed membership still marks lexical nesting if its catch can win
+/// elsewhere, including another range sharing the same handler.
+pub(in crate::structure) fn retain_live_catches(
+    analysis: &MethodAnalysis<'_>,
+    graph: &mut FlowGraph,
+) {
+    let Some(facts) = analysis.method else { return };
+    if graph.blocks.iter().all(|block| block.handlers.is_empty()) {
+        return;
+    }
+    let mut live = std::collections::BTreeSet::new();
+    for (id, block) in analysis.ir.blocks.iter_enumerated() {
+        for edge in effective_with(&block.handlers, |a, b| facts.is_subtype(a, b)) {
+            let catch = (edge.target, edge.catch_type.as_deref());
+            if !live.contains(&catch) && !admits(analysis, id, &[], std::slice::from_ref(edge)) {
+                live.insert(catch);
+            }
+        }
+    }
+    for block in &mut graph.blocks {
+        block.handlers.retain(|edge| {
+            let ty = edge.catch_type.as_deref();
+            // Verification can resolve a catch class even if no operation
+            // ever throws it. A compile-time dependency may be absent at run time.
+            live.contains(&(edge.target, ty))
+                || ty.is_some_and(|name| {
+                    !facts.can_use_platform_contract(name)
+                        || !crate::api::ApiCatalog::bundled()
+                            .is_ok_and(|api| api.baseline_java_class(name))
+                })
+        });
+    }
+}
 
 pub(in crate::structure) fn admits(
     analysis: &MethodAnalysis<'_>,
@@ -32,7 +67,14 @@ pub(in crate::structure) fn admits(
                     && !facts.is_subtype(family, ty)
             })
         };
-        unchanged_errors &= disjoint("java/lang/Error");
+        // Error and Exception are separate platform families even when the
+        // caller omitted their boot declarations.
+        unchanged_errors &= disjoint("java/lang/Error")
+            || facts.can_use_platform_contract("java/lang/Error")
+                && edge
+                    .catch_type
+                    .as_deref()
+                    .is_some_and(|ty| facts.is_subtype(ty, "java/lang/Exception"));
         unchanged_runtime &= disjoint("java/lang/RuntimeException");
     }
     if retained.next().is_some() {

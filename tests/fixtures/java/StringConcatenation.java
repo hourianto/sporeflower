@@ -20,6 +20,30 @@ public class StringConcatenation {
     static String constant() {
         return new StringBuffer().append("a").append("bc").toString();
     }
+    static String foldedNumber(int value) {
+        return new StringBuffer().append(value == 2 ? 2 : 2).toString();
+    }
+    static String foldedText(boolean choose) {
+        String text = choose ? "abc" : "abc";
+        return new StringBuilder().append(text).toString();
+    }
+    static String nestedFold(boolean choose) {
+        return new StringBuffer().append(
+            new StringBuffer().append(choose ? "x" : "x").toString()).append(2).toString();
+    }
+    static String foldedEmpty(boolean choose) {
+        String text = choose ? "" : "";
+        return new StringBuffer().append(text).toString();
+    }
+    static String guardedEmpty(boolean choose) {
+        String text = choose ? "" : "nonempty";
+        if (!choose) return "other";
+        return new StringBuilder().append(text).toString();
+    }
+    static String nestedEmpty(boolean choose) {
+        return new StringBuilder().append(
+            new StringBuffer().append(choose ? "" : "").toString()).toString();
+    }
     static String single(String value) { return new StringBuffer().append(value).toString(); }
     static String prefix(int value) { return new StringBuffer("prefix:").append(value).toString(); }
     static String stringConstructor(String value) {
@@ -103,6 +127,15 @@ public class StringConcatenation {
         System.out.println(effects);
         System.out.println(constant() == "abc");
         System.out.println(constant() == constant());
+        System.out.println(foldedNumber(2) == "2");
+        System.out.println(foldedNumber(1) == foldedNumber(2));
+        System.out.println(foldedText(true) == "abc");
+        System.out.println(foldedText(false) == foldedText(true));
+        System.out.println(nestedFold(true) == "x2");
+        System.out.println(foldedEmpty(false) == "");
+        System.out.println(foldedEmpty(false) == foldedEmpty(true));
+        System.out.println(nestedEmpty(true) == "");
+        System.out.println(guardedEmpty(true) == "");
         System.out.println(single("abc") == "abc");
         System.out.println(single(null));
         System.out.println(prefix(7));

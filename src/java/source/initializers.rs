@@ -83,7 +83,6 @@ pub(super) fn extract(expr: &ExprPlanner<'_, '_>, body: &mut Body) -> Vec<Initia
         };
         let mut local_or_write = false;
         let mut checked = false;
-        let mut nonconstant = false;
         evaluation::visit_expression(&mut operands[1], |value| {
             local_or_write |= matches!(
                 value.kind,
@@ -99,7 +98,6 @@ pub(super) fn extract(expr: &ExprPlanner<'_, '_>, body: &mut Body) -> Vec<Initia
                         .iter()
                         .any(|ty| crate::throws::is_checked(cx.program, ty))
             });
-            nonconstant |= evaluation::requires_runtime(value);
         });
         let constant_type = matches!(
             declaration.descriptor.as_str(),
@@ -107,7 +105,10 @@ pub(super) fn extract(expr: &ExprPlanner<'_, '_>, body: &mut Body) -> Vec<Initia
         );
         // A new ConstantValue would be installed before superclass initialization
         // and could be inlined by callers, unlike the original PUTSTATIC.
-        if local_or_write || checked || cx.retains_final(field) && constant_type && !nonconstant {
+        if local_or_write
+            || checked
+            || cx.retains_final(field) && constant_type && operands[1].may_be_constant()
+        {
             continue;
         }
         seen.insert(field);

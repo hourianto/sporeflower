@@ -39,7 +39,7 @@ impl<'a> MethodAnalysis<'a> {
         use crate::ir::failures::{Failure, NULL_POINTER};
         match failure {
             Failure::Runtime(ty) => runtime(ty),
-            Failure::Resolution => errors,
+            Failure::StringResolution | Failure::TypeResolution => errors,
             Failure::Unknown => true,
             Failure::Field(access) => {
                 if let Some(value) = access.receiver

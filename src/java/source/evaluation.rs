@@ -144,7 +144,11 @@ fn evaluate(expression: &mut Expr, role: Role, conditional: bool, visitor: &mut 
                 visitor.operation(Operation::Throw);
             }
         }
-        Expression::InstanceOf { value, .. } => evaluate(value, Role::Value, conditional, visitor),
+        Expression::ClassLiteral(_) => visitor.operation(Operation::Throw),
+        Expression::InstanceOf { value, .. } => {
+            evaluate(value, Role::Value, conditional, visitor);
+            visitor.operation(Operation::Throw);
+        }
         Expression::Update { target, .. } => {
             evaluate(target, Role::ReadWrite, conditional, visitor);
             write_target(target, visitor);
@@ -231,7 +235,7 @@ fn evaluate(expression: &mut Expr, role: Role, conditional: bool, visitor: &mut 
             evaluate(&mut arms[1], arm_role, true, visitor);
             evaluate(&mut arms[2], arm_role, true, visitor);
         }
-        Expression::Concatenation(parts) => {
+        Expression::Concatenation { parts, .. } => {
             // String conversion can invoke user code between operands.
             for part in parts {
                 evaluate(part, Role::Value, conditional, visitor);
@@ -294,25 +298,6 @@ pub(super) fn repeatable(value: &mut Expr) -> bool {
     let mut result = Repeatable(true);
     evaluate(value, Role::Value, false, &mut result);
     result.0
-}
-
-/// These operations cannot occur in a Java compile-time constant expression.
-/// Bound locals are emitted as ordinary mutable Java variables. A named field
-/// alone is inconclusive because its declaration can supply a ConstantValue.
-pub(super) fn requires_runtime(value: &Expr) -> bool {
-    matches!(
-        value.kind,
-        Expression::Local { .. }
-            | Expression::Assignment { .. }
-            | Expression::Update { .. }
-            | Expression::Null
-            | Expression::Invocation { .. }
-            | Expression::New { .. }
-            | Expression::NewArray { .. }
-            | Expression::ArrayInitializer { .. }
-            | Expression::Index(_)
-            | Expression::InstanceOf { .. }
-    )
 }
 
 struct LocalAccess<F>(F);

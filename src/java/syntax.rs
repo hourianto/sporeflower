@@ -17,6 +17,7 @@ pub(super) struct Expr {
 pub(super) struct ExpressionFacts {
     pub ty: Option<JvmType>,
     pub canonical_boolean: bool,
+    pub possible_constant_field: bool,
     pub integer_literal: Option<i64>,
     /// Sparse operation facts keep ordinary expression nodes compact.
     pub details: Option<Box<ExpressionDetails>>,
@@ -38,6 +39,7 @@ pub(super) enum InitializerAccess {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Expression {
     Atom(String),
+    ClassLiteral(String),
     Null,
     Integer {
         value: i64,
@@ -98,7 +100,12 @@ pub(super) enum Expression {
         compound: Option<Operator>,
     },
     Conditional(Box<[Expr; 3]>),
-    Concatenation(Vec<Expr>),
+    /// A recovered builder result. Keep its identity contract through source rewrites.
+    Concatenation {
+        parts: Vec<Expr>,
+        wrapper: String,
+        builder: bool,
+    },
     ArrayInitializer {
         head: String,
         elements: Vec<Expr>,
@@ -268,6 +275,7 @@ impl Expr {
             facts: ExpressionFacts {
                 ty,
                 canonical_boolean: canonical,
+                possible_constant_field: false,
                 integer_literal: integer,
                 details: None,
             },
@@ -360,6 +368,10 @@ impl Expr {
         Self::node(Expression::Boolean(value))
     }
 
+    pub fn class_literal(ty: String) -> Self {
+        Self::node(Expression::ClassLiteral(ty))
+    }
+
     pub fn boolean_constant(&self) -> Option<bool> {
         match &self.kind {
             Expression::Boolean(value) => Some(*value),
@@ -376,6 +388,26 @@ impl Expr {
             Expression::Atom(_) | Expression::Local { .. } => true,
             Expression::Field(value) => value.is_named_reference(),
             Expression::Member { receiver, .. } => receiver.is_named_reference(),
+            _ => false,
+        }
+    }
+
+    /// A bound name may denote a constant field. Locals are emitted without
+    /// final, and a recovered concatenation always produces a runtime expression.
+    pub fn may_be_constant(&self) -> bool {
+        match &self.kind {
+            Expression::Atom(_) | Expression::Boolean(_) | Expression::Integer { .. } => true,
+            Expression::Commented(value, _)
+            | Expression::Group(value)
+            | Expression::Prefix(_, value)
+            | Expression::Cast { value, .. } => value.may_be_constant(),
+            Expression::Field(reference) => {
+                self.facts.possible_constant_field && reference.is_named_reference()
+            }
+            Expression::Member { receiver, .. } => receiver.may_be_constant(),
+            Expression::Binary(_, parts) => parts.iter().all(Self::may_be_constant),
+            Expression::Conditional(parts) => parts.iter().all(Self::may_be_constant),
+            Expression::Logical { parts, .. } => parts.iter().all(Self::may_be_constant),
             _ => false,
         }
     }
@@ -612,8 +644,12 @@ impl Expr {
         }
     }
 
-    pub fn concatenation(parts: Vec<Self>) -> Self {
-        Self::node(Expression::Concatenation(parts))
+    pub fn concatenation(parts: Vec<Self>, wrapper: String, builder: bool) -> Self {
+        Self::node(Expression::Concatenation {
+            parts,
+            wrapper,
+            builder,
+        })
     }
 
     pub fn array_initializer(head: String, elements: Vec<Self>, nested: bool) -> Self {
@@ -633,7 +669,7 @@ impl Expr {
             Expression::Logical { and: true, .. } => 4,
             Expression::Binary(op, _) => op.precedence(),
             Expression::InstanceOf { .. } => 10,
-            Expression::Concatenation(_) => 12,
+            Expression::Concatenation { .. } => 12,
             Expression::Prefix(..)
             | Expression::Cast { .. }
             | Expression::Update { postfix: false, .. }
@@ -823,6 +859,10 @@ impl Expr {
                     value.write_at(output, 14);
                 }
             }
+            Expression::ClassLiteral(ty) => {
+                output.push_str(ty);
+                output.push_str(".class");
+            }
             Expression::InstanceOf { value, ty } => {
                 value.write_at(output, 11);
                 output.push_str(" instanceof ");
@@ -890,7 +930,19 @@ impl Expr {
                 arms[1].render_at(1),
                 arms[2].render_at(2),
             )),
-            Expression::Concatenation(parts) => {
+            Expression::Concatenation {
+                parts,
+                wrapper,
+                builder,
+            } => {
+                // Test the final operands: folding a choice or substituting a
+                // local can turn this into an interned Java constant.
+                let wrap = parts.iter().all(Self::may_be_constant);
+                if wrap {
+                    output.push_str("new ");
+                    output.push_str(wrapper);
+                    output.push('(');
+                }
                 let parts = parts
                     .iter()
                     .enumerate()
@@ -905,6 +957,9 @@ impl Expr {
                     " + "
                 };
                 output.push_str(&parts.join(separator));
+                if wrap {
+                    output.push_str(if *builder { ").toString()" } else { ")" });
+                }
             }
             Expression::ArrayInitializer {
                 head,

@@ -122,6 +122,11 @@ impl MethodIr {
 }
 
 impl ValueKind {
+    /// A literal that can be emitted at a use without scheduling its evaluation.
+    pub(super) fn is_plain_literal(&self) -> bool {
+        matches!(self, Self::Literal(_)) && !self.is_observable()
+    }
+
     /// Storage written by an embedded assignment expression.
     pub(crate) fn local_write(&self) -> Option<(LocalId, ValueId)> {
         match self {
@@ -289,6 +294,8 @@ impl ValueKind {
         matches!(
             self,
             Self::InitializeClass { .. }
+                | Self::Literal(Literal::Class(_))
+                | Self::InstanceOf { .. }
                 | Self::Field { .. }
                 | Self::Update { .. }
                 | Self::CompoundUpdate { .. }

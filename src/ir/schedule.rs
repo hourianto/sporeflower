@@ -93,7 +93,7 @@ pub(super) fn schedule(
             ValueKind::Parameter { .. }
             | ValueKind::CaughtException { .. }
             | ValueKind::Phi { .. } => true,
-            ValueKind::Literal(_) => defaults.contains_key(&id),
+            kind if kind.is_plain_literal() => defaults.contains_key(&id),
             ValueKind::Allocation { .. } => false,
             _ => {
                 uses[id] > 1
@@ -819,14 +819,15 @@ fn captures_dominate_reads(
             Visit::Join(other) => available.retain(|value| other.contains(value)),
             Visit::Value(value) => {
                 let kind = &ir.values[value].kind;
-                if matches!(
-                    kind,
-                    ValueKind::Literal(_)
-                        | ValueKind::Allocation { .. }
-                        | ValueKind::Parameter { .. }
-                        | ValueKind::CaughtException { .. }
-                        | ValueKind::Phi { .. }
-                ) {
+                if kind.is_plain_literal()
+                    || matches!(
+                        kind,
+                        ValueKind::Allocation { .. }
+                            | ValueKind::Parameter { .. }
+                            | ValueKind::CaughtException { .. }
+                            | ValueKind::Phi { .. }
+                    )
+                {
                     continue;
                 }
                 if pending.contains(&value) {
@@ -1316,11 +1317,7 @@ fn transported_defaults(
     let stores: crate::hash::HashSet<_> = raw
         .local_accesses
         .iter()
-        .filter(|access| {
-            access.store
-                && matches!(&ir.values[access.value].kind,
-                    ValueKind::Literal(literal) if !matches!(literal, Literal::Class(_)))
-        })
+        .filter(|access| access.store && ir.values[access.value].kind.is_plain_literal())
         .map(|access| (access.value, access.slot))
         .collect();
     if stores.is_empty() {

@@ -339,10 +339,15 @@ impl RegionGraph {
     }
 
     pub fn lower(
-        self,
+        mut self,
         source: Option<SourceHandlers<'_>>,
         leaf_budget: usize,
     ) -> crate::Result<StructuredMethod> {
+        // Cleanup proofs need the original lexical coverage, including
+        // handlers shadowed by a catch-all on the protected body.
+        if let Some(source) = source {
+            super::exception::coverage::retain_live_catches(source.analysis, &mut self.flow);
+        }
         let eligibility =
             super::eligibility::Eligibility::for_source(&self.flow, &self.replacements, source);
         let mut result = super::structure_graph_with_budget(&self.flow, &eligibility, leaf_budget)?;

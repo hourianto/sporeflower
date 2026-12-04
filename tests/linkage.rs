@@ -1,4 +1,4 @@
-//! Exact descriptor failures retain operand ordering and target initialization.
+//! JVM linkage failures retain handler coverage, operand ordering and target initialization.
 use crate::common::checked;
 use std::{
     fs,
@@ -25,6 +25,86 @@ fn replace(bytes: &mut [u8], old: &[u8], new: &[u8]) {
         .collect();
     assert_eq!(positions.len(), 1);
     bytes[positions[0]..positions[0] + old.len()].copy_from_slice(new);
+}
+
+#[test]
+fn optional_type_resolution_preserves_catches_and_operand_order() {
+    let work = tempfile::tempdir().unwrap();
+    let classes = work.path().join("classes");
+    let original = work.path().join("original");
+    let source = work.path().join("source");
+    let rebuilt = work.path().join("rebuilt");
+    compile(&["tests/fixtures/java/OptionalProbe.java".into()], &classes);
+    fs::create_dir(&original).unwrap();
+
+    // Exercise real POP instructions too. Neither discarded value has a Java
+    // statement-expression form, but each resolving operation must still run.
+    let mut bytes = fs::read(classes.join("OptionalProbe.class")).unwrap();
+    let class = sporeflower::classfile::ClassFile::parse(&bytes).unwrap();
+    let code = &class
+        .methods
+        .iter()
+        .find(|m| m.name == "discarded")
+        .unwrap()
+        .code
+        .as_ref()
+        .unwrap()
+        .bytes;
+    let mut popped = code.clone();
+    let instructions = sporeflower::bytecode::decode(code).unwrap();
+    let mut count = 0;
+    for pair in instructions.windows(2) {
+        if matches!(pair[0].opcode, 0x12 | 0x13 | 0xc1) {
+            assert!(matches!(code[pair[1].pc as usize], 0x3b..=0x3e | 0x4b..=0x4e));
+            popped[pair[1].pc as usize] = 0x57;
+            count += 1;
+        }
+    }
+    assert_eq!(count, 2);
+    replace(&mut bytes, code, &popped);
+    fs::write(original.join("OptionalProbe.class"), bytes).unwrap();
+    let run = |root: &Path| {
+        fs::copy(
+            classes.join("ProbeDriver.class"),
+            root.join("ProbeDriver.class"),
+        )
+        .unwrap();
+        assert_eq!(
+            crate::common::execute(root, "ProbeDriver"),
+            b"null\n-1\n-3\n-7\n"
+        );
+        let cp = std::env::join_paths([root, classes.as_path()]).unwrap();
+        assert_eq!(
+            checked(
+                Command::new(crate::common::java())
+                    .args(["-Xverify:all", "-cp"])
+                    .arg(cp)
+                    .arg("ProbeDriver")
+            )
+            .stdout,
+            b"class OptionalType\n0\n15\n15\n"
+        );
+    };
+    run(&original);
+    for preserve in [false, true] {
+        let mut decompile = Command::new(env!("CARGO_BIN_EXE_sporeflower"));
+        if preserve {
+            decompile.arg("--preserve-bytecode");
+        }
+        checked(
+            decompile
+                .arg(original.join("OptionalProbe.class"))
+                .arg(&source)
+                .arg("-c")
+                .arg(&classes),
+        );
+        crate::common::compile(
+            &[source.join("OptionalProbe.java")],
+            &rebuilt,
+            Some(&classes),
+        );
+        run(&rebuilt);
+    }
 }
 
 #[test]

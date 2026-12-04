@@ -256,9 +256,17 @@ fn logical_and_concatenation_contexts_preserve_operand_boundaries() {
         Expr::logical(true, vec![atom("a"), right]).render(),
         "a && (b || c)"
     );
-    let right = Expr::binary(Operator::Add, atom("a"), atom("b"));
+    let right = Expr::binary(
+        Operator::Add,
+        Expr::local(
+            crate::index::LocalId::from_index(0),
+            "a",
+            &crate::classfile::JvmType::Int,
+        ),
+        atom("b"),
+    );
     assert_eq!(
-        Expr::concatenation(vec![atom("\"\""), right]).render(),
+        Expr::concatenation(vec![atom("\"\""), right], "String".into(), false).render(),
         "\"\" + (a + b)"
     );
     let comparison = Expr::binary(Operator::Less, atom("a"), atom("b"));

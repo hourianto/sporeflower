@@ -18,9 +18,9 @@ pub(super) struct Part {
 pub(super) struct Concatenation {
     pub parts: Vec<Part>,
     pub empty_prefix: bool,
-    /// A constant expression would be interned by javac, while toString returns
-    /// a fresh String. Keep that observable distinction even for literal chains.
-    pub fresh_wrapper: bool,
+    /// A constant '+' needs either a fresh String or the original builder's
+    /// toString when its result could be empty.
+    pub constant_wrapper: &'static str,
 }
 
 pub(super) fn recognize(
@@ -28,6 +28,25 @@ pub(super) fn recognize(
     ir: &MethodIr,
     root: ValueId,
 ) -> Option<Concatenation> {
+    let mut chain = builder_chain(program, ir, root)?;
+    // VM implementations differ on the identity of an empty builder's text.
+    // When every part can be an empty literal, retain the original conversion
+    // even in inspection output, where a local read can still look dynamic.
+    let mut literal_choices = true;
+    for part in &chain.parts {
+        match may_have_empty_literal(program, ir, part) {
+            Some(false) => {
+                chain.constant_wrapper = STRING;
+                return Some(chain);
+            }
+            Some(true) => (),
+            None => literal_choices = false,
+        }
+    }
+    (!literal_choices).then_some(chain)
+}
+
+fn builder_chain(program: &Program<'_>, ir: &MethodIr, root: ValueId) -> Option<Concatenation> {
     let (builder, mut current) = builder_root(ir, root)?;
     if [builder, STRING]
         .into_iter()
@@ -86,13 +105,10 @@ pub(super) fn recognize(
                         ir.values[first.value].kind,
                         ValueKind::Literal(Literal::Null)
                     );
-                let fresh_wrapper = parts
-                    .iter()
-                    .all(|part| may_be_constant(program, ir, part.value, 0));
                 return Some(Concatenation {
                     parts,
                     empty_prefix,
-                    fresh_wrapper,
+                    constant_wrapper: if builder == BUFFER { BUFFER } else { BUILDER },
                 });
             }
             _ => return None,
@@ -220,39 +236,65 @@ fn string_seed(ir: &MethodIr, value: ValueId) -> Option<Part> {
     Some(Part { value: args[0], ty })
 }
 
-fn may_be_constant(program: &Program<'_>, ir: &MethodIr, value: ValueId, depth: usize) -> bool {
-    if depth > 64 || ir.values[value].local.is_some() {
-        return false;
+/// Some(true) requires an empty alternative and *only* literal-producing
+/// leaves. A call or parameter leaves a runtime choice available for '+'.
+fn may_have_empty_literal(program: &Program<'_>, ir: &MethodIr, part: &Part) -> Option<bool> {
+    if !part.ty.is_reference() {
+        return Some(false);
     }
-    match &ir.values[value].kind {
-        ValueKind::Literal(literal) => !matches!(literal, Literal::Class(_)),
-        ValueKind::Unary { value, .. }
-        | ValueKind::Cast { value, .. }
-        | ValueKind::Alias(value) => may_be_constant(program, ir, *value, depth + 1),
-        ValueKind::Binary { left, right, .. } => {
-            may_be_constant(program, ir, *left, depth + 1)
-                && may_be_constant(program, ir, *right, depth + 1)
+    let mut pending = vec![part.value];
+    let mut seen = crate::hash::HashSet::default();
+    let mut result = None;
+    while let Some(value) = pending.pop() {
+        if !seen.insert(value) {
+            continue;
         }
-        ValueKind::Select {
-            condition,
-            then_value,
-            else_value,
-        } => [condition.left, condition.right, *then_value, *else_value]
-            .into_iter()
-            .all(|value| may_be_constant(program, ir, value, depth + 1)),
-        ValueKind::Field {
-            field,
-            receiver: None,
-        } => program
-            .resolve_field(&field.owner, &field.name, &field.descriptor)
-            .is_some_and(|member| {
-                // An uncertain field can still become a Java constant in its
-                // declaring class. Keep the fresh wrapper for either outcome.
-                !matches!(
-                    super::fields::constant_field(program, member),
-                    super::fields::ConstantField::Nonconstant
-                )
-            }),
-        _ => false,
+        let empty = match &ir.values[value].kind {
+            ValueKind::Literal(Literal::String(text)) => text.is_empty(),
+            ValueKind::Literal(_) => false,
+            ValueKind::Alias(source)
+            | ValueKind::Cast { value: source, .. }
+            | ValueKind::InlineAssign { value: source, .. } => {
+                pending.push(*source);
+                continue;
+            }
+            ValueKind::Select {
+                then_value,
+                else_value,
+                ..
+            } => {
+                pending.extend([*then_value, *else_value]);
+                continue;
+            }
+            ValueKind::Phi { inputs, .. } => {
+                pending.extend(inputs.iter().map(|input| input.value));
+                continue;
+            }
+            ValueKind::Field {
+                field,
+                receiver: None,
+            } => {
+                let id = program.resolve_field(&field.owner, &field.name, &field.descriptor)?;
+                let super::fields::ConstantField::Known(index) =
+                    super::fields::constant_field(program, id)
+                else {
+                    return None;
+                };
+                program
+                    .class(id.class)
+                    .constant_pool
+                    .string_utf16(index)
+                    .ok()?
+                    .is_empty()
+            }
+            ValueKind::Call { .. } => {
+                let nested = builder_chain(program, ir, value)?;
+                pending.extend(nested.parts.into_iter().map(|part| part.value));
+                continue;
+            }
+            _ => return None,
+        };
+        *result.get_or_insert(false) |= empty;
     }
+    result
 }

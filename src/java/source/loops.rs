@@ -405,17 +405,11 @@ impl Parts {
     ) -> Result<Self> {
         let expr = binder.expr;
         let (mut condition, mut body_start) = guard(expr, body, region)?;
-        if !expr.cx.passes().fold_decisions && body_start != 0 {
-            let mut runtime_test = false;
-            super::evaluation::visit_expression(&mut condition, |value| {
-                runtime_test |= super::evaluation::requires_runtime(value)
-            });
-            if !runtime_test {
-                // A Java constant loop condition can make the body or its
-                // continuation illegal. Keep the original test as an if/break.
-                condition = Expr::boolean(true);
-                body_start = 0;
-            }
+        if !expr.cx.passes().fold_decisions && body_start != 0 && condition.may_be_constant() {
+            // A Java constant loop condition can make the body or its
+            // continuation illegal. Keep the original test as an if/break.
+            condition = Expr::boolean(true);
+            body_start = 0;
         }
         let Some(step) = source_updates::loop_step(expr, body, header, body_start, continuation)?
         else {

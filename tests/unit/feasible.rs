@@ -53,6 +53,44 @@ fn guarded() -> MethodIr {
 }
 
 #[test]
+fn dominated_integer_tests_use_the_order_established_on_each_arm() {
+    use CompareOp::*;
+    for (guard, truth, test, swap_operands, expected) in [
+        (Lt, true, Ne, false, Some(true)),
+        (Le, true, Eq, false, None),
+        (Ge, false, Le, true, Some(false)),
+        (Ne, false, Le, true, Some(true)),
+        (Ne, true, Gt, false, None),
+    ] {
+        let mut ir = guarded();
+        let Terminator::Branch {
+            condition,
+            then_target,
+            else_target,
+        } = &mut ir.blocks[B0].terminator
+        else {
+            unreachable!()
+        };
+        condition.op = guard;
+        if !truth {
+            std::mem::swap(then_target, else_target);
+        }
+        let Terminator::Branch { condition, .. } = &mut ir.blocks[B1].terminator else {
+            unreachable!()
+        };
+        condition.op = test;
+        if swap_operands {
+            std::mem::swap(&mut condition.left, &mut condition.right);
+        }
+        assert_eq!(
+            dominated_comparisons(&ir)[B1],
+            expected,
+            "{guard:?} {truth} {test:?}"
+        );
+    }
+}
+
+#[test]
 fn only_a_distinct_normal_arm_establishes_its_parameter_test() {
     let mut ir = guarded();
     assert_eq!(dominated_comparisons(&ir)[B1], Some(true));

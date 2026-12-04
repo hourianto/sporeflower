@@ -114,11 +114,22 @@ impl ApiCatalog {
     }
 
     pub(crate) fn core_platform_class(&self, name: &str) -> bool {
+        self.provided_by(name, |library| {
+            library.starts_with("cldcapi") || library.starts_with("midpapi")
+        })
+    }
+
+    /// Java boot classes present even on the minimum supported CLDC profile.
+    pub(crate) fn baseline_java_class(&self, name: &str) -> bool {
+        name.starts_with("java/")
+            && self.provided_by(name, |library| library.starts_with("cldcapi10-"))
+    }
+
+    fn provided_by(&self, name: &str, matches: impl Fn(&str) -> bool) -> bool {
         self.providers.get(name).is_some_and(|providers| {
-            providers.iter().any(|candidate| {
-                let library = self.libraries[candidate.library].name;
-                library.starts_with("cldcapi") || library.starts_with("midpapi")
-            })
+            providers
+                .iter()
+                .any(|candidate| matches(self.libraries[candidate.library].name))
         })
     }
 

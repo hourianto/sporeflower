@@ -266,13 +266,9 @@ fn dominated_comparisons(ir: &MethodIr) -> IdVec<BlockId, Option<bool>> {
                                 .handlers
                                 .iter()
                                 .any(|handler| handler.target == target)
+                            && let Some(result) = implied_comparison(op, truth, condition.op)
                         {
-                            if op == condition.op {
-                                return Some(truth);
-                            }
-                            if op.inverted() == condition.op {
-                                return Some(!truth);
-                            }
+                            return Some(result);
                         }
                     }
                 }
@@ -284,6 +280,18 @@ fn dominated_comparisons(ir: &MethodIr) -> IdVec<BlockId, Option<bool>> {
             None
         })
         .collect()
+}
+
+// JVM branches compare ints (including fcmp results) or test reference equality.
+// The latter only distinguishes Equal from the two unequal outcomes.
+fn implied_comparison(guard: CompareOp, truth: bool, test: CompareOp) -> Option<bool> {
+    use std::cmp::Ordering::{Equal, Greater, Less};
+    let mut results = [Less, Equal, Greater]
+        .into_iter()
+        .filter(|&order| guard.test(Some(order)) == truth)
+        .map(|order| test.test(Some(order)));
+    let first = results.next()?;
+    results.all(|result| result == first).then_some(first)
 }
 
 fn compare(left: &ValueKind, right: &ValueKind, op: CompareOp) -> Option<bool> {

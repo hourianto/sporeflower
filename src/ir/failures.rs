@@ -24,14 +24,16 @@ pub(crate) struct FieldAccess<'a> {
 pub(crate) enum Failure<'a> {
     Field(FieldAccess<'a>),
     Runtime(&'static str),
-    Resolution,
+    StringResolution,
+    TypeResolution,
     Unknown,
 }
 
 impl Failure<'_> {
-    /// Source recovery ignores failures confined to literal and type resolution.
+    /// Type resolution can fail with a catchable linkage error even when the
+    /// class was available to the source compiler.
     pub(crate) fn in_source(self) -> bool {
-        !matches!(self, Self::Resolution)
+        !matches!(self, Self::StringResolution)
     }
 }
 
@@ -49,8 +51,10 @@ impl BinaryOp {
 
 fn value<'a>(value: &'a Value, throws: &mut impl FnMut(Failure<'a>) -> bool) -> bool {
     match &value.kind {
-        ValueKind::Literal(Literal::String(_) | Literal::Class(_))
-        | ValueKind::InstanceOf { .. } => throws(Failure::Resolution),
+        ValueKind::Literal(Literal::String(_)) => throws(Failure::StringResolution),
+        ValueKind::Literal(Literal::Class(_)) | ValueKind::InstanceOf { .. } => {
+            throws(Failure::TypeResolution)
+        }
         ValueKind::Field { field, receiver } => throws(Failure::Field(FieldAccess {
             field,
             receiver: *receiver,
