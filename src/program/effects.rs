@@ -40,6 +40,11 @@ impl MethodFacts<'_> {
         self.program.can_use_platform_contract(name)
     }
 
+    pub(crate) fn baseline_class_resolves(self, name: &str) -> bool {
+        self.can_use_platform_contract(name)
+            && crate::api::ApiCatalog::bundled().is_ok_and(|api| api.baseline_java_class(name))
+    }
+
     pub(crate) fn complete_hierarchy(self, name: &str) -> bool {
         self.program
             .id(name)
@@ -62,21 +67,23 @@ impl MethodFacts<'_> {
                 .is_some_and(|id| self.program.field(id).access_flags & STATIC != 0)
     }
 
-    /// Can this resolved field be accessed once its receiver is known non-null?
+    /// Resolve an accessible field given a non-null receiver.
     /// A static access also requires evidence of successful class initialization.
-    pub(crate) fn field_is_ready(
+    pub(crate) fn ready_field(
         self,
         ir: &MethodIr,
         access: &crate::ir::failures::FieldAccess<'_>,
         (block, index): (BlockId, usize),
         cache: &FieldResolution,
-    ) -> bool {
+    ) -> Option<MemberId> {
         let program = self.program;
         let owner = self.method.class;
         let field = access.field;
-        let Some(class) = program.id(&field.owner) else {
-            return false;
-        };
+        // Initializing a library class does not prove the deployed SDK has
+        // the field described by its compile-time declaration.
+        let class = program
+            .id(&field.owner)
+            .filter(|&class| program.is_own(class))?;
         if access.receiver.is_none() {
             let initialized = class == owner
                 && *cache
@@ -90,19 +97,18 @@ impl MethodFacts<'_> {
                         .entry(class)
                         .or_insert_with(|| self.activated_after(ir, class))[block]
             {
-                return false;
+                return None;
             }
         } else if package(&field.owner) != package(&program.class(owner).name) {
             // Within a package, protected access cannot impose another receiver constraint.
-            return false;
+            return None;
         }
-        let Some(member) = program.declared_field(class, &field.name, &field.descriptor) else {
-            return false;
-        };
+        let member = program.declared_field(class, &field.name, &field.descriptor)?;
         let flags = program.field(member).access_flags;
-        (flags & STATIC != 0) == access.receiver.is_none()
+        ((flags & STATIC != 0) == access.receiver.is_none()
             && program.member_accessible_from(flags, class, owner)
-            && (!access.write || program.field_write_permitted(member, self.method))
+            && (!access.write || program.field_write_permitted(member, self.method)))
+        .then_some(member)
     }
 
     fn initialized_on_entry(self) -> bool {

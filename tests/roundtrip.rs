@@ -88,6 +88,12 @@ fn catch_visible_string_initializers_preserve_branch_and_loop_values() {
     let text = fs::read_to_string(source.join("CatchVisibleInitializers.java")).unwrap();
     let method = crate::common::source::method(&text, "branches");
     assert!(method.contains("= \"\""), "{method}");
+    let fallback = crate::common::source::method(&text, "fallback");
+    assert_eq!(
+        crate::common::source::word_count(fallback, "String"),
+        1,
+        "{fallback}"
+    );
     compile(&sources(&source), &rebuilt, None);
     assert_eq!(expected, execute(&rebuilt, "CatchVisibleInitializers"));
 }

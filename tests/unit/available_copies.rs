@@ -199,6 +199,52 @@ fn known_null_does_not_enter_a_non_null_loop_or_complete_a_monitor_acquisition()
 }
 
 #[test]
+fn null_tests_refine_the_current_aliases_on_both_edges_and_forget_them_at_the_join() {
+    for op in [CompareOp::Eq, CompareOp::Ne] {
+        let mut ir = fixture(vec![
+            block(
+                vec![copied()],
+                Terminator::Branch {
+                    condition: Condition {
+                        op,
+                        left: V4,
+                        right: V2,
+                    },
+                    then_target: B1,
+                    else_target: B2,
+                },
+            ),
+            block(vec![], Terminator::Goto(B3)),
+            block(vec![], Terminator::Goto(B3)),
+            block(vec![], Terminator::Return(None)),
+        ]);
+        let object = JvmType::Object("java/lang/Object".into());
+        ir.values[V2].kind = ValueKind::Literal(Literal::Null);
+        for value in [V1, V2, V4] {
+            ir.values[value].ty = object.clone();
+        }
+        for local in [L0, L1] {
+            ir.locals[local].ty = object.clone();
+        }
+        let facts = AvailableCopies::analyze(&ir);
+        let (null, non_null) = if op == CompareOp::Eq {
+            (B1, B2)
+        } else {
+            (B2, B1)
+        };
+        for local in [L0, L1] {
+            assert!(facts.reads_literal(null, 0, local, &Literal::Null));
+            assert!(facts.reads_non_null(non_null, 0, local));
+            assert_eq!(
+                facts.equals_guard_literal(B3, 0, local, &Literal::Null),
+                None
+            );
+        }
+        assert!(facts.reads_same(B3, 0, L0, L1));
+    }
+}
+
+#[test]
 fn a_join_preserves_non_nullness_when_the_reference_literal_is_no_longer_known() {
     let precise = Facts::from_iter([(L0, Content::ReferenceLiteral(0))]);
     for other in [Content::ReferenceLiteral(1), Content::NonNull(L0)] {
@@ -998,11 +1044,16 @@ fn join_refines_copy_and_literal_content_classes_in_either_predecessor_order() {
         value.ty = JvmType::Object("java/lang/Object".into());
     }
     ir.values[V6].kind = ValueKind::Literal(Literal::Null);
-    for _ in 0..2 {
+    for copy_on_null_edge in [true, false] {
         let facts = AvailableCopies::analyze(&ir);
         assert!(facts.reads_same(B3, 0, L0, L1));
-        assert!(!facts.reads_literal(B3, 0, L0, &Literal::Null));
-        assert!(!facts.reads_same(B3, 0, L0, L2));
+        // Copying a null input on one arm and storing null on the other
+        // yields null. Swapping the arms preserves the input on both.
+        assert_eq!(
+            facts.reads_literal(B3, 0, L0, &Literal::Null),
+            copy_on_null_edge
+        );
+        assert_eq!(facts.reads_same(B3, 0, L0, L2), !copy_on_null_edge);
         let first = ir.blocks[B1].clone();
         ir.blocks[B1] = ir.blocks[B2].clone();
         ir.blocks[B2] = first;

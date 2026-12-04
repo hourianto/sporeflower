@@ -59,7 +59,7 @@ struct Action {
 struct Predecessor {
     block: BlockId,
     exceptional: bool,
-    non_null: Option<LocalId>,
+    null_test: Option<(LocalId, bool)>,
 }
 
 #[derive(Clone, Default)]
@@ -91,7 +91,7 @@ impl AssignmentContents {
 
 impl AvailableCopies {
     pub(crate) fn analyze(ir: &MethodIr) -> Self {
-        analyze(ir)
+        analyze(ir, true)
     }
 
     /// `before == statements.len()` queries the state before the terminator.
@@ -122,8 +122,12 @@ impl AvailableCopies {
         local: LocalId,
         literal: &Literal,
     ) -> bool {
-        let Some(&expected) = self.literals.get(&LiteralKey::from(literal)) else {
-            return false;
+        let expected = match literal {
+            Literal::Null => Content::Null,
+            _ => match self.literals.get(&LiteralKey::from(literal)) {
+                Some(&value) => value,
+                None => return false,
+            },
         };
         self.before(block, before)
             .is_some_and(|facts| content(&facts, local) == expected)
@@ -225,7 +229,7 @@ fn assignment_rhs(ir: &MethodIr, statement: &Statement) -> Option<AssignmentRhs>
     Some(AssignmentRhs::Literal(literal))
 }
 
-fn analyze(ir: &MethodIr) -> AvailableCopies {
+fn analyze(ir: &MethodIr, refine_null_edges: bool) -> AvailableCopies {
     let mut literals = HashMap::default();
     let inline_writes = ir
         .values
@@ -306,20 +310,21 @@ fn analyze(ir: &MethodIr) -> AvailableCopies {
     let mut seeds: IdVec<BlockId, _> = vec![false; count].into();
     seeds[ir.entry] = true;
     for (source, block) in ir.blocks.iter_enumerated() {
+        let null_test = non_null_edge(ir, &block.terminator);
         for target in block.terminator.successors() {
             predecessors[target].push(Predecessor {
                 block: source,
                 exceptional: false,
-                non_null: non_null_edge(ir, &block.terminator)
-                    .filter(|&(edge, _)| edge == target)
-                    .map(|(_, local)| local),
+                null_test: null_test
+                    .filter(|(non_null, _)| refine_null_edges || target == *non_null)
+                    .map(|(non_null, local)| (local, target == non_null)),
             });
         }
         for handler in crate::cfg::dispatch::effective(&block.handlers) {
             predecessors[handler.target].push(Predecessor {
                 block: source,
                 exceptional: true,
-                non_null: None,
+                null_test: None,
             });
         }
     }
@@ -443,9 +448,9 @@ pub(super) fn eliminate_after_coalescing(raw: &mut super::lift::RawIr) {
     eliminate_repeated(raw, true);
 }
 
-fn eliminate_repeated(raw: &mut super::lift::RawIr, literals: bool) {
+fn eliminate_repeated(raw: &mut super::lift::RawIr, after_coalescing: bool) {
     let removable = |ir: &MethodIr, statement: &Statement| {
-        if literals {
+        if after_coalescing {
             has_assignment_contents(ir, statement)
         } else {
             copy(ir, statement, false).is_some()
@@ -459,7 +464,9 @@ fn eliminate_repeated(raw: &mut super::lift::RawIr, literals: bool) {
     }) {
         return;
     }
-    let analysis = AvailableCopies::analyze(&raw.ir);
+    // A null edge temporarily equates otherwise distinct locals. Preserve
+    // those copies as evidence for coalescing before eliminating their stores.
+    let analysis = analyze(&raw.ir, after_coalescing);
     for (block, actions) in analysis.actions.iter_enumerated() {
         let Some(mut facts) = analysis.entries[block].clone() else {
             continue;
@@ -690,9 +697,9 @@ fn incoming(
             &completion.normal
         };
         if let Some(facts) = facts {
-            if let Some(local) = predecessor.non_null {
+            if let Some((local, non_null)) = predecessor.null_test {
                 let mut edge = facts.clone();
-                if prove_non_null(&mut edge, local) {
+                if refine_nullness(&mut edge, local, non_null) {
                     meet(&mut result, &edge);
                 }
             } else {
@@ -769,21 +776,25 @@ fn exceptional_transfer(
     }
 }
 
-// A known null cannot complete an acquisition or take the non-null edge.
-// Do not seed a loop with facts from that impossible normal completion.
-fn prove_non_null(facts: &mut Rc<Facts>, local: LocalId) -> bool {
-    if content(facts, local) == Content::Null {
-        return false;
-    }
-    if let Content::Local(root) = content(facts, local) {
-        let facts = Rc::make_mut(facts);
-        for value in facts.values_mut() {
-            if *value == Content::Local(root) {
-                *value = Content::NonNull(root);
-            }
+// A branch refines every snapshot of the tested value. An impossible edge
+// contributes no facts, including when it would otherwise seed a loop.
+fn refine_nullness(facts: &mut Rc<Facts>, local: LocalId, non_null: bool) -> bool {
+    let previous = content(facts, local);
+    let Content::Local(root) = previous else {
+        return previous.is_non_null() == non_null;
+    };
+    let refined = if non_null {
+        Content::NonNull(root)
+    } else {
+        Content::Null
+    };
+    let facts = Rc::make_mut(facts);
+    for value in facts.values_mut() {
+        if *value == previous {
+            *value = refined;
         }
-        facts.insert(root, Content::NonNull(root));
     }
+    facts.insert(root, refined);
     true
 }
 
@@ -793,7 +804,7 @@ fn transfer(facts: &mut Rc<Facts>, action: Action) -> bool {
         // Successful acquisition proves non-null for the current content and
         // all its copies. A later reassignment uses the ordinary kill rules.
         ActionKind::Acquired => {
-            return prove_non_null(facts, written);
+            return refine_nullness(facts, written, true);
         }
         ActionKind::Copy(source) => Some(content(facts, source)),
         ActionKind::Literal(literal) => Some(literal),

@@ -91,6 +91,18 @@ public class CatchVisibleInitializers {
         return first + "/" + second + "/" + (first == second);
     }
 
+    static String fallback() {
+        String result = "";
+        try {
+            if (result == null || result.equals("null") || result.equals("")) result = replacement("null");
+            if (result == null || result.equals("null") || result.equals("")) result = replacement("");
+            if (result == null || result.equals("null") || result.equals("")) result = replacement("last");
+        } catch (RuntimeException expected) {
+            return result == null ? "" : result;
+        }
+        return result == null ? "" : result;
+    }
+
     static String pair(String before, String after) {
         return before + "/" + after + "/" + (before == after);
     }
@@ -124,6 +136,8 @@ public class CatchVisibleInitializers {
             System.out.println(sharedBindings() + ":" + calls);
             calls = 0;
             System.out.println(retainedValue() + ":" + calls);
+            calls = 0;
+            System.out.println(fallback() + ":" + calls);
         }
     }
 }

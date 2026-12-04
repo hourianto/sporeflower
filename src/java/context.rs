@@ -268,6 +268,7 @@ impl<'a, 'b> EmissionContext<'a, 'b> {
             cx: self,
             ir,
             member,
+            field_resolution: Default::default(),
             booleans: Default::default(),
             semantics: Default::default(),
             shared_semantics: None,

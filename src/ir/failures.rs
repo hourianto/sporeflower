@@ -25,7 +25,7 @@ pub(crate) enum Failure<'a> {
     Field(FieldAccess<'a>),
     Runtime(&'static str),
     StringResolution,
-    TypeResolution,
+    TypeResolution(&'a JvmType),
     Unknown,
 }
 
@@ -52,8 +52,8 @@ impl BinaryOp {
 fn value<'a>(value: &'a Value, throws: &mut impl FnMut(Failure<'a>) -> bool) -> bool {
     match &value.kind {
         ValueKind::Literal(Literal::String(_)) => throws(Failure::StringResolution),
-        ValueKind::Literal(Literal::Class(_)) | ValueKind::InstanceOf { .. } => {
-            throws(Failure::TypeResolution)
+        ValueKind::Literal(Literal::Class(ty)) | ValueKind::InstanceOf { ty, .. } => {
+            throws(Failure::TypeResolution(ty))
         }
         ValueKind::Field { field, receiver } => throws(Failure::Field(FieldAccess {
             field,

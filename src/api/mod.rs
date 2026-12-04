@@ -114,22 +114,27 @@ impl ApiCatalog {
     }
 
     pub(crate) fn core_platform_class(&self, name: &str) -> bool {
-        self.provided_by(name, |library| {
+        self.provided_by(name, |library, _| {
             library.starts_with("cldcapi") || library.starts_with("midpapi")
         })
     }
 
-    /// Java boot classes present even on the minimum supported CLDC profile.
+    /// Public Java boot classes present even on the minimum supported CLDC profile.
     pub(crate) fn baseline_java_class(&self, name: &str) -> bool {
         name.starts_with("java/")
-            && self.provided_by(name, |library| library.starts_with("cldcapi10-"))
+            && self.provided_by(name, |library, class| {
+                library.starts_with("cldcapi10-") && class.access & crate::classfile::PUBLIC != 0
+            })
     }
 
-    fn provided_by(&self, name: &str, matches: impl Fn(&str) -> bool) -> bool {
+    fn provided_by(&self, name: &str, matches: impl Fn(&str, &Definition) -> bool) -> bool {
         self.providers.get(name).is_some_and(|providers| {
-            providers
-                .iter()
-                .any(|candidate| matches(self.libraries[candidate.library].name))
+            providers.iter().any(|&candidate| {
+                matches(
+                    self.libraries[candidate.library].name,
+                    self.definition(candidate),
+                )
+            })
         })
     }
 

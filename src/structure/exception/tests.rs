@@ -133,6 +133,44 @@ fn harmless_catch_prefixes_do_not_change_shared_handler_nesting() {
 }
 
 #[test]
+fn an_empty_catch_can_rejoin_its_enclosing_loop_before_an_unprotected_exit() {
+    // The empty B2 catch and normal flow meet at B1. A loop there can retry
+    // protected work, but a straight exit leads only to the unprotected tail.
+    let mut graph = shared_catches(false, 1);
+    graph.blocks[B2].end = FlowEnd::Goto(B1);
+    graph.blocks[B2].may_throw = false;
+    let tail = graph.blocks.push(graph.blocks[B1].clone());
+    graph.blocks[tail].may_throw = true;
+    let retry = graph.blocks.push(graph.blocks[B1].clone());
+    graph.blocks[retry].end = FlowEnd::Goto(B1);
+    graph.blocks[retry].may_throw = true;
+    graph.blocks[retry].handlers = graph.blocks[B2].handlers.clone();
+    for (outer_layers, loops, expected) in [(0, true, 0), (1, false, 0), (1, true, 1)] {
+        graph.blocks[B1].end = if loops {
+            FlowEnd::Branch {
+                then_target: retry,
+                else_target: tail,
+            }
+        } else {
+            FlowEnd::Goto(tail)
+        };
+        graph.blocks[B1].handlers = graph.blocks[B2].handlers[..outer_layers].to_vec();
+        let live = reachability_with_handlers(&graph);
+        let ownership = region_ownership(&graph, &live);
+        assert_eq!(
+            catch_outer_coverage(
+                &graph,
+                &ownership,
+                B2,
+                &graph.blocks[B0].handlers,
+                &mut |_, _, _| false
+            ),
+            expected
+        );
+    }
+}
+
+#[test]
 fn an_exclusively_owned_inner_catch_retains_its_outer_scope() {
     for prefix in [false, true] {
         let mut graph = shared_catches(prefix, 1);

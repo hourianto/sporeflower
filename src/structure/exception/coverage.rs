@@ -31,11 +31,7 @@ pub(in crate::structure) fn retain_live_catches(
             // Verification can resolve a catch class even if no operation
             // ever throws it. A compile-time dependency may be absent at run time.
             live.contains(&(edge.target, ty))
-                || ty.is_some_and(|name| {
-                    !facts.can_use_platform_contract(name)
-                        || !crate::api::ApiCatalog::bundled()
-                            .is_ok_and(|api| api.baseline_java_class(name))
-                })
+                || ty.is_some_and(|name| !facts.baseline_class_resolves(name))
         });
     }
 }

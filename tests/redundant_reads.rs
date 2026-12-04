@@ -15,6 +15,13 @@ fn discarded_reads_keep_first_access_effects_and_release_source_expressions() {
     let expected = execute(&original, "DiscardedReads");
     decompile(&original, &output);
     let emitted = fs::read_to_string(output.join("DiscardedReads.java")).unwrap();
+    let guards = source::method(&emitted, "guards");
+    assert!(!guards.contains("ordinary"), "{guards}");
+    assert!(guards.contains("ReadHolder.VALUE"), "{guards}");
+    assert!(
+        guards.contains("signal") && guards.contains("[0]"),
+        "{guards}"
+    );
     let joined = source::method(&emitted, "joined");
     assert!(!joined.contains("StringBuffer"), "{joined}");
     assert_eq!(joined.matches("ReadHolder.VALUE").count(), 2, "{joined}");
@@ -140,5 +147,86 @@ fn inspection_retains_original_decisions_reads_and_slot_bindings() {
                 assert_eq!(execute(&legacy, "BytecodeInspection"), expected);
             }
         }
+    }
+}
+
+#[test]
+fn sdk_field_guards_and_handlers_preserve_linkage_after_initialization() {
+    use crate::common::checked;
+    use std::process::Command;
+
+    let work = tempfile::tempdir().unwrap();
+    let sdk = work.path().join("sdk");
+    let original = work.path().join("original");
+    let source = work.path().join("source");
+    let rebuilt = work.path().join("rebuilt");
+    let older = work.path().join("older-sdk");
+    let declaration = work.path().join("Sdk.java");
+    let probe = work.path().join("FieldProbe.java");
+    fs::write(
+        &declaration,
+        "public class Sdk { public static Object field; public static void touch() {} }",
+    )
+    .unwrap();
+    compile(std::slice::from_ref(&declaration), &sdk, None);
+    fs::write(
+        &probe,
+        r#"public class FieldProbe {
+            static int read(int n) {
+                Sdk.touch();
+                if (n > 0 && Sdk.field != null && n == 0) return 1;
+                return 0;
+            }
+
+            static int caught() {
+                Sdk.touch();
+                try { return Sdk.field == null ? 2 : 3; }
+                catch (Error e) { return 4; }
+            }
+
+            public static void main(String[] args) {
+                try { System.out.println(read(1)); }
+                catch (NoSuchFieldError e) { System.out.println("missing"); }
+                System.out.println(caught());
+            }
+        }"#,
+    )
+    .unwrap();
+    compile(&[probe], &original, Some(&sdk));
+    fs::write(
+        &declaration,
+        "public class Sdk { public static void touch() {} }",
+    )
+    .unwrap();
+    compile(&[declaration], &older, None);
+
+    let check = |root: &std::path::Path| {
+        for (library, expected) in [(&sdk, b"0\n2\n".as_slice()), (&older, b"missing\n4\n")] {
+            let classpath = std::env::join_paths([root, library]).unwrap();
+            let output = checked(
+                Command::new(crate::common::java())
+                    .args(["-Xverify:all", "-cp"])
+                    .arg(classpath)
+                    .arg("FieldProbe"),
+            );
+            assert_eq!(output.stdout, expected);
+        }
+    };
+    check(&original);
+    for preserve in [false, true] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_sporeflower"));
+        if preserve {
+            command.arg("--preserve-bytecode");
+        }
+        checked(
+            command
+                .arg(&original)
+                .arg(&source)
+                .arg("--no-api")
+                .arg("-c")
+                .arg(&sdk),
+        );
+        compile(&sources(&source), &rebuilt, Some(&sdk));
+        check(&rebuilt);
     }
 }

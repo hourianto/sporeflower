@@ -435,6 +435,26 @@ public class FinallyFlow implements Runnable {
         catch (java.io.IOException saved) { return 2; }
         finally { try { close(mode); } catch (java.io.IOException ignored) {} }
     }
+    private static java.io.InputStream open(java.io.InputStream input) { return input; }
+    public static int readPair(java.io.InputStream connection, java.io.InputStream next) {
+        java.io.InputStream first = null, second = null;
+        try {
+            first = open(connection);
+            if (first == null) return -1;
+            second = open(next);
+            if (second == null) return -2;
+            return first.read() + second.read();
+        } catch (java.io.IOException failed) {
+            return -3;
+        } finally {
+            if (second != null) {
+                try { second.close(); } catch (java.io.IOException ignored) {}
+            }
+            if (first != null) {
+                try { first.close(); } catch (java.io.IOException ignored) {}
+            }
+        }
+    }
     private static void catchStep(int mode) { if ((mode & 4) != 0) throw bodyFailure; trace++; }
     public static int catchThrows(int mode) {
         try { body(mode); return 1; }
@@ -491,6 +511,17 @@ public class FinallyFlow implements Runnable {
     for class in &mut classes {
         for method in &mut class.methods {
             method.exceptions.clear();
+            // A legacy optimizer skipped the unopened second resource on
+            // the first early return, while retaining the first resource's
+            // null test. The unmodified javac class supplies the oracle.
+            if method.name == "readPair" {
+                let code = &mut method.code.as_mut().unwrap().bytes;
+                let instructions = sporeflower::bytecode::decode(code).unwrap();
+                let branch = instructions.iter().find(|i| i.opcode == 0xc6).unwrap();
+                let load = branch.pc as usize - 1;
+                assert_eq!(code[load], 0x2d); // aload_3: second
+                code[load..load + 2].copy_from_slice(&[0x00, 0xa7]); // nop; goto
+            }
         }
     }
     let api = ApiCatalog::bundled()
@@ -549,6 +580,22 @@ public class FinallyFlow implements Runnable {
         );
         if class.name == "FinallyFlow" {
             assert!(output.source.contains("finally {"), "{}", output.source);
+            let inspection = sporeflower::java::decompile_class(
+                &program,
+                &names,
+                index,
+                &sporeflower::java::JavaOptions {
+                    preserve_bytecode: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            for source in [&output.source, &inspection.source] {
+                let read_pair = source.split_once("int readPair(").unwrap().1;
+                let body = read_pair.split("\n    }").next().unwrap();
+                assert!(body.contains("finally {"), "{body}");
+                assert_eq!(body.matches(".close();").count(), 2, "{body}");
+            }
         }
         let path = rebuilt.join(format!("{}.java", names.class_name(index)));
         fs::write(&path, output.source).unwrap();
@@ -573,8 +620,34 @@ public class FinallyFlow implements Runnable {
         );
     }
     let driver = r#"
+import java.io.IOException;
+import java.io.InputStream;
 public class FinallyDriver {
+    static InputStream stream(final int id, final boolean failRead) {
+        return new InputStream() {
+            public int read() throws IOException {
+                if (failRead) throw new IOException();
+                return id;
+            }
+            public void close() throws IOException {
+                FinallyFlow.trace = 10 * FinallyFlow.trace + id;
+                throw new IOException();
+            }
+        };
+    }
+    static void checkPair(InputStream first, InputStream second, int expected, int closes) {
+        FinallyFlow.trace = 0;
+        if (FinallyFlow.readPair(first, second) != expected || FinallyFlow.trace != closes)
+            throw new Error("pair cleanup");
+    }
     public static void main(String[] ignored) {
+        InputStream first = stream(1, false), second = stream(2, false);
+        checkPair(null, second, -1, 0);
+        checkPair(first, null, -2, 1);
+        checkPair(first, second, 3, 21);
+        checkPair(first, first, 2, 11);
+        checkPair(stream(1, true), second, -3, 21);
+        checkPair(first, stream(2, true), -3, 21);
         Throwable[] values = {null, new java.io.IOException("checked"), new RuntimeException("runtime"), new Error("error")};
         for (int i=0; i<values.length; i++) for (int fail=0; fail<2; fail++) for(int route=0;route<2;route++) {
             FinallyFlow.payload=values[i]; FinallyFlow.cleanups=0;

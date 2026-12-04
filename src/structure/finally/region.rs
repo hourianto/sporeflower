@@ -519,7 +519,10 @@ fn match_copy(
             // Query the canonical cleanup's reads at this normal copy's entry,
             // never at the exceptional handler entry. Reintroduced tests must be
             // effect-free and retain those contents throughout the matched copy.
-            for canonical in [true, false] {
+            // Advance a known guard in the copy first. Folding the template's
+            // last guard can reach its end, leaving the copy at an unconsumed
+            // test instead of the return that follows cleanup.
+            for canonical in [false, true] {
                 let point = if canonical { a } else { b };
                 let context = if canonical { start } else { b };
                 if specialize
@@ -1015,6 +1018,18 @@ fn plan_scope(
         }
         let block = &graph.blocks[node];
         let protected = protected_handlers(&block.handlers, c.handler);
+        // Keep covered operations as lexical witnesses. Across a genuine gap,
+        // resolving a public boot class cannot introduce a new cleanup path.
+        let uncovered_failure = |failure: crate::ir::failures::Failure<'_>| match failure {
+            crate::ir::failures::Failure::TypeResolution(ty) if block.handlers.is_empty() => {
+                ty.object_name().is_some_and(|name| {
+                    !proof
+                        .method
+                        .is_some_and(|facts| facts.baseline_class_resolves(name))
+                })
+            }
+            _ => failure.in_source(),
+        };
         if let Some(completions) = regions.normal_completions(node) {
             // A logical graph exit can be matched with its normal cleanup.
             // A return already enclosed in an opaque child has no such edge;
@@ -1040,9 +1055,13 @@ fn plan_scope(
                 cut = Some((index, Rc::clone(copy)));
                 break;
             }
-            if index < ir.blocks[node].statements.len()
-                && crate::structure::statement_may_throw(ir, &ir.blocks[node].statements[index])
-                && protected.is_none()
+            if protected.is_none()
+                && index < ir.blocks[node].statements.len()
+                && crate::ir::failures::statement(
+                    ir,
+                    &ir.blocks[node].statements[index],
+                    uncovered_failure,
+                )
             {
                 return None;
             }
@@ -1055,11 +1074,12 @@ fn plan_scope(
             }
             // Effects in a retained prefix still dispatch through the original
             // typed catches before reaching this finally.
-            if ir.blocks[node].statements[..index]
-                .iter()
-                .any(|s| crate::structure::statement_may_throw(ir, s))
+            if let Some(handlers) = protected
+                && ir.blocks[node].statements[..index]
+                    .iter()
+                    .any(|s| crate::structure::statement_may_throw(ir, s))
             {
-                pending.extend(protected?.iter().map(|handler| handler.target));
+                pending.extend(handlers.iter().map(|handler| handler.target));
             }
             copies.insert(node, (index, copy));
             continue;
@@ -1068,7 +1088,17 @@ fn plan_scope(
             return None;
         }
         if block.may_throw {
-            pending.extend(protected?.iter().map(|handler| handler.target));
+            if let Some(handlers) = protected {
+                pending.extend(handlers.iter().map(|handler| handler.target));
+            } else if regions.replacements.contains_key(&node)
+                || crate::ir::failures::terminator(
+                    ir,
+                    &ir.blocks[node].terminator,
+                    uncovered_failure,
+                )
+            {
+                return None;
+            }
         }
         match block.end {
             FlowEnd::Return | FlowEnd::Unreachable => return None,

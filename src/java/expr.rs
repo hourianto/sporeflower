@@ -65,6 +65,7 @@ pub struct ExprPlanner<'a, 'b> {
     pub cx: &'a super::context::EmissionContext<'a, 'b>,
     pub ir: &'a MethodIr,
     pub member: Option<MemberId>,
+    pub(super) field_resolution: crate::program::FieldResolution,
     pub(super) booleans: std::cell::OnceCell<crate::ir::type_facts::CanonicalBooleans>,
     pub(super) semantics: std::cell::OnceCell<Option<crate::semantics::Analysis>>,
     pub(super) shared_semantics:
@@ -1981,13 +1982,7 @@ impl ExprPlanner<'_, '_> {
                 Predicate::Select { condition, yes, no } => {
                     if planner.cx.passes().fold_decisions
                         && super::source::same_local_predicate(planner.ir, yes, no)
-                        && condition.heads().into_iter().all(|head| {
-                            planner.ir.blocks[head]
-                                .terminator
-                                .operands()
-                                .into_iter()
-                                .all(|value| super::source::discardable(planner, value))
-                        })
+                        && super::source::discardable(planner, condition)
                     {
                         return plan(planner, yes, negated, as_value);
                     }

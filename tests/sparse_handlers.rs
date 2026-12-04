@@ -366,3 +366,125 @@ fn trimmed_inner_catch_keeps_the_dispatch_of_its_field_write() {
         }
     }
 }
+
+#[test]
+fn a_type_test_outside_the_catch_all_allows_shared_cleanup_only_if_its_target_resolves() {
+    let work = tempfile::tempdir().unwrap();
+    let file = work.path().join("TypeTestCleanup.java");
+    fs::write(
+        &file,
+        r#"class TypeTestCleanup {
+            static native void action();
+            static native void clean();
+            static boolean probe(Object value) {
+                boolean result = false;
+                try { action(); }
+                catch (Exception e) { result = value instanceof java.io.UnsupportedEncodingException; }
+                finally { clean(); }
+                return result;
+            }
+            static boolean covered(Object value) {
+                boolean result = false;
+                try { action(); }
+                catch (Throwable e) { result = value instanceof java.io.UnsupportedEncodingException; }
+                finally { clean(); }
+                return result;
+            }
+            static boolean element(Object[] values) {
+                boolean result = false;
+                try { action(); }
+                catch (Exception e) { result = values[0] instanceof java.io.UnsupportedEncodingException; }
+                finally { clean(); }
+                return result;
+            }
+        }"#,
+    )
+    .unwrap();
+    crate::common::compile(&[file], work.path(), None);
+    let mut class =
+        ClassFile::parse(&fs::read(work.path().join("TypeTestCleanup.class")).unwrap()).unwrap();
+    for probe in class
+        .methods
+        .iter_mut()
+        .filter(|m| m.name == "probe" || m.name == "element")
+    {
+        let code = probe.code.as_mut().unwrap();
+        let test = bytecode::decode(&code.bytes)
+            .unwrap()
+            .into_iter()
+            .find(|i| i.opcode == 0xc1)
+            .unwrap()
+            .pc;
+        // The original handler skips cleanup if evaluating the operand or
+        // resolving the target fails, as in UC Browser 8.2.
+        let initial = code.exception_table.len();
+        code.exception_table
+            .retain(|h| h.catch_type.is_some() || !(h.start_pc..h.end_pc).contains(&test));
+        assert_eq!(code.exception_table.len() + 1, initial);
+    }
+    const CORE: &str = "java/io/UnsupportedEncodingException";
+    for (target, guaranteed) in [
+        (CORE, true),
+        ("[Ljava/io/UnsupportedEncodingException;", true),
+        ("[[Ljavax/microedition/io/SocketConnection;", false),
+        ("[[I", true),
+    ] {
+        let mut class = class.clone();
+        for constant in &mut class.constant_pool.entries {
+            if let sporeflower::classfile::Constant::Utf8(name) = constant
+                && name == CORE
+            {
+                target.clone_into(name);
+            }
+        }
+        let classes = [class];
+        let api = ApiCatalog::bundled()
+            .unwrap()
+            .select(&classes, &Default::default())
+            .unwrap();
+        // Explicit classpath replacements can differ on the device.
+        let replacement: Vec<_> = api
+            .classes
+            .iter()
+            .filter(|c| c.name == CORE)
+            .cloned()
+            .collect();
+        for override_target in [false, true] {
+            let libraries = sporeflower::program::Libraries {
+                explicit: if override_target { &replacement } else { &[] },
+                bundled: &api.classes,
+            };
+            let shared = guaranteed && !(override_target && target.contains(CORE));
+            let program = Program::new(&classes, libraries).unwrap();
+            let names = NamePlan::build(&program, &Default::default()).unwrap();
+            for preserve_bytecode in [false, true] {
+                let options = sporeflower::java::JavaOptions {
+                    preserve_bytecode,
+                    ..Default::default()
+                };
+                let out =
+                    sporeflower::java::decompile_class(&program, &names, 0, &options).unwrap();
+                assert_eq!(out.failed_methods, 0, "{:?}", out.diagnostics);
+                let body = crate::common::source::method(&out.source, "probe");
+                assert!(body.contains("instanceof "), "{body}");
+                assert_eq!(
+                    body.matches(".clean();").count() == 1,
+                    shared,
+                    "{target}: {body}"
+                );
+                assert_eq!(body.contains("finally {"), shared, "{target}: {body}");
+                // The catch-all's only unshadowed edge protects the type test.
+                // Keep that lexical witness even when its class is guaranteed.
+                let covered = crate::common::source::method(&out.source, "covered");
+                assert!(covered.contains("finally {"), "{target}: {covered}");
+                assert_eq!(
+                    covered.matches(".clean();").count(),
+                    1,
+                    "{target}: {covered}"
+                );
+                let element = crate::common::source::method(&out.source, "element");
+                assert!(!element.contains("finally {"), "{element}");
+            }
+        }
+    }
+}

@@ -152,6 +152,19 @@ fn copied_cleanup_preserves_literal_contents_and_continuation_assignments() {
         sporeflower::java::decompile_class(&program, &names, 0, &Default::default()).unwrap();
     assert_eq!(output.failed_methods, 0, "{:?}", output.diagnostics);
     assert!(!output.source.contains("$dispatch"), "{}", output.source);
+    let nullable_exit = output
+        .source
+        .split(" int nullableExit() {")
+        .nth(1)
+        .unwrap()
+        .split("\n    }")
+        .next()
+        .unwrap();
+    assert!(nullable_exit.contains("finally {"), "{nullable_exit}");
+    assert_eq!(
+        nullable_exit.matches("CleanupContents.finish();").count(),
+        1
+    );
     let source = rebuilt.join("CleanupContents.java");
     fs::write(&source, &output.source).unwrap();
     checked(

@@ -39,7 +39,7 @@ impl<'a> MethodAnalysis<'a> {
         use crate::ir::failures::{Failure, NULL_POINTER};
         match failure {
             Failure::Runtime(ty) => runtime(ty),
-            Failure::StringResolution | Failure::TypeResolution => errors,
+            Failure::StringResolution | Failure::TypeResolution(_) => errors,
             Failure::Unknown => true,
             Failure::Field(access) => {
                 if let Some(value) = access.receiver
@@ -57,7 +57,9 @@ impl<'a> MethodAnalysis<'a> {
                 // A foreign static may run its initializer. Keep its effects
                 // unknown until a successful active use is established.
                 (errors || access.receiver.is_none() && !method.own_declared_static(access.field))
-                    && !method.field_is_ready(self.ir, &access, point, &self.fields)
+                    && method
+                        .ready_field(self.ir, &access, point, &self.fields)
+                        .is_none()
             }
         }
     }

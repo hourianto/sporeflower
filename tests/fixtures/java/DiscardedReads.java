@@ -1,5 +1,16 @@
 public class DiscardedReads {
     static int calls;
+    static Object ordinary;
+    static volatile Object signal;
+
+    static void guards(int n, int[] values) {
+        if (n > 0) {
+            if (ordinary != null && n == 0) calls++;
+            if (signal != null && n == 0) calls++;
+            if (ReadHolder.VALUE != null && n == 0) calls++;
+            if (values[0] != 0 && n == 0) calls++;
+        }
+    }
 
     static String joined() {
         return new StringBuffer()
@@ -59,6 +70,8 @@ public class DiscardedReads {
     }
 
     public static void main(String[] args) {
+        try { guards(1, null); }
+        catch (NullPointerException expected) { System.out.println("array guard"); }
         System.out.println(joined());
         String[] strings = array();
         System.out.println(strings[0] + ":" + strings[1]);

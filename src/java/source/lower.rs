@@ -201,10 +201,19 @@ impl Lowerer<'_, '_, '_> {
                         returns_void && !lowerer.bare_void_return(input),
                     )
                 };
+                let yes = arm(self, then_body)?;
+                let no = arm(self, else_body)?;
+                if yes.is_empty()
+                    && no.is_empty()
+                    && self.expr.cx.passes().fold_decisions
+                    && super::discardable(self.expr, condition)
+                {
+                    return Ok(Vec::new());
+                }
                 let mut statement = Source::If {
                     condition: self.expr.predicate(condition, false, false)?,
-                    yes: arm(self, then_body)?,
-                    no: arm(self, else_body)?,
+                    yes,
+                    no,
                 };
                 if !self.expr.cx.passes().simplify_bindings {
                     // Inspection keeps every test and selected effect. The

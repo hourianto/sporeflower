@@ -453,6 +453,7 @@ fn catch_outer_coverage(
     if witnessed.is_some_and(|width| width >= common) {
         return common;
     }
+    let at_entry = shared_suffix(&graph.blocks[entry].handlers);
     let mut frontier_suffix = None;
     // Empty catches often contain only an exception binding and a goto. Their
     // source outer range has no throwing instruction from which to retain a
@@ -463,21 +464,25 @@ fn catch_outer_coverage(
             continue;
         }
         let block = &graph.blocks[node];
-        if block.may_throw {
-            frontier_suffix = Some(
-                frontier_suffix
-                    .unwrap_or(handlers.len())
-                    .min(shared_suffix(&block.handlers)),
-            );
+        let suffix = shared_suffix(&block.handlers);
+        // A pure loop header can still carry the catch's enclosing table.
+        // Following its exits first would also count work past the outer try.
+        if block.may_throw
+            || witnessed.is_none()
+                && suffix != 0
+                && suffix == at_entry
+                && ownership.predecessors[node]
+                    .iter()
+                    .any(|&pred| ownership.dom.dominates(node, pred))
+        {
+            frontier_suffix = Some(frontier_suffix.unwrap_or(handlers.len()).min(suffix));
         } else {
             frontiers.extend(block.end.successors());
         }
     }
     // The first handler belongs to this catch even if the continuation retries
     // the same protected range. At least that one layer must be consumed.
-    let evidence = witnessed
-        .max(frontier_suffix)
-        .unwrap_or_else(|| shared_suffix(&graph.blocks[entry].handlers));
+    let evidence = witnessed.max(frontier_suffix).unwrap_or(at_entry);
     common.min(evidence).min(handlers.len().saturating_sub(1))
 }
 

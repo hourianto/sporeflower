@@ -1,30 +1,17 @@
 //! Pure predicate identity checks; source lowering carries no dataflow state.
-use crate::classfile::{STATIC, VOLATILE};
+use crate::classfile::VOLATILE;
 use crate::ir::{
     BlockId, CompareOp, Condition, Literal, LocalId, MethodIr, Terminator, ValueId, ValueKind,
     scheduled,
 };
+use crate::java::expr::ExprPlanner;
 use crate::structure::Predicate;
-use crate::{java::expr::ExprPlanner, program::MemberId};
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Operand {
     Local(LocalId),
     Int(i32),
     Null,
-}
-
-/// Both tests of a field's value and proofs that a read can be discarded
-/// require resolution of the same nonvolatile instance or static field.
-fn stable_field(
-    expr: &ExprPlanner<'_, '_>,
-    field: &crate::ir::Member,
-    is_static: bool,
-) -> Option<MemberId> {
-    let program = expr.cx.program;
-    let member = program.resolve_field(&field.owner, &field.name, &field.descriptor)?;
-    let flags = program.field(member).access_flags;
-    (flags & VOLATILE == 0 && (flags & STATIC != 0) == is_static).then_some(member)
 }
 
 impl Operand {
@@ -97,16 +84,35 @@ pub(in crate::java) fn same_local_predicate(
     })
 }
 
-/// A pure read of a resolved nonvolatile field on `this` cannot fail. Other
-/// observable operations stay in the predicate, even when both outcomes agree.
-pub(in crate::java) fn discardable(expr: &ExprPlanner<'_, '_>, value: ValueId) -> bool {
-    scheduled::values(expr.ir, scheduled::ValueUse::Reference(value))
-        .observable_operations()
-        .all(|value| match &expr.ir.values[value].kind {
-            ValueKind::Field {
-                field,
-                receiver: Some(receiver),
-            } => expr.ir.is_this(*receiver) && stable_field(expr, field, false).is_some(),
-            _ => false,
-        })
+/// Dropping a predicate may discard a nonvolatile field read only when its
+/// receiver, resolution and class initialization have already been established.
+pub(in crate::java) fn discardable(expr: &ExprPlanner<'_, '_>, predicate: &Predicate) -> bool {
+    let program = expr.cx.program;
+    predicate.heads().into_iter().all(|head| {
+        let block = &expr.ir.blocks[head];
+        scheduled::terminator_values(expr.ir, &block.terminator)
+            .observable_operations()
+            .all(|value| {
+                let ValueKind::Field { field, receiver } = &expr.ir.values[value].kind else {
+                    return false;
+                };
+                let Some(method) = expr.member else {
+                    return false;
+                };
+                receiver.is_none_or(|receiver| expr.ir.is_this(receiver))
+                    && program
+                        .method_facts(method)
+                        .ready_field(
+                            expr.ir,
+                            &crate::ir::failures::FieldAccess {
+                                field,
+                                receiver: *receiver,
+                                write: false,
+                            },
+                            (head, block.statements.len()),
+                            &expr.field_resolution,
+                        )
+                        .is_some_and(|field| program.field(field).access_flags & VOLATILE == 0)
+            })
+    })
 }
