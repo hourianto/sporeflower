@@ -13,7 +13,7 @@ use analysis::Analyses;
 pub(crate) use analysis::MethodScans;
 mod constructors;
 mod effects;
-pub(crate) use effects::{FieldResolution, MethodFacts};
+pub(crate) use effects::{MethodEffects, MethodFacts};
 mod invocations;
 pub(crate) use invocations::InvocationTargets;
 
@@ -527,11 +527,19 @@ impl<'a> Program<'a> {
         name: &str,
         descriptor: &str,
     ) -> MemberResolution {
+        self.lookup_field(owner, |class| self.declared_field(class, name, descriptor))
+    }
+
+    /// Ordering and incomplete hierarchy handling are shared with field allocation.
+    pub(crate) fn lookup_field(
+        &self,
+        owner: &str,
+        mut declared: impl FnMut(ClassId) -> Option<MemberId>,
+    ) -> MemberResolution {
         fn lookup(
             program: &Program<'_>,
             owner: &str,
-            name: &str,
-            descriptor: &str,
+            declared: &mut impl FnMut(ClassId) -> Option<MemberId>,
             seen: &mut HashSet<ClassId>,
         ) -> MemberResolution {
             let Some(id) = program.id(owner) else {
@@ -541,7 +549,7 @@ impl<'a> Program<'a> {
                     MemberResolution::Incomplete
                 };
             };
-            if let Some(found) = program.declared_field(id, name, descriptor) {
+            if let Some(found) = declared(id) {
                 return MemberResolution::Found(found);
             }
             if !seen.insert(id) {
@@ -549,14 +557,14 @@ impl<'a> Program<'a> {
             }
             let class = program.class(id);
             for parent in class.interfaces.iter().chain(class.super_name.iter()) {
-                match lookup(program, parent, name, descriptor, seen) {
+                match lookup(program, parent, declared, seen) {
                     MemberResolution::Missing => (),
                     result => return result,
                 }
             }
             MemberResolution::Missing
         }
-        lookup(self, owner, name, descriptor, &mut HashSet::default())
+        lookup(self, owner, &mut declared, &mut HashSet::default())
     }
 
     /// Field lookup order differs from methods: interfaces precede superclass.

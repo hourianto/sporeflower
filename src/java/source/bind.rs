@@ -66,7 +66,7 @@ impl<'a, 'b, 'c> Binder<'a, 'b, 'c> {
                 if !initializer {
                     details.initializer_access = None;
                 }
-                if details.throws.is_empty() && details.initializer_access.is_none() {
+                if **details == Default::default() {
                     expression.facts.details = None;
                 }
             }
@@ -264,13 +264,16 @@ impl<'a, 'b, 'c> Binder<'a, 'b, 'c> {
                 if let Some(update) = source_updates::field(self.expr, field, *receiver, *value)? {
                     update
                 } else {
-                    let mut value = self
-                        .expr
-                        .stored(*value, &JvmType::parse(&field.descriptor)?)?;
+                    let ty = JvmType::parse(&field.descriptor)?;
+                    let mut value = self.expr.stored(*value, &ty)?;
                     if let Some(pc) = pc {
                         value = self.expr.class_name_field(*pc, value);
                     }
-                    Expr::assignment(self.expr.field_assignment(field, *receiver)?, value, None)
+                    let target = self
+                        .expr
+                        .field_assignment(field, *receiver)?
+                        .with_type(Some(&ty));
+                    Expr::assignment(target, value, None)
                 }
             }
             Scheduled::ArrayStore {
@@ -337,7 +340,8 @@ impl<'a, 'b, 'c> Binder<'a, 'b, 'c> {
         &self,
         value: crate::ir::ValueId,
         pc: u32,
-        handled: &[String],
+        declared: &[String],
+        catches: &[String],
     ) -> Result<bound::Throw> {
         let fact = self.expr.member.and_then(|member| {
             self.expr
@@ -347,8 +351,9 @@ impl<'a, 'b, 'c> Binder<'a, 'b, 'c> {
                 .throw_at_instruction(member, pc)
         });
         let direct = fact.is_some_and(|fact| {
-            handled
+            declared
                 .iter()
+                .chain(catches)
                 .any(|ty| self.expr.cx.program.is_subtype(&fact.source_type, ty))
         });
         let mut effects = crate::java::exceptions::Thrown::default();
@@ -360,13 +365,30 @@ impl<'a, 'b, 'c> Binder<'a, 'b, 'c> {
             pc,
             &mut effects,
         );
+        let mut thrown = self.throw_value(value, fact, direct)?;
         if direct && let Some(fact) = fact {
             // Runtime effects stay precise; the checker sees the static type
             // of this direct throw instead of a narrowing helper's signature.
             effects.source_types.insert(fact.source_type.clone());
+            // Java 7+ can narrow a rethrown catch parameter to the exceptions
+            // declared by its try body. Inlining a copy of that parameter can
+            // then make a narrower enclosing checked catch unreachable.
+            let program = self.expr.cx.program;
+            if fact.caught
+                && matches!(thrown.kind, crate::java::syntax::Expression::Local { .. })
+                && catches.iter().any(|ty| {
+                    *ty != fact.source_type
+                        && crate::throws::is_checked(program, ty)
+                        && (program.id(ty).is_none()
+                            || program.id(&fact.source_type).is_none()
+                            || program.is_subtype(ty, &fact.source_type))
+                })
+            {
+                thrown = Expr::cast(self.expr.cx.types.class(&fact.source_type), thrown);
+            }
         }
         Ok(bound::Throw {
-            value: self.throw_value(value, fact, direct)?,
+            value: thrown,
             effects,
         })
     }

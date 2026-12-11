@@ -18,6 +18,18 @@ fn legal_direct_rethrows_use_emitted_declarations_and_lexical_catches() {
         None,
     );
     let expected = execute(&original, "DirectRethrows");
+    // With Exceptions intact, a direct rethrow is legal. Modern javac must
+    // still see the IOException path after simplifying the catch binding.
+    let intact = work.path().join("intact");
+    for inspection in [false, true] {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_sporeflower"));
+        if inspection {
+            command.arg("--preserve-bytecode");
+        }
+        crate::common::checked(command.arg(&original).arg(&intact));
+        compile(&crate::common::sources(&intact), &rebuilt, None);
+        assert_eq!(expected, execute(&rebuilt, "DirectRethrows"));
+    }
     let mut classes: Vec<_> = files(&original, "class")
         .iter()
         .map(|path| ClassFile::parse(&fs::read(path).unwrap()).unwrap())

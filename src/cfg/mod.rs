@@ -20,7 +20,7 @@ pub struct BasicBlock {
     pub end: usize,
     pub successors: Vec<BlockId>,
     pub predecessors: Vec<BlockId>,
-    /// Ordered lexical table, including shadowed entries and original identity.
+    /// Ordered lexical table, including shadowed entries.
     /// Execution analyses use `dispatch::effective` (or `effective_with`).
     pub handlers: Vec<HandlerEdge>,
 }
@@ -29,6 +29,8 @@ pub struct BasicBlock {
 pub struct HandlerEdge {
     pub target: BlockId,
     pub catch_type: Option<String>,
+    /// Physical row in a raw graph. A prepared graph uses the first raw row
+    /// for this target and catch type, so equivalent protected regions compare equal.
     pub table_index: usize,
 }
 

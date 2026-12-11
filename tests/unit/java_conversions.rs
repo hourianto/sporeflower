@@ -1,6 +1,6 @@
 use super::*;
 use crate::index::test_ids::*;
-use crate::ir::{CompareOp, Condition, Local, Value};
+use crate::java::syntax::Operator;
 
 #[test]
 fn conditional_types_use_java_constant_representability_not_jvm_int_category() {
@@ -44,67 +44,20 @@ fn conditional_types_use_java_constant_representability_not_jvm_int_category() {
 }
 
 #[test]
-fn constant_choices_follow_inline_aliases_but_never_mutable_storage_or_assignments() {
-    let kinds = [
-        ValueKind::Literal(Literal::Int(128)),
-        ValueKind::Cast {
-            value: V0,
-            ty: JvmType::Byte,
-        },
-        ValueKind::Alias(V1),
-        ValueKind::Literal(Literal::Int(1)),
-        ValueKind::Binary {
-            op: BinaryOp::Add,
-            left: V2,
-            right: V3,
-        },
-        ValueKind::InlineAssign {
-            local: L0,
-            value: V4,
-        },
-        ValueKind::Select {
-            condition: Condition {
-                op: CompareOp::Gt,
-                left: V0,
-                right: V3,
-            },
-            then_value: V4,
-            else_value: V3,
-        },
-    ];
-    let mut ir = MethodIr {
-        entry: B0,
-        blocks: vec![].into(),
-        values: kinds
-            .into_iter()
-            .map(|kind| Value {
-                local: None,
-                kind,
-                ty: JvmType::Int,
-                pc: 0,
-                block: B0,
-            })
-            .collect(),
-        locals: vec![Local {
-            name_hint: None,
-            name: "value".into(),
-            ty: JvmType::Byte,
-            parameter: None,
-            is_this: false,
-            needs_default: false,
-        }]
-        .into(),
-        parameters: vec![],
-        return_type: JvmType::Int,
-        initialization_sites: vec![],
-    };
-    let program = Program::new(&[], &[]).unwrap();
-    assert_eq!(int_constant(&program, &ir, V4), IntConstant::Known(-127));
-    assert_eq!(int_constant(&program, &ir, V6), IntConstant::Known(-127));
-    assert_eq!(int_constant(&program, &ir, V5), IntConstant::NotConstant);
-    ir.values[V1].local = Some(L0);
-    assert_eq!(int_constant(&program, &ir, V2), IntConstant::NotConstant);
-    assert_eq!(int_constant(&program, &ir, V6), IntConstant::NotConstant);
+fn conditional_constants_follow_the_bound_java_operand() {
+    let literal = Expr::integer(128, JvmType::Int, "128");
+    let narrow = Expr::cast("byte", literal.clone()).grouped();
+    assert_eq!(int_constant(&narrow), IntConstant::Known(-128));
+    let local = Expr::local(L0, "x", &JvmType::Int);
+    assert_eq!(int_constant(&local), IntConstant::NotConstant);
+    let assignment = Expr::assignment(local, narrow.clone(), None);
+    assert_eq!(int_constant(&assignment), IntConstant::NotConstant);
+    let sum = Expr::binary(Operator::Add, literal, narrow);
+    assert_eq!(int_constant(&sum), IntConstant::Unknown);
+    let mut field = Expr::atom("x").field();
+    assert_eq!(int_constant(&field), IntConstant::NotConstant);
+    field.facts.possible_constant_field = true;
+    assert_eq!(int_constant(&field), IntConstant::Unknown);
 }
 
 #[test]
@@ -140,31 +93,4 @@ fn unresolved_constantness_preserves_possible_narrow_types_across_nested_choices
     )
     .unwrap();
     assert!(mutable.exactly(&JvmType::Int));
-}
-
-#[test]
-fn numeric_constants_keep_java_integer_wrap_and_float_narrowing() {
-    let int = |number: Option<Number>| match number.unwrap() {
-        Number::Int(value) => value,
-        _ => panic!("expected int"),
-    };
-    assert_eq!(
-        int(Number::Int(i32::MAX).binary(BinaryOp::Add, Number::Int(1), &JvmType::Int)),
-        i32::MIN
-    );
-    assert_eq!(
-        int(Number::Int(i32::MIN).binary(BinaryOp::Div, Number::Int(-1), &JvmType::Int)),
-        i32::MIN
-    );
-    assert!(
-        Number::Int(1)
-            .binary(BinaryOp::Div, Number::Int(0), &JvmType::Int)
-            .is_none()
-    );
-    assert_eq!(int(Number::Double(128.0).cast(&JvmType::Byte)), -128);
-    assert_eq!(
-        int(Number::Float(f32::INFINITY).cast(&JvmType::Char)),
-        65535
-    );
-    assert_eq!(int(Number::Double(f64::NAN).cast(&JvmType::Int)), 0);
 }

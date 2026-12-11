@@ -16,6 +16,32 @@ fn body(name: &str) -> &'static str {
     method(fixture().source("QualityBooleanChoices"), name)
 }
 
+#[test]
+fn compact_stores_share_the_destination_without_losing_narrow_conversions() {
+    let turns = body("turn");
+    assert_contains(
+        turns,
+        "direction = direction == 1 ? 0 : direction == 3 ? 2 : 1 + direction;",
+    );
+    let cells = body("chooseCell");
+    assert_contains(cells, "cells[index] = ");
+    assert_contains(cells, "probe(value)");
+    assert_contains(cells, "? 7 : 9;");
+}
+
+#[test]
+fn projected_stores_keep_guard_and_address_evaluation_order() {
+    let direct = body("projectStore");
+    assert_absent(direct, "if (");
+    assert_contains(direct, "stored =");
+    assert_eq!(direct.matches("probe(").count(), 1, "{direct}");
+    for name in ["selectedReceiver", "volatileReceiver"] {
+        let body = body(name);
+        assert_contains(body, "if (");
+        assert_eq!(body.matches(".stored =").count(), 2, "{body}");
+    }
+}
+
 fn assert_eager_and(body: &str) {
     assert!(body.split("&&").any(|part| part.contains('&')), "{body}");
 }

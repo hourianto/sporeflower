@@ -200,19 +200,12 @@ pub(super) fn render(
 }
 
 fn parameter_names(ir: &MethodIr, signature: &MethodDescriptor) -> Vec<String> {
-    let mut slot = 1;
-    signature
-        .parameters
-        .iter()
-        .enumerate()
-        .map(|(index, ty)| {
-            let name = ir
-                .locals
+    (0..signature.parameters.len())
+        .map(|index| {
+            ir.locals
                 .iter()
                 .find(|local| local.parameter == Some(index))
-                .map_or_else(|| format!("p{slot}"), |local| local.name.clone());
-            slot += ty.slots();
-            name
+                .map_or_else(|| format!("p{index}"), |local| local.name.clone())
         })
         .collect()
 }

@@ -2,6 +2,7 @@ use super::{FlowEnd, FlowGraph, Stmt};
 use crate::cfg::dispatch::{same_dispatch, same_handler};
 use crate::index::{BlockId, IdVec, LocalId, ValueId};
 use crate::ir::{MethodIr, Statement, Terminator, ValueKind, ValueUse, failures, scheduled};
+use anyhow::{Result, ensure};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn recover(
@@ -191,7 +192,7 @@ pub(super) fn recover(
             super::finally::plan_candidate(analysis, regions, candidate, source)
         });
         let nested_cleanups = nested.cleanups.clone();
-        let mut body = nested.lower(source, 0).ok()?.body;
+        let mut body = nested.lower(source, super::JoinBudget::NONE).ok()?.body;
         if !multiple_exits && let Some(target) = follow {
             body = super::bindings::bind(body, &[(target, Vec::new())]);
         }
@@ -471,16 +472,30 @@ impl MonitorProof {
     }
 }
 
+/// Only diagnose a failed proof if an unsuppressed operation actually
+/// reaches Java emission. Dead source handlers need no monitor diagnostic.
+pub(crate) fn monitor_failure(
+    analysis: &super::analysis::MethodAnalysis<'_>,
+    block: BlockId,
+) -> anyhow::Error {
+    match validate_monitor_stacks(analysis) {
+        Err(error) => error,
+        Ok(_) => anyhow::anyhow!(
+            "balanced monitor operations in block {block} do not form a lexical synchronized scope"
+        ),
+    }
+}
+
 pub(super) fn validate_monitor_stacks(
     analysis: &super::analysis::MethodAnalysis<'_>,
-) -> Option<MonitorProof> {
+) -> Result<MonitorProof> {
     let ir = analysis.ir;
-    if let Some(proof) = validate(ir, |failure, _| failure.in_source()) {
-        return Some(proof);
+    let ordinary = validate(ir, |failure, _| failure.in_source());
+    if ordinary.is_ok() || analysis.method.is_none() {
+        return ordinary;
     }
     // Optimizers trim a release handler to the first operation that can throw.
     // Refine field effects only when ordinary range coverage was insufficient.
-    analysis.method?;
     validate(ir, |failure, point| {
         failure.in_source() && analysis.may_throw_at(failure, point, true, |_| true)
     })
@@ -489,42 +504,42 @@ pub(super) fn validate_monitor_stacks(
 fn validate(
     ir: &MethodIr,
     mut throws: impl FnMut(failures::Failure<'_>, (BlockId, usize)) -> bool,
-) -> Option<MonitorProof> {
+) -> Result<MonitorProof> {
     fn send(
         states: &mut IdVec<BlockId, Option<usize>>,
-        pending: &mut Vec<BlockId>,
+        pending: &mut Vec<(BlockId, usize)>,
         target: BlockId,
         state: usize,
-    ) -> Option<()> {
+    ) -> Result<()> {
         if let Some(previous) = states[target] {
-            if previous != state {
-                return None;
-            }
+            ensure!(
+                previous == state,
+                "incoming monitor stacks disagree at block {target}"
+            );
         } else {
             states[target] = Some(state);
-            pending.push(target);
+            pending.push((target, state));
         }
-        Some(())
+        Ok(())
     }
     fn exceptional(
         ir: &MethodIr,
         block: BlockId,
         state: usize,
         states: &mut IdVec<BlockId, Option<usize>>,
-        pending: &mut Vec<BlockId>,
-    ) -> Option<()> {
-        let mut exhaustive = false;
-        for handler in &ir.blocks[block].handlers {
+        pending: &mut Vec<(BlockId, usize)>,
+    ) -> Result<()> {
+        for handler in crate::cfg::dispatch::effective(&ir.blocks[block].handlers) {
             send(states, pending, handler.target, state)?;
             if crate::cfg::dispatch::is_catch_all(handler.catch_type.as_deref()) {
-                exhaustive = true;
-                break;
+                return Ok(());
             }
         }
-        if state != 0 && !exhaustive {
-            return None;
-        }
-        Some(())
+        ensure!(
+            state == 0,
+            "exception can escape block {block} without releasing a monitor"
+        );
+        Ok(())
     }
     let mut states: IdVec<BlockId, _> = vec![None; ir.blocks.len()].into();
     let mut pending = Vec::new();
@@ -535,8 +550,7 @@ fn validate(
     let mut stack_ids = crate::hash::HashMap::default();
     let mut monitors = BTreeSet::new();
     let mut enter_depths = BTreeMap::new();
-    while let Some(block) = pending.pop() {
-        let mut state = states[block]?;
+    while let Some((block, mut state)) = pending.pop() {
         let body = &ir.blocks[block];
         let exceptional_exit_matters = |state| state != 0 || !body.handlers.is_empty();
         for (index, statement) in body.statements.iter().enumerate() {
@@ -555,9 +569,14 @@ fn validate(
                     value,
                     enter: false,
                 } => {
-                    if state == 0 || !same_monitor(ir, stack_nodes[state].1, *value) {
-                        return None;
-                    }
+                    ensure!(
+                        state != 0,
+                        "monitor release without an acquisition in block {block}"
+                    );
+                    ensure!(
+                        same_monitor(ir, stack_nodes[state].1, *value),
+                        "monitor release in block {block} does not match the innermost acquisition"
+                    );
                     state = stack_nodes[state].0;
                     monitors.insert((block, index));
                 }
@@ -575,14 +594,15 @@ fn validate(
         {
             exceptional(ir, block, state, &mut states, &mut pending)?;
         }
-        if matches!(terminal, Terminator::Return(_)) && state != 0 {
-            return None;
-        }
+        ensure!(
+            !matches!(terminal, Terminator::Return(_)) || state == 0,
+            "return in block {block} bypasses monitor release"
+        );
         for target in terminal.successors() {
             send(&mut states, &mut pending, target, state)?;
         }
     }
-    Some(MonitorProof {
+    Ok(MonitorProof {
         operations: monitors,
         enter_depths,
     })

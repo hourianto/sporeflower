@@ -1,4 +1,5 @@
 //! End-to-end semantic checks use isolated original/recompiled class directories.
+use crate::common::classfile::{code, edit_methods, replace_class_utf8, replace_opcode};
 use crate::common::{checked, compile, decompile, execute, fixture_roundtrip, sources};
 use std::{
     fs,
@@ -84,18 +85,42 @@ fn catch_visible_string_initializers_preserve_branch_and_loop_values() {
             .arg("tests/fixtures/java/CatchVisibleInitializers.java"),
     );
     let expected = execute(&original, "CatchVisibleInitializers");
-    decompile(&original, &source);
-    let text = fs::read_to_string(source.join("CatchVisibleInitializers.java")).unwrap();
-    let method = crate::common::source::method(&text, "branches");
-    assert!(method.contains("= \"\""), "{method}");
-    let fallback = crate::common::source::method(&text, "fallback");
-    assert_eq!(
-        crate::common::source::word_count(fallback, "String"),
-        1,
-        "{fallback}"
-    );
-    compile(&sources(&source), &rebuilt, None);
-    assert_eq!(expected, execute(&rebuilt, "CatchVisibleInitializers"));
+    for inspection in [false, true] {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_sporeflower"));
+        command.arg(&original).arg(&source).arg("--no-api");
+        if inspection {
+            command.arg("--preserve-bytecode");
+        }
+        checked(&mut command);
+        let text = fs::read_to_string(source.join("CatchVisibleInitializers.java")).unwrap();
+        let method = crate::common::source::method(&text, "branches");
+        assert!(method.contains("= \"\""), "{method}");
+        for (name, calls) in [("fallback", 3), ("fallbackInLoop", 2)] {
+            let body = crate::common::source::method(&text, name);
+            assert_eq!(
+                crate::common::source::word_count(body, "String"),
+                1,
+                "{body}"
+            );
+            assert_eq!(
+                crate::common::source::word_count(body, "replacement"),
+                calls,
+                "{body}"
+            );
+        }
+        let saved = crate::common::source::method(&text, "fallbackWithSnapshot");
+        assert!(
+            crate::common::source::word_count(saved, "String") <= 3,
+            "{saved}"
+        );
+        assert_eq!(
+            crate::common::source::word_count(saved, "replacement"),
+            2,
+            "{saved}"
+        );
+        compile(&sources(&source), &rebuilt, None);
+        assert_eq!(expected, execute(&rebuilt, "CatchVisibleInitializers"));
+    }
 }
 
 #[test]
@@ -303,9 +328,16 @@ fn source_binding_roundtrip_preserves_fields_and_overloads() {
         None,
     );
     let expected = execute(&original, "Binding");
-    decompile(&original, &output);
-    compile(&sources(&output), &recompiled, None);
-    assert_eq!(expected, execute(&recompiled, "Binding"));
+    for inspection in [false, true] {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_sporeflower"));
+        command.arg(&original).arg(&output);
+        if inspection {
+            command.arg("--preserve-bytecode");
+        }
+        checked(&mut command);
+        compile(&sources(&output), &recompiled, None);
+        assert_eq!(expected, execute(&recompiled, "Binding"));
+    }
 }
 
 #[test]
@@ -331,10 +363,17 @@ fn different_field_descriptors_do_not_capture_inherited_source_binding() {
     // The client refers to Object link through the public child. JVM lookup
     // passes the child's String link and reaches its inaccessible base class.
     let expected = execute(&original, "client.FieldBinding");
-    assert_eq!(expected, b"true\ntrue\nchild\n");
-    decompile(&original, &source);
-    compile(&sources(&source), &rebuilt, None);
-    assert_eq!(expected, execute(&rebuilt, "client.FieldBinding"));
+    assert_eq!(expected, b"true\ntrue\nchild\n13\n");
+    for inspection in [false, true] {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_sporeflower"));
+        command.arg(&original).arg(&source).arg("--no-api");
+        if inspection {
+            command.arg("--preserve-bytecode");
+        }
+        checked(&mut command);
+        compile(&sources(&source), &rebuilt, None);
+        assert_eq!(expected, execute(&rebuilt, "client.FieldBinding"));
+    }
 }
 
 #[test]
@@ -399,29 +438,14 @@ fn final_field_defaults_belong_to_each_initializing_constructor() {
     );
     let path = original.join("FinalDefaults.class");
     let mut bytes = fs::read(&path).unwrap();
-    let class = sporeflower::classfile::ClassFile::parse(&bytes).unwrap();
-    let code = &class
-        .methods
-        .iter()
-        .find(|method| method.name == "<init>" && method.descriptor == "()V")
-        .unwrap()
-        .code
-        .as_ref()
-        .unwrap()
-        .bytes;
-    let starts: Vec<_> = bytes
-        .windows(code.len())
-        .enumerate()
-        .filter_map(|(at, value)| (value == code).then_some(at))
-        .collect();
-    assert_eq!(starts.len(), 1);
+    let code = code(&mut bytes, "<init>", "()V");
     let mut stores = 0;
     for instruction in sporeflower::bytecode::decode(code).unwrap() {
         if instruction.opcode == 0xb5 {
             let at = instruction.pc as usize;
             assert_eq!(code[at - 2], 0x2a); // aload_0
             assert!(matches!(code[at - 1], 0x01 | 0x03)); // null or zero
-            bytes[starts[0] + at - 2..starts[0] + at + 3].fill(0x00);
+            code[at - 2..at + 3].fill(0x00);
             stores += 1;
         }
     }
@@ -518,6 +542,23 @@ fn typed_string_concatenation_preserves_overloads_order_and_identity() {
     let expected = execute(&original, "StringConcatenation");
     decompile(&original, &output);
     let source = fs::read_to_string(output.join("StringConcatenation.java")).unwrap();
+    for (name, builder) in [("single", "StringBuffer"), ("pair", "StringBuilder")] {
+        let body = crate::common::source::method(&source, name);
+        assert!(body.contains(builder), "{body}");
+    }
+    let staged = crate::common::source::method(&source, "staged");
+    assert!(!staged.contains("StringBuffer"), "{staged}");
+    for token in ["\"id:\"", " + ", "next()", "(int)", "(double)"] {
+        assert!(staged.contains(token), "{staged}");
+    }
+    for (name, conversions) in [("floatingOnly", 1), ("floatingPrefix", 2), ("floating", 0)] {
+        let body = crate::common::source::method(&source, name);
+        assert_eq!(
+            body.matches("String.valueOf(").count(),
+            conversions,
+            "{body}"
+        );
+    }
     assert!(source.contains("\"symbol \" +"), "{source}");
     assert!(
         source.contains("(int)"),
@@ -810,17 +851,20 @@ fn missing_dispatch_contracts_preserve_linkage_failure_and_override_targets() {
         None,
     );
     let path = original.join("DispatchImpl.class");
-    let bytes = fs::read(&path).unwrap();
-    let bytes = edit_method_table(&bytes, |name, flags| match name {
-        "missing" | "gap" => None,
-        "narrowed" => Some((flags & !1) | 4),
-        _ => Some(flags),
+    let mut bytes = fs::read(&path).unwrap();
+    edit_methods(&mut bytes, |m| {
+        match (m.name.as_str(), m.descriptor.as_str()) {
+            ("missing", "(I)I") | ("gap", "()I") => None,
+            ("narrowed", "()I") => Some((m.access_flags & !1) | 4),
+            _ => Some(m.access_flags),
+        }
     });
     fs::write(path, bytes).unwrap();
     for class in ["Constructorless", "ConstructorlessChild"] {
         let path = original.join(format!("{class}.class"));
-        let bytes = edit_method_table(&fs::read(&path).unwrap(), |name, flags| {
-            (name != "<init>").then_some(flags)
+        let mut bytes = fs::read(&path).unwrap();
+        edit_methods(&mut bytes, |m| {
+            (m.name != "<init>").then_some(m.access_flags)
         });
         fs::write(path, bytes).unwrap();
     }
@@ -909,72 +953,6 @@ fn missing_dispatch_contracts_preserve_linkage_failure_and_override_targets() {
     }
 }
 
-fn edit_method_table(bytes: &[u8], edit: impl Fn(&str, u16) -> Option<u16>) -> Vec<u8> {
-    fn u16_at(bytes: &[u8], offset: usize) -> usize {
-        u16::from_be_bytes([bytes[offset], bytes[offset + 1]]) as usize
-    }
-    fn skip_member(bytes: &[u8], mut offset: usize) -> usize {
-        let attributes = u16_at(bytes, offset + 6);
-        offset += 8;
-        for _ in 0..attributes {
-            let length =
-                u32::from_be_bytes(bytes[offset + 2..offset + 6].try_into().unwrap()) as usize;
-            offset += 6 + length;
-        }
-        offset
-    }
-    let count = u16_at(bytes, 8);
-    let mut strings = vec![""; count];
-    let mut offset = 10;
-    let mut index = 1;
-    while index < count {
-        let tag = bytes[offset];
-        offset += 1;
-        offset += match tag {
-            1 => {
-                let length = u16_at(bytes, offset);
-                strings[index] =
-                    std::str::from_utf8(&bytes[offset + 2..offset + 2 + length]).unwrap();
-                2 + length
-            }
-            3 | 4 | 9 | 10 | 11 | 12 | 17 | 18 => 4,
-            5 | 6 => {
-                index += 1;
-                8
-            }
-            7 | 8 | 16 | 19 | 20 => 2,
-            15 => 3,
-            _ => panic!("constant tag {tag}"),
-        };
-        index += 1;
-    }
-    offset += 6;
-    offset += 2 + 2 * u16_at(bytes, offset);
-    let fields = u16_at(bytes, offset);
-    offset += 2;
-    for _ in 0..fields {
-        offset = skip_member(bytes, offset);
-    }
-    let table = offset;
-    let methods = u16_at(bytes, offset);
-    offset += 2;
-    let mut result = bytes[..offset].to_vec();
-    let mut retained = 0u16;
-    for _ in 0..methods {
-        let end = skip_member(bytes, offset);
-        let name = strings[u16_at(bytes, offset + 2)];
-        if let Some(flags) = edit(name, u16_at(bytes, offset) as u16) {
-            result.extend_from_slice(&flags.to_be_bytes());
-            result.extend_from_slice(&bytes[offset + 2..end]);
-            retained += 1;
-        }
-        offset = end;
-    }
-    result[table..table + 2].copy_from_slice(&retained.to_be_bytes());
-    result.extend_from_slice(&bytes[offset..]);
-    result
-}
-
 #[test]
 fn synthetic_member_spellings_are_renamed_as_one_identity() {
     fixture_roundtrip("SyntheticMembers");
@@ -1044,17 +1022,7 @@ fn special_dispatch_roundtrip_preserves_exact_nonvirtual_target() {
         .iter()
         .filter(|method| method.name.starts_with("special"))
     {
-        let code = &method.code.as_ref().unwrap().bytes;
-        let code_offset = bytes
-            .windows(code.len())
-            .position(|window| window == code)
-            .unwrap();
-        let instruction = sporeflower::bytecode::decode(code)
-            .unwrap()
-            .into_iter()
-            .find(|instruction| instruction.opcode == 0xb6)
-            .unwrap();
-        bytes[code_offset + instruction.pc as usize] = 0xb7;
+        replace_opcode(&mut bytes, &method.name, &method.descriptor, 0xb6, 0xb7);
     }
     fs::write(&path, bytes).unwrap();
     let expected = execute(&original, "SpecialDispatch");
@@ -1126,40 +1094,4 @@ public class NamedUser {
     fs::write(recompiled.join("token.txt"), [17]).unwrap();
     fs::write(recompiled.join("client/token.txt"), [23]).unwrap();
     assert_eq!(expected, execute(&recompiled, "client.NamedUser"));
-}
-
-fn replace_class_utf8(bytes: &[u8], replace: impl Fn(&str) -> String) -> Vec<u8> {
-    let count = u16::from_be_bytes([bytes[8], bytes[9]]) as usize;
-    let mut output = bytes[..10].to_vec();
-    let mut position = 10;
-    let mut index = 1;
-    while index < count {
-        let tag = bytes[position];
-        position += 1;
-        output.push(tag);
-        if tag == 1 {
-            let length = u16::from_be_bytes([bytes[position], bytes[position + 1]]) as usize;
-            position += 2;
-            let text = replace(std::str::from_utf8(&bytes[position..position + length]).unwrap());
-            output.extend_from_slice(&(text.len() as u16).to_be_bytes());
-            output.extend_from_slice(text.as_bytes());
-            position += length;
-        } else {
-            let length = match tag {
-                3 | 4 | 9 | 10 | 11 | 12 | 17 | 18 => 4,
-                5 | 6 => {
-                    index += 1;
-                    8
-                }
-                7 | 8 | 16 | 19 | 20 => 2,
-                15 => 3,
-                _ => panic!("constant tag {tag}"),
-            };
-            output.extend_from_slice(&bytes[position..position + length]);
-            position += length;
-        }
-        index += 1;
-    }
-    output.extend_from_slice(&bytes[position..]);
-    output
 }

@@ -137,15 +137,10 @@ fn plan_update(
     target: &JvmType,
     operation: Computation<'_>,
 ) -> Result<Option<Expr>> {
-    let Computation { op, right, ty, .. } = operation;
-    if matches!(op, BinaryOp::Add | BinaryOp::Sub)
-        && promoted(target, target).as_ref() == Some(ty)
-        && expr.ir.values[right].local.is_none()
-        && let Some(direction) = unit(&expr.ir.values[right].kind)
-    {
-        let increment = (direction == 1) == (op == BinaryOp::Add);
+    if let Some(increment) = operation.unit_step(expr.ir, target) {
         return Ok(Some(Expr::update(place, increment, true)));
     }
+    let Computation { op, right, ty, .. } = operation;
     Ok(Some(plan_operation(expr, place, target, op, right, ty)?))
 }
 
@@ -187,20 +182,6 @@ pub(super) fn plan_operation(
         right_syntax,
         Some(binary_operator(op)),
     ))
-}
-
-fn unit(kind: &ValueKind) -> Option<i32> {
-    match kind {
-        ValueKind::Literal(Literal::Int(1) | Literal::Long(1)) => Some(1),
-        ValueKind::Literal(Literal::Int(-1) | Literal::Long(-1)) => Some(-1),
-        ValueKind::Literal(Literal::Float(value)) if *value == 1.0 || *value == -1.0 => {
-            Some(*value as i32)
-        }
-        ValueKind::Literal(Literal::Double(value)) if *value == 1.0 || *value == -1.0 => {
-            Some(*value as i32)
-        }
-        _ => None,
-    }
 }
 
 pub(super) fn assignment(

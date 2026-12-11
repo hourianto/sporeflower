@@ -103,6 +103,36 @@ public class CatchVisibleInitializers {
         return result == null ? "" : result;
     }
 
+    static String fallbackInLoop(int rounds) {
+        String result = null;
+        while (rounds-- > 0) {
+            try {
+                if (result == null || result.length() == 0) result = replacement("");
+                if (result != null && result.length() != 0) break;
+                result = replacement("last");
+            } catch (RuntimeException expected) {
+                return result;
+            }
+        }
+        return result;
+    }
+
+    static String fallbackWithSnapshot(int rounds) {
+        String current = null;
+        String previous = null;
+        try {
+            for (int i = 0; i < rounds; i++) {
+                previous = current;
+                if (current == null || current.length() == 0) current = replacement("");
+                else current = replacement("next");
+                touch();
+            }
+        } catch (RuntimeException expected) {
+            return pair(previous, current);
+        }
+        return pair(previous, current);
+    }
+
     static String pair(String before, String after) {
         return before + "/" + after + "/" + (before == after);
     }
@@ -138,6 +168,10 @@ public class CatchVisibleInitializers {
             System.out.println(retainedValue() + ":" + calls);
             calls = 0;
             System.out.println(fallback() + ":" + calls);
+            calls = 0;
+            System.out.println(fallbackInLoop(3) + ":" + calls);
+            calls = 0;
+            System.out.println(fallbackWithSnapshot(3) + ":" + calls);
         }
     }
 }

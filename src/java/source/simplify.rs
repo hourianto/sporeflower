@@ -159,6 +159,27 @@ fn live_before_body(body: &mut Body, after: &Live, scope: &Scope) -> Live {
     live
 }
 
+/// Java checks each handler from the state before its try, even if all
+/// executable exceptional paths assign the local before reaching that handler.
+pub(in crate::java) fn handler_inputs(
+    statement: &mut Statement,
+) -> impl Fn(LocalId) -> bool + use<> {
+    let mut inputs = Live::new();
+    if let Statement::Try {
+        catches, cleanup, ..
+    } = statement
+    {
+        for body in catches
+            .iter_mut()
+            .map(|catch| &mut catch.body)
+            .chain(cleanup)
+        {
+            inputs.union_with(&live_before_body(body, &Live::new(), &Scope::default()));
+        }
+    }
+    move |local| inputs.contains(local)
+}
+
 fn cleanup_scope(cleanup: &mut Option<Body>, after: &Live, scope: &Scope) -> (Live, Scope) {
     let Some(cleanup) = cleanup else {
         return (after.clone(), scope.clone());

@@ -22,6 +22,19 @@ public final class OptionalProbe {
         return value;
     }
 
+    public static int deadBranches(Object value, int n) {
+        steps = 1;
+        try {
+            if (n > 0) {
+                if (operand(value) instanceof String && n == 0) return 9;
+                if (value instanceof OptionalType[][] && n == 0) return 9;
+            }
+            return steps;
+        } catch (LinkageError e) {
+            return -steps;
+        }
+    }
+
     public static int discarded(Object value) {
         steps = 1;
         try {
@@ -52,5 +65,8 @@ final class ProbeDriver {
         }
         System.out.println(OptionalProbe.discarded(new Object()));
         System.out.println(OptionalProbe.discarded(null));
+        System.out.println(OptionalProbe.deadBranches(new Object(), 1));
+        System.out.println(OptionalProbe.deadBranches(null, 1));
+        System.out.println(OptionalProbe.deadBranches(new Object(), 0));
     }
 }

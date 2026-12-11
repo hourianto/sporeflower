@@ -207,7 +207,7 @@ mod tests {
         ]);
         let original_value_type = ir.values[V1].ty.clone();
         let mut raw = crate::ir::lift::RawIr::new(ir);
-        assert_eq!(super::super::run(&mut raw), 0);
+        assert_eq!(super::super::merge(&mut raw), 0);
         raw.assert_statement_origins();
         let ir = raw.ir;
         assert_eq!(ir.locals[L0].ty, ir.locals[L1].ty);

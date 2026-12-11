@@ -9,7 +9,6 @@ use super::lift::{EventKind, RawIr};
 use super::{FieldAccessFlags, ValueKind};
 use crate::classfile::{ClassFile, VOLATILE};
 use crate::hash::{HashMap, HashSet};
-use crate::index::{IdVec, ValueId};
 
 pub(super) fn eliminate(
     raw: &mut RawIr,
@@ -27,25 +26,7 @@ pub(super) fn eliminate(
     {
         return 0;
     }
-    let mut used: IdVec<ValueId, _> = vec![false; raw.ir.values.len()].into();
-    for value in &raw.ir.values {
-        value.kind.for_each_operand(|operand| used[operand] = true);
-    }
-    for events in &raw.events {
-        for event in events {
-            if let EventKind::Action(action) = &event.kind {
-                for operand in action.operands() {
-                    used[operand] = true;
-                }
-            }
-        }
-    }
-    for block in &raw.ir.blocks {
-        for operand in block.terminator.operands() {
-            used[operand] = true;
-        }
-    }
-
+    let (_, reads) = super::schedule::live_reads(raw);
     let mut flags = HashMap::default();
     let mut removed = HashSet::default();
     for events in &raw.events {
@@ -57,7 +38,7 @@ pub(super) fn eliminate(
             let ValueKind::Field { field, receiver } = &raw.ir.values[value].kind else {
                 continue;
             };
-            if successful.insert((field, receiver)) || used[value] {
+            if successful.insert((field, receiver)) || reads[value] != 0 {
                 continue;
             }
             let nonvolatile = *flags.entry(field).or_insert_with(|| {
@@ -94,10 +75,7 @@ pub(super) fn eliminate(
     }
     let count = removed.len();
     for value in removed {
-        raw.ir.values[value].kind = ValueKind::Phi {
-            inputs: vec![],
-            slot: None,
-        };
+        raw.ir.values[value].kind = ValueKind::retired();
     }
     count
 }

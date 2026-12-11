@@ -9,6 +9,7 @@
 pub(crate) use super::ValueUse;
 use super::{LocalId, MethodIr, Statement, Terminator, ValueId, ValueKind};
 use crate::hash::HashSet;
+use crate::index::IdVec;
 
 impl ValueUse {
     /// Whether evaluating this occurrence, including its evaluated operands,
@@ -112,6 +113,44 @@ pub(crate) fn for_each_assignment(ir: &MethodIr, mut visit: impl FnMut(LocalId, 
     }
 }
 
+pub(crate) fn local_access_counts(ir: &MethodIr) -> (IdVec<LocalId, usize>, IdVec<LocalId, usize>) {
+    let mut reads: IdVec<LocalId, _> = vec![0usize; ir.locals.len()].into();
+    let mut definitions: IdVec<LocalId, _> = vec![0usize; ir.locals.len()].into();
+    for block in &ir.blocks {
+        for statement in &block.statements {
+            if let Statement::Assign { local, .. } = statement {
+                definitions[*local] += 1;
+            }
+            for_each_statement_root(statement, |root| {
+                count_local_accesses(ir, root, &mut reads, &mut definitions)
+            });
+        }
+        for value in block.terminator.operands() {
+            count_local_accesses(ir, ValueUse::Reference(value), &mut reads, &mut definitions);
+        }
+    }
+    (reads, definitions)
+}
+
+fn count_local_accesses(
+    ir: &MethodIr,
+    root: ValueUse,
+    reads: &mut IdVec<LocalId, usize>,
+    definitions: &mut IdVec<LocalId, usize>,
+) {
+    let mut work = vec![root];
+    while let Some(usage) = work.pop() {
+        if let Some(local) = usage.local(ir) {
+            reads[local] += 1;
+            continue;
+        }
+        if let Some((local, _)) = ir.values[usage.value()].kind.local_write() {
+            definitions[local] += 1;
+        }
+        usage.for_each_child(ir, |child| work.push(child));
+    }
+}
+
 /// Evaluated roots without traversal or deduplication, for consumers that need
 /// occurrence counts or prune selected expression subtrees.
 pub(crate) fn for_each_statement_root(statement: &Statement, mut visit: impl FnMut(ValueUse)) {
@@ -145,6 +184,11 @@ impl<'a> Values<'a> {
     pub fn operations(self) -> impl Iterator<Item = ValueId> + 'a {
         let ir = self.ir;
         self.filter_map(move |usage| usage.local(ir).is_none().then_some(usage.value()))
+    }
+
+    pub fn local_reads(self) -> impl Iterator<Item = LocalId> + 'a {
+        let ir = self.ir;
+        self.filter_map(move |usage| usage.local(ir))
     }
 
     pub fn local_writes(self) -> impl Iterator<Item = LocalId> + 'a {

@@ -140,7 +140,7 @@ fn fold(statement: Stmt) -> Vec<Stmt> {
 
         initialization_sites: vec![],
     };
-    normalize_statement(&ir, statement)
+    normalize_statement(&JoinCosts::new(&ir), statement)
 }
 
 fn equivalent(original: &[Stmt], recovered: &[Stmt]) {
@@ -320,7 +320,8 @@ fn small_conditional_tails_repeat_only_on_mutually_exclusive_paths() {
                 region: 7,
                 body: body.clone(),
             }];
-            let recovered = super::super::stackify::simplify_label_with_ir(7, body, Some(&ir));
+            let recovered =
+                super::super::stackify::simplify_label_with_ir(7, body, Some(&JoinCosts::new(&ir)));
             assert_eq!(
                 super::super::tree::walk(&recovered)
                     .any(|statement| matches!(statement, Stmt::Label { .. })),
@@ -465,7 +466,7 @@ fn search_results_preserve_assignments_on_every_exit() {
             region: 7,
             body: body.clone(),
         }];
-        body = normalize(&ir, body);
+        body = normalize(&JoinCosts::new(&ir), body);
         assert!(matches!(body.first(), Some(Stmt::Loop { .. })));
         for choice in 0..3 {
             let mut before = [10, 20];
@@ -495,7 +496,7 @@ fn search_results_preserve_assignments_on_every_exit() {
                 region: 7,
                 body: candidate.clone(),
             }];
-            candidate = normalize(&ir, candidate);
+            candidate = normalize(&JoinCosts::new(&ir), candidate);
             assert!(matches!(candidate.first(), Some(Stmt::Loop { .. })));
             let after_body = vec![Stmt::Label {
                 region: 7,
@@ -699,7 +700,7 @@ fn terminal_loop_follows_expose_the_ordinary_guard_without_losing_early_returns(
         unreachable!()
     };
     redirect_exits(&ir, body, *region, &ImmediateExit::Return(B300).into());
-    let mut recovered = normalize_statement(&ir, bound);
+    let mut recovered = normalize_statement(&JoinCosts::new(&ir), bound);
     assert!(matches!(
         recovered.as_slice(),
         [Stmt::Loop { .. }, Stmt::Break { target: 9 }]

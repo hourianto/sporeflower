@@ -12,6 +12,7 @@ mod compound_targets;
 mod control_flow;
 mod expressions;
 mod local_updates;
+mod recovery;
 mod scopes;
 mod search;
 mod shared_tails;

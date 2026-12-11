@@ -167,10 +167,7 @@ pub(super) fn simplify(
             // roots belonging to blocks with no executable entry.
             for value in &mut raw.ir.values {
                 if !reachable[value.block] {
-                    value.kind = ValueKind::Phi {
-                        inputs: vec![],
-                        slot: None,
-                    };
+                    value.kind = ValueKind::retired();
                 }
             }
             raw.retained

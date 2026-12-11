@@ -378,7 +378,15 @@ fn optional_join_copies_are_confined_to_the_outer_lexical_graph() {
     ]);
     input.blocks[B3].duplication_cost = Some(2);
     let copies = |graph: &FlowGraph| {
-        let result = structure_graph_with_budget(graph, &Default::default(), 512).unwrap();
+        let result = structure_graph_with_budget(
+            graph,
+            &Default::default(),
+            JoinBudget {
+                remaining: 512,
+                source_cost: &|_, _| Some(Default::default()),
+            },
+        )
+        .unwrap();
         assert_eq!(result.statistics.dispatch_regions, 0);
         walk(&result.body)
             .filter(|s| matches!(s, Stmt::Basic(B3)))
@@ -387,6 +395,52 @@ fn optional_join_copies_are_confined_to_the_outer_lexical_graph() {
     assert_eq!(copies(&input), 2);
 
     let handler = input.blocks.ids().last().unwrap();
+    // An independent try before the join does not own the shared leaf.
+    // The installed region is opaque, even if its original entry was cheap.
+    let mut prefixed = input.clone();
+    prefixed.blocks[B0].may_throw = true;
+    let prefix = prefixed.blocks.push(prefixed.blocks[B3].clone());
+    prefixed.entry = prefix;
+    prefixed.blocks[prefix].end = Goto(B0);
+    prefixed.blocks[prefix].may_throw = true;
+    prefixed.blocks[prefix]
+        .handlers
+        .push(crate::cfg::HandlerEdge {
+            target: handler,
+            catch_type: Some("java/lang/Exception".into()),
+            table_index: 0,
+        });
+    for catch_end in [Goto(B0), Return] {
+        prefixed.blocks[handler].end = catch_end;
+        assert_eq!(copies(&prefixed), 2);
+        let plan = structure_graph_with_budget(
+            &prefixed,
+            &Default::default(),
+            JoinBudget {
+                remaining: 512,
+                source_cost: &|_, _| Some(Default::default()),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            walk(&plan.body)
+                .filter(|s| matches!(s, Stmt::Basic(b) if *b == prefix))
+                .count(),
+            1
+        );
+        assert_eq!(
+            walk(&plan.body)
+                .filter(|s| matches!(s, Stmt::Try { .. }))
+                .count(),
+            1
+        );
+    }
+
+    // Extending an inert table across a pure join does not change its layout.
+    input.blocks[B3].handlers = prefixed.blocks[prefix].handlers.clone();
+    assert_eq!(copies(&input), 2);
+    input.blocks[B3].handlers.clear();
+
     let mut protected = input.clone();
     for block in protected.blocks.iter_mut().take(5) {
         block.may_throw = true;
@@ -402,6 +456,59 @@ fn optional_join_copies_are_confined_to_the_outer_lexical_graph() {
     input.blocks[B6].duplication_cost = Some(2);
     input.entry = B5;
     assert_eq!(copies(&input), 1);
+}
+
+#[test]
+fn lexical_padding_leaves_decisions_and_loop_layout_invariant() {
+    use crate::structure::structure_graph;
+    use FlowEnd::*;
+
+    let branch = |then_target, else_target| Branch {
+        then_target,
+        else_target,
+    };
+    for ends in [
+        vec![branch(B1, B4), Goto(B2), branch(B3, B4), Return, Return],
+        vec![
+            Goto(B1),
+            branch(B2, B5),
+            Switch {
+                cases: vec![(1, B3)],
+                default: B4,
+            },
+            Goto(B1),
+            Goto(B5),
+            Return,
+        ],
+    ] {
+        let mut input = graph(ends);
+        let handler = input.blocks.push(input.blocks[B0].clone());
+        input.blocks[handler].end = Return;
+        for block in &mut input.blocks {
+            block.statements_empty = true;
+        }
+        let expected = structure_graph(&input).unwrap().body;
+        // Each mask describes the same normal graph. Only the compiler's
+        // decision to cover a harmless instruction with a core catch differs.
+        for mask in 1..1 << handler.index() {
+            for (id, block) in input.blocks.iter_enumerated_mut() {
+                block.handlers.clear();
+                if mask & (1 << id.index()) != 0 {
+                    block.handlers.push(crate::cfg::HandlerEdge {
+                        target: handler,
+                        catch_type: Some("java/lang/Exception".into()),
+                        table_index: 0,
+                    });
+                }
+            }
+            let actual = structure_graph(&input).unwrap().body;
+            assert_eq!(
+                format!("{actual:?}"),
+                format!("{expected:?}"),
+                "coverage {mask:b}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -711,4 +818,52 @@ fn terminal_exit_corridors_adopt_complete_nested_loops() {
     let analysis = Analysis::new(&input);
     assert_eq!(analysis.loops[analysis.loop_at[B4].unwrap()].parent, None);
     assert!(stackify(&input, &analysis).is_ok());
+}
+
+#[test]
+fn join_duplication_charges_every_extra_copy_of_the_shared_work() {
+    use FlowEnd::*;
+
+    // One switch arm bypasses the shared work on its way to the same suffix.
+    // The other arms can either jump to the work or each own a copy.
+    for (arms, cost, may_throw, budget, expected) in [
+        (2, 24, true, 512, 2),
+        (2, 25, true, 512, 1),
+        (5, 6, false, 512, 5),
+        (5, 7, false, 512, 1),
+        (5, 6, false, 23, 1),
+        (52, 0, false, 512, 52),
+        (52, 1, true, 512, 1),
+    ] {
+        let leaf = BlockId::from_index(arms + 1);
+        let suffix = BlockId::from_index(arms + 2);
+        let mut blocks = vec![Switch {
+            cases: (1..=arms)
+                .map(|n| (n as i32, BlockId::from_index(n)))
+                .collect(),
+            default: suffix,
+        }];
+        blocks.extend((0..arms).map(|_| Goto(leaf)));
+        blocks.extend([Goto(suffix), Return]);
+        let mut input = graph(blocks);
+        input.blocks[leaf].duplication_cost = Some(cost);
+        input.blocks[leaf].statements_empty = cost == 0;
+        input.blocks[leaf].may_throw = may_throw;
+        let body = stackify_with_budget(
+            &input,
+            &Analysis::new(&input),
+            JoinBudget {
+                remaining: budget,
+                source_cost: &|_, _| Some(Default::default()),
+            },
+        )
+        .unwrap();
+        let copies = crate::structure::tree::walk(&body)
+            .filter(|s| matches!(s, Stmt::Basic(block) if *block == leaf))
+            .count();
+        assert_eq!(
+            copies, expected,
+            "{arms} arms, cost {cost}, budget {budget}"
+        );
+    }
 }

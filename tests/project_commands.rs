@@ -381,8 +381,7 @@ fn project_maps_distinguish_explicit_fields_from_compiler_owned_captures() {
     // A compiler-owned outer reference can have an arbitrary JVM name.
     let member = original.join("Owner$Member.class");
     let mut bytes = fs::read(&member).unwrap();
-    let offset = bytes.windows(6).position(|w| w == b"this$0").unwrap();
-    bytes[offset..offset + 6].copy_from_slice(b"outer0");
+    crate::common::classfile::replace_utf8(&mut bytes, "this$0", "outer0");
     fs::write(member, bytes).unwrap();
     let input = temp.path().join("in.jar");
     jar(&input, &original, &[]);

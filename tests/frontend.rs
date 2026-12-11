@@ -328,6 +328,159 @@ fn cfg_retains_exception_priority_and_boundary_changes() {
 }
 
 #[test]
+fn prepared_blocks_track_ordered_handler_profiles_across_table_partitions() {
+    let row = |start_pc, end_pc, handler_pc, ty: Option<&str>| ExceptionHandler {
+        start_pc,
+        end_pc,
+        handler_pc,
+        catch_type: ty.map(str::to_owned),
+    };
+    let optional = Some("vendor/Failure");
+    let code = sporeflower::classfile::Code {
+        bytes: vec![
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xb1, 0xbf, 0xbf, 0xbf,
+        ],
+        max_stack: 1,
+        max_locals: 0,
+        exception_table: vec![
+            row(0, 1, 9, None),
+            row(0, 1, 10, optional),
+            row(1, 2, 9, None),
+            row(1, 2, 10, optional),
+            row(2, 3, 9, None),
+            row(2, 3, 11, optional),
+            row(3, 4, 11, optional),
+            row(3, 4, 9, None),
+            row(4, 5, 9, None),
+            row(4, 5, 11, optional),
+            row(6, 8, 9, None),
+            row(6, 8, 10, optional),
+            row(8, 9, 7, None),
+        ],
+        line_numbers: vec![],
+        local_variables: vec![],
+    };
+    let prepared = cfg::PreparedCode::new(&code).unwrap();
+    assert_eq!(&*prepared.exception_table, &code.exception_table);
+    let graph = &prepared.graph;
+    let block = |pc: usize| graph.instruction_blocks[pc];
+    assert_eq!(block(0), block(1)); // Same ordered list, new input rows.
+    assert_ne!(block(1), block(2)); // A shadowed handler changed target.
+    assert_ne!(block(2), block(3)); // Same handlers, reversed priority.
+    assert_ne!(block(3), block(4));
+    assert_ne!(block(4), block(5)); // A genuine coverage gap.
+    assert_ne!(block(5), block(6));
+    assert_ne!(block(0), block(6)); // Identical but nonadjacent profiles.
+    assert_eq!(
+        graph.blocks[block(0)].handlers,
+        graph.blocks[block(6)].handlers
+    );
+    assert_ne!(block(6), block(7)); // Catch entry, even with the same profile.
+    for (pc, targets) in [
+        (0, [9, 10]),
+        (2, [9, 11]),
+        (3, [11, 9]),
+        (4, [9, 11]),
+        (6, [9, 10]),
+    ] {
+        let handlers = &graph.blocks[block(pc)].handlers;
+        assert_eq!(
+            handlers.iter().map(|h| h.target).collect::<Vec<_>>(),
+            targets.map(block)
+        );
+        assert!(handlers.iter().any(|h| h.catch_type.as_deref() == optional));
+    }
+    let physical = cfg::build(&prepared.instructions, &code.exception_table).unwrap();
+    assert_ne!(
+        physical.instruction_blocks[0],
+        physical.instruction_blocks[1]
+    );
+}
+
+#[test]
+fn uncovered_branch_can_finish_its_producer_but_an_entry_needs_its_own_block() {
+    let mut code = sporeflower::classfile::Code {
+        // aload_0; arraylength; ifeq 6; return; return; athrow
+        bytes: vec![0x2a, 0xbe, 0x99, 0x00, 0x04, 0xb1, 0xb1, 0xbf],
+        max_stack: 1,
+        max_locals: 1,
+        exception_table: vec![ExceptionHandler {
+            start_pc: 0,
+            end_pc: 2,
+            handler_pc: 7,
+            catch_type: None,
+        }],
+        line_numbers: vec![],
+        local_variables: vec![],
+    };
+    let operand_and_branch = |code: &_| {
+        let prepared = cfg::PreparedCode::new(code).unwrap();
+        let blocks = &prepared.graph.instruction_blocks;
+        (blocks[1], blocks[2])
+    };
+    let (operand, branch) = operand_and_branch(&code);
+    assert_eq!(operand, branch);
+    code.bytes.extend([0xa7, 0xff, 0xfa]); // goto 2 gives the branch its own entry.
+    let (operand, branch) = operand_and_branch(&code);
+    assert_ne!(operand, branch);
+}
+
+#[test]
+fn independently_partitioning_overlapping_catches_preserves_the_prepared_graph() {
+    let mut code = sporeflower::classfile::Code {
+        bytes: vec![0, 0, 0, 0, 0xb1, 0xbf, 0xbf],
+        max_stack: 1,
+        max_locals: 0,
+        exception_table: vec![],
+        line_numbers: vec![],
+        local_variables: vec![],
+    };
+    let intervals = |mask: u32, handler_pc, catch_type: Option<&str>| {
+        let mut start_pc = 0;
+        (1..=4)
+            .filter(|end| *end == 4 || mask & (1 << (end - 1)) != 0)
+            .map(|end_pc| {
+                let range = ExceptionHandler {
+                    start_pc,
+                    end_pc,
+                    handler_pc,
+                    catch_type: catch_type.map(str::to_owned),
+                };
+                start_pc = end_pc;
+                range
+            })
+            .collect::<Vec<_>>()
+    };
+    for first in 0..8 {
+        for second in 0..8 {
+            let typed = intervals(first, 5, Some("java/lang/Exception"));
+            let general = intervals(second, 6, None);
+            for reverse in [false, true] {
+                // Ranges of a single clause don't overlap and may be listed in
+                // either order. The typed catch precedes the general one at every PC.
+                code.exception_table.clear();
+                for mut rows in [typed.clone(), general.clone()] {
+                    if reverse {
+                        rows.reverse();
+                    }
+                    code.exception_table.extend(rows);
+                }
+                let prepared = cfg::PreparedCode::new(&code).unwrap();
+                let graph = &prepared.graph;
+                let blocks = &graph.instruction_blocks;
+                assert!(blocks[..4].iter().all(|&b| b == blocks[0]));
+                assert!(graph.blocks[blocks[4]].handlers.is_empty());
+                let handlers = &graph.blocks[blocks[0]].handlers;
+                assert_eq!(
+                    handlers.iter().map(|h| h.target).collect::<Vec<_>>(),
+                    [blocks[5], blocks[6]]
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn cfg_allows_dead_padding_but_rejects_reachable_fallthrough() {
     assert!(cfg::build(&bytecode::decode(&[0xb1, 0x00]).unwrap(), &[]).is_ok());
     assert!(cfg::build(&bytecode::decode(&[0x00]).unwrap(), &[]).is_err());
@@ -369,6 +522,63 @@ fn shared_subroutine_returns_to_each_call_site() {
         2
     );
     cfg::build(&normalized.instructions, &normalized.exception_table).unwrap();
+}
+
+#[test]
+fn subroutine_expansion_charges_the_copied_body_at_each_call_site() {
+    // Few blocks and shallow calls, but over a million copied instructions.
+    let mut bytes = Vec::new();
+    let entry = 3 * 256 + 1;
+    for _ in 0..256 {
+        let offset = i16::try_from(entry - bytes.len()).unwrap();
+        bytes.push(0xa8);
+        bytes.extend(offset.to_be_bytes());
+    }
+    bytes.extend([0xb1, 0x4b]); // return, astore_0
+    bytes.extend([0; 4096]);
+    bytes.extend([0xa9, 0]); // ret 0
+    let decoded = bytecode::decode(&bytes).unwrap();
+    let error = cfg::normalize_subroutines(&decoded, &[]).unwrap_err();
+    assert!(
+        error.to_string().contains("subroutine expansion limit"),
+        "{error}"
+    );
+}
+
+#[test]
+fn subroutine_clones_relocate_switch_arms_and_conditional_fallthrough() {
+    let mut bytes = vec![
+        0xa8, 0, 7, 0xa8, 0, 4, 0xb1, // two jsr calls, then return
+        0x4b, 0x1b, 0x99, 0, 23, // astore_0, iload_1, ifeq 32
+        0x1b, 0xaa, 0, 0, // iload_1, tableswitch, padding
+    ];
+    for word in [19i32, 1, 1, 21] {
+        bytes.extend(word.to_be_bytes()); // default 32, case 1 -> 34
+    }
+    bytes.extend([0xa9, 0, 0xa9, 0]);
+    let decoded = bytecode::decode(&bytes).unwrap();
+    let code = cfg::normalize_subroutines(&decoded, &[]).unwrap();
+    let mut continuations = vec![];
+    for (index, instruction) in code.instructions.iter().enumerate() {
+        if instruction.opcode != 0x99 {
+            continue;
+        }
+        let Operand::Switch { default, cases } = &code.instructions[index + 2].operand else {
+            panic!("expected fallthrough to iload_1 and tableswitch")
+        };
+        assert_eq!(instruction.branch_target(), Some(*default));
+        let branch = cases[0].1 as usize;
+        assert_eq!(code.original_pcs[branch], 34);
+        let continuation = code.instructions[*default as usize]
+            .branch_target()
+            .unwrap();
+        assert_eq!(
+            code.instructions[branch].branch_target(),
+            Some(continuation)
+        );
+        continuations.push(code.original_pcs[continuation as usize]);
+    }
+    assert_eq!(continuations, [3, 6]);
 }
 
 #[test]

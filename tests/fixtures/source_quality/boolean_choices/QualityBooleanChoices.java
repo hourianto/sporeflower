@@ -1,11 +1,53 @@
 public class QualityBooleanChoices {
     static int trace;
     static volatile boolean flag;
+    boolean stored;
+    static int direction;
+    static byte small;
+    static volatile QualityBooleanChoices destination;
 
     static boolean probe(int value) {
         trace = trace * 31 + value;
         if (value == 9) throw new IllegalArgumentException();
         return value > 0;
+    }
+
+    void projectStore(int value) {
+        if (probe(value)) this.stored = true;
+        else this.stored = false;
+    }
+
+    static void turn() {
+        if (direction == 1) direction = 0;
+        else if (direction == 3) direction = 2;
+        else direction = 1 + direction;
+    }
+
+    static void chooseCell(int[] cells, int index, int value) {
+        if (probe(value)) cells[index] = 7;
+        else cells[index] = 9;
+        if (value > 0) small = 3;
+        else small = 4;
+    }
+
+    static QualityBooleanChoices receiver() {
+        trace = trace * 31 + 7;
+        return destination;
+    }
+
+    static void selectedReceiver(int value) {
+        if (probe(value)) receiver().stored = true;
+        else receiver().stored = false;
+    }
+
+    static void volatileReceiver(int value) {
+        if (probe(value)) destination.stored = true;
+        else destination.stored = false;
+    }
+
+    static void indexedStore(boolean[] target, int index) {
+        if (probe(++index)) target[index] = false;
+        else target[index] = true;
     }
 
     static boolean eagerFailure(int value) { return false & probe(value); }
@@ -141,6 +183,30 @@ public class QualityBooleanChoices {
     }
 
     public static void main(String[] args) {
+        destination = new QualityBooleanChoices();
+        int[] numbers = new int[4];
+        for (int i = 0; i < 4; i++) {
+            direction = i;
+            turn();
+            chooseCell(numbers, i, i - 1);
+            System.out.println(direction + " " + numbers[i] + " " + small);
+        }
+        for (int i = -1; i <= 1; i++) {
+            trace = 0;
+            destination.projectStore(i);
+            System.out.println("this " + destination.stored + " " + trace);
+            selectedReceiver(i);
+            System.out.println("receiver " + destination.stored + " " + trace);
+            volatileReceiver(i);
+            boolean[] cells = new boolean[3];
+            indexedStore(cells, i);
+            System.out.println("index " + cells[0] + " " + cells[1] + " " + cells[2] + " " + trace);
+        }
+        destination = null;
+        try { selectedReceiver(9); }
+        catch (IllegalArgumentException expected) { System.out.println("guard first " + trace); }
+        try { indexedStore(null, 8); }
+        catch (IllegalArgumentException expected) { System.out.println("guard before store " + trace); }
         for (int first = -1; first < 3; first++) {
             for (int second = -1; second < 3; second++) {
                 boolean selected = first > 0;

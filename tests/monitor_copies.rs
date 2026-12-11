@@ -117,6 +117,14 @@ fn sparse_monitor_ranges_require_every_unprotected_field_access_to_be_nonthrowin
             output.source
         );
         assert_eq!(output.failed_methods, 8, "{:?}", output.diagnostics);
+        assert!(
+            output
+                .diagnostics
+                .iter()
+                .any(|d| d.contains(".division") && d.contains("without releasing a monitor")),
+            "{:?}",
+            output.diagnostics
+        );
         // The saved instance remains usable after Other.<clinit> fails, but
         // its static count access can now throw under an unreleased monitor.
         for owner in [1, 3] {

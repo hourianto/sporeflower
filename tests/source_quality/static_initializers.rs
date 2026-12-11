@@ -10,15 +10,7 @@ fn initializer_early_return(directory: &Path) {
     let path = directory.join("StaticEarlyExit.class");
     let mut bytes = fs::read(&path).unwrap();
     let class = ClassFile::parse(&bytes).unwrap();
-    let code = &class
-        .methods
-        .iter()
-        .find(|method| method.name == "<clinit>")
-        .unwrap()
-        .code
-        .as_ref()
-        .unwrap()
-        .bytes;
+    let code = crate::common::classfile::code(&mut bytes, "<clinit>", "()V");
     let calls: Vec<_> = bytecode::decode(code)
         .unwrap()
         .into_iter()
@@ -39,17 +31,9 @@ fn initializer_early_return(directory: &Path) {
     let [call] = calls.as_slice() else {
         panic!("one early-exit marker required")
     };
-    let offsets: Vec<_> = bytes
-        .windows(code.len())
-        .enumerate()
-        .filter_map(|(offset, part)| (part == code).then_some(offset))
-        .collect();
-    let [offset] = offsets.as_slice() else {
-        panic!("initializer bytecode must be unique")
-    };
     // Keep instruction lengths and the following branch-target frame intact.
     // Java cannot spell this early return directly in a static initializer.
-    bytes[offset + call..offset + call + 3].copy_from_slice(&[0x00, 0x00, 0xb1]);
+    code[*call..*call + 3].copy_from_slice(&[0x00, 0x00, 0xb1]);
     fs::write(path, bytes).unwrap();
 }
 

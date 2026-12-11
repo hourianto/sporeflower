@@ -701,9 +701,9 @@ impl Lifter<'_> {
                         Constant::String(_) => {
                             Literal::String(self.class.constant_pool.string_utf16(index)?)
                         }
-                        Constant::Class(_) => {
-                            Literal::Class(class_type(self.class.constant_pool.class_name(index)?)?)
-                        }
+                        Constant::Class(_) => Literal::Class(JvmType::from_class_name(
+                            self.class.constant_pool.class_name(index)?,
+                        )?),
                         _ => bail!("unsupported ldc constant at {pc}"),
                     };
                     let value = self.literal(block, pc, literal);
@@ -1096,7 +1096,9 @@ impl Lifter<'_> {
                 0xbc | 0xbd => {
                     let count = self.pop1(&mut frame)?;
                     let element_type = if opcode == 0xbd {
-                        class_type(self.class.constant_pool.class_name(constant_index()?)?)?
+                        JvmType::from_class_name(
+                            self.class.constant_pool.class_name(constant_index()?)?,
+                        )?
                     } else {
                         instruction.newarray_type()?
                     };
@@ -1124,7 +1126,9 @@ impl Lifter<'_> {
                 }
                 0xc0 | 0xc1 => {
                     let value = self.pop1(&mut frame)?;
-                    let ty = class_type(self.class.constant_pool.class_name(constant_index()?)?)?;
+                    let ty = JvmType::from_class_name(
+                        self.class.constant_pool.class_name(constant_index()?)?,
+                    )?;
                     let (result_type, kind) = if opcode == 0xc0 {
                         (ty.clone(), ValueKind::Cast { value, ty })
                     } else {
@@ -1148,7 +1152,8 @@ impl Lifter<'_> {
                     let Operand::MultiArray { index, dimensions } = operand else {
                         bail!("invalid multianewarray operand")
                     };
-                    let ty = class_type(self.class.constant_pool.class_name(*index)?)?;
+                    let ty =
+                        JvmType::from_class_name(self.class.constant_pool.class_name(*index)?)?;
                     let mut element_type = ty.clone();
                     let mut sizes = vec![];
                     for _ in 0..*dimensions {
@@ -1281,10 +1286,7 @@ pub(super) fn canonicalize(raw: &mut RawIr) -> IdVec<ValueId, ValueId> {
     // refer to the canonical definition, so identity is stable for diagnostics.
     for value in raw.ir.values.ids() {
         if roots[value] != value {
-            raw.ir.values[value].kind = ValueKind::Phi {
-                inputs: vec![],
-                slot: None,
-            };
+            raw.ir.values[value].kind = ValueKind::retired();
         }
     }
     roots
@@ -1345,13 +1347,5 @@ fn array_element(kind: u8, array: &JvmType) -> JvmType {
         }
         6 => JvmType::Char,
         _ => JvmType::Short,
-    }
-}
-
-fn class_type(name: &str) -> Result<JvmType> {
-    if name.starts_with('[') {
-        JvmType::parse(name)
-    } else {
-        Ok(JvmType::Object(name.to_owned()))
     }
 }

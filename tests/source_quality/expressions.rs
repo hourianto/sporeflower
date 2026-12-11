@@ -30,6 +30,40 @@ fn numeric_body(name: &str) -> &'static str {
 }
 
 #[test]
+fn chained_stores_keep_their_address_and_failure_order() {
+    assert_contains(body("setBoth"), "this.count = this.scale = value;");
+    let cells = numeric_body("clearCells");
+    assert_contains(cells, "this.cells[0] = this.cells[1] = this.cells[2] = 0;");
+    assert_absent(cells, "int[]");
+    let distinct = numeric_body("clearDifferentTypes");
+    assert_eq!(distinct.matches(" = null;").count(), 2, "{distinct}");
+    let separate = numeric_body("separate");
+    assert_eq!(separate.matches(';').count(), 2, "{separate}");
+}
+
+#[test]
+fn stored_calculations_stay_together_before_an_effect() {
+    let text = numeric_body("transform");
+    let before = text.split("number(1)").next().unwrap();
+    assert_eq!(before.matches("int ").count(), 2, "{text}");
+    assert_eq!(before.matches(" * ").count(), 4, "{text}");
+}
+
+#[test]
+fn long_method_headers_and_arithmetic_wrap_at_semantic_boundaries() {
+    let source = fixture().source("QualityExpressions");
+    let section = source
+        .split_once("sumOfDescriptiveParameterNames(")
+        .unwrap()
+        .1;
+    let (params, rest) = section.split_once(") {").unwrap();
+    assert_eq!(params.matches("int ").count(), 4);
+    assert!(params.starts_with('\n'), "{params}");
+    let text = rest.split_once('}').unwrap().0;
+    assert!(text.lines().all(|line| line.len() <= 120), "{text}");
+}
+
+#[test]
 fn null_returns_use_their_declared_context_but_call_arguments_keep_their_overload() {
     for name in ["nullArray", "nullString"] {
         assert_contains(body(name), "return null;");

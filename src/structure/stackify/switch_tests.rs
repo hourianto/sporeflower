@@ -625,8 +625,21 @@ fn small_switch_continuations_have_a_bounded_total_copy_cost() {
     use crate::classfile::JvmType;
     use crate::index::ValueId;
     use crate::ir::{InvokeKind, IrBlock, Member, Value, ValueKind};
-    for (owners, operations, splits) in [(2, 1, true), (3, 1, true), (35, 1, false), (2, 20, false)]
-    {
+    for (owners, operations, labeled_exits, splits) in [
+        (2, 1, 1, true),
+        (3, 1, 1, true),
+        (4, 1, 1, true),
+        (2, 2, 1, false),
+        (3, 2, 1, false),
+        (4, 2, 1, false),
+        (2, 2, 2, false),
+        (2, 2, 3, true),
+        (2, 2, 11, true),
+        (3, 2, 4, false),
+        (3, 2, 5, true),
+        (35, 1, 1, false),
+        (2, 20, 100, false),
+    ] {
         let ir = MethodIr {
             entry: B0,
             values: vec![Value {
@@ -669,11 +682,14 @@ fn small_switch_continuations_have_a_bounded_total_copy_cost() {
                 ],
             })
             .collect();
-        cases.push(SwitchCase {
-            keys: vec![],
-            default: true,
-            body: vec![Stmt::Break { target: LABEL }],
-        });
+        cases.extend((0..labeled_exits).map(|index| SwitchCase {
+            keys: vec![(owners + index) as i32],
+            default: index + 1 == labeled_exits,
+            body: vec![
+                Stmt::Basic(BlockId::from_index(100 + index)),
+                Stmt::Break { target: LABEL },
+            ],
+        }));
         let body = vec![
             Stmt::Switch {
                 region: SWITCH,
@@ -686,7 +702,7 @@ fn small_switch_continuations_have_a_bounded_total_copy_cost() {
             region: LABEL,
             body: body.clone(),
         }];
-        let recovered = simplify_label_with_ir(LABEL, body, Some(&ir));
+        let recovered = simplify_label_with_ir(LABEL, body, Some(&JoinCosts::new(&ir)));
         assert_eq!(
             crate::structure::tree::walk(&recovered)
                 .filter(|statement| matches!(statement, Stmt::Basic(B0)))
@@ -697,6 +713,128 @@ fn small_switch_continuations_have_a_bounded_total_copy_cost() {
             matches!(recovered.first(), Some(Stmt::Switch { .. })),
             splits
         );
-        equivalent(&original, &recovered, owners, 0);
+        equivalent(&original, &recovered, owners + labeled_exits, 0);
     }
+}
+
+#[test]
+fn optional_joins_credit_only_removable_operand_bindings() {
+    use crate::classfile::{JvmType, LocalVariable};
+    use crate::index::{LocalId, ValueId};
+    use crate::ir::{
+        InvokeKind, IrBlock, Literal, Local, Member, PhiInput, Value, ValueKind, ValueUse,
+    };
+
+    let local = LocalId::from_index(0);
+    let source = ValueId::from_index(0);
+    let phi = ValueId::from_index(1);
+    let invoke = ValueId::from_index(2);
+    let binding = Statement::Assign {
+        local,
+        value: ValueUse::Reference(source),
+    };
+    let inputs: Vec<_> = [B0, B1, B2]
+        .into_iter()
+        .map(|block| PhiInput {
+            block,
+            throw_pc: None,
+            value: source,
+        })
+        .collect();
+    let value = |block, local, kind, ty| Value {
+        block,
+        local,
+        kind,
+        ty,
+        pc: 0,
+    };
+    let block = |statements, terminator| IrBlock {
+        statements,
+        terminator,
+        caught_exception: None,
+        handlers: vec![],
+        pc: 0,
+    };
+    let mut ir = MethodIr {
+        entry: B0,
+        values: vec![
+            value(B0, None, ValueKind::Literal(Literal::Int(4)), JvmType::Int),
+            value(
+                B3,
+                Some(local),
+                ValueKind::Phi {
+                    inputs,
+                    slot: Some(0),
+                },
+                JvmType::Int,
+            ),
+            value(
+                B3,
+                None,
+                ValueKind::Call {
+                    kind: InvokeKind::Static,
+                    method: Member {
+                        owner: "Trace".into(),
+                        name: "accept".into(),
+                        descriptor: "(I)V".into(),
+                    },
+                    receiver: None,
+                    args: vec![phi],
+                },
+                JvmType::Void,
+            ),
+        ]
+        .into(),
+        blocks: vec![
+            block(vec![binding.clone()], Terminator::Goto(B3)),
+            block(vec![binding], Terminator::Goto(B3)),
+            block(vec![], Terminator::Goto(B3)),
+            block(vec![Statement::Eval(invoke)], Terminator::Return(None)),
+        ]
+        .into(),
+        locals: vec![Local {
+            name_hint: None,
+            name: "v0".into(),
+            ty: JvmType::Int,
+            parameter: None,
+            is_this: false,
+            needs_default: false,
+        }]
+        .into(),
+        parameters: vec![],
+        return_type: JvmType::Void,
+        initialization_sites: vec![],
+    };
+    let growth = |ir: &MethodIr, owner, copies| {
+        let mut cost = JoinCost::default();
+        JoinCosts::new(ir).add(&mut cost, owner, &ir.blocks[B3].statements, copies);
+        cost.growth(10)
+    };
+
+    // Two of three actual edges supply constant stores. If only two arms own
+    // the tail, the omitted one might have supplied one of those stores.
+    assert_eq!(growth(&ir, B3, 3), 6);
+    assert_eq!(growth(&ir, B3, 2), 8);
+    assert_eq!(growth(&ir, B2, 3), 10);
+
+    ir.locals[local].name_hint = Some(LocalVariable {
+        start_pc: 0,
+        length: 3,
+        name: "authored".into(),
+        descriptor: "I".into(),
+        index: 0,
+    });
+    assert_eq!(growth(&ir, B3, 3), 10);
+    ir.locals[local].name_hint = None;
+    ir.blocks[B3].statements.push(Statement::Eval(invoke));
+    assert_eq!(growth(&ir, B3, 3), 10);
+    ir.blocks[B3].statements.pop();
+
+    // An intermediate statement prevents the first predecessor's assignment
+    // from becoming the argument. A second input comes from an exception.
+    ir.blocks[B0].statements.push(Statement::Eval(source));
+    if let ValueKind::Phi { inputs, .. } = &mut ir.values[phi].kind {
+        inputs[1].throw_pc = Some(0);
+    }
+    assert_eq!(growth(&ir, B3, 3), 10);
 }

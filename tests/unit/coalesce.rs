@@ -89,7 +89,7 @@ fn fixture(blocks: Vec<IrBlock>) -> MethodIr {
 
 fn lower(ir: &mut MethodIr) -> usize {
     let mut raw = RawIr::new(ir.clone());
-    let result = run(&mut raw);
+    let result = merge(&mut raw);
     raw.assert_statement_origins();
     *ir = raw.ir;
     result
@@ -349,7 +349,7 @@ fn coalescing_removes_copies_and_preserves_producer_evaluation() {
             (assign(1, Reference(V2)), 19),
         ],
     );
-    assert_eq!(run(&mut raw), 1);
+    assert_eq!(merge(&mut raw), 1);
     assert_eq!(raw.statement_pcs(B0), &[11]);
     raw.assert_statement_origins();
     let ir = raw.ir;

@@ -4,7 +4,10 @@ use super::bound::{AssignmentValue, Body, Simple, Statement};
 use super::evaluation::{Effects, Evaluation, children, effects, evaluations, simple};
 use crate::{
     classfile::JvmType,
-    java::syntax::{Expr, Expression, Operator, Prefix},
+    java::{
+        conversions::{IntConstant, int_constant},
+        syntax::{Expr, Expression, Operator, Prefix},
+    },
 };
 
 pub(super) fn statement(statement: &mut Statement, result: &super::bound::ValueType) {
@@ -210,52 +213,15 @@ fn integral_width(ty: &JvmType) -> Option<u8> {
     })
 }
 
-fn int_constant(value: &Expr) -> crate::java::conversions::IntConstant {
-    use crate::java::conversions::IntConstant;
-    if let Some(value) = value
-        .integer_value()
-        .and_then(|value| i32::try_from(value).ok())
-    {
-        return IntConstant::Known(value);
-    }
-    match &value.kind {
-        Expression::Group(value) | Expression::Commented(value, _) => int_constant(value),
-        Expression::Cast {
-            value: inner,
-            primitive: true,
-            ..
-        } => match int_constant(inner) {
-            IntConstant::Known(constant) => match value.source_type() {
-                Some(JvmType::Byte) => IntConstant::Known(i32::from(constant as i8)),
-                Some(JvmType::Short) => IntConstant::Known(i32::from(constant as i16)),
-                Some(JvmType::Char) => IntConstant::Known(i32::from(constant as u16)),
-                Some(JvmType::Int | JvmType::Long) => IntConstant::Known(constant),
-                _ => IntConstant::Unknown,
-            },
-            constant => constant,
-        },
-        Expression::Local { .. }
-        | Expression::Assignment { .. }
-        | Expression::Update { .. }
-        | Expression::Invocation { .. }
-        | Expression::Index(_) => IntConstant::NotConstant,
-        _ => IntConstant::Unknown,
-    }
-}
-
-fn representable(constant: crate::java::conversions::IntConstant, ty: &JvmType) -> bool {
-    let crate::java::conversions::IntConstant::Known(value) = constant else {
+fn representable(constant: IntConstant, ty: &JvmType) -> bool {
+    let IntConstant::Known(value) = constant else {
         return false;
     };
     crate::ir::type_facts::IntegralRange::of_type(ty)
         .is_some_and(|range| range.min <= value && value <= range.max)
 }
 
-fn assignment_conversion(
-    ty: &JvmType,
-    constant: crate::java::conversions::IntConstant,
-    target: &JvmType,
-) -> bool {
+fn assignment_conversion(ty: &JvmType, constant: IntConstant, target: &JvmType) -> bool {
     crate::java::conversions::widening(ty, target)
         || matches!(
             ty,
@@ -265,9 +231,9 @@ fn assignment_conversion(
 
 fn conditional_type(
     left: &JvmType,
-    left_constant: crate::java::conversions::IntConstant,
+    left_constant: IntConstant,
     right: &JvmType,
-    right_constant: crate::java::conversions::IntConstant,
+    right_constant: IntConstant,
 ) -> Option<JvmType> {
     use crate::java::conversions::{SourceType, conditional_source_type};
     let ty = conditional_source_type(
@@ -282,10 +248,7 @@ fn conditional_type(
 /// A substitution retains its apparent type until its actual consumer is known.
 /// Discharge only value-preserving integral casts; calls and concatenation keep
 /// exact types, while stores, arithmetic and choices supply their Java context.
-fn contextual_conversion(
-    value: &mut Expr,
-    accepts: &dyn Fn(&JvmType, crate::java::conversions::IntConstant) -> bool,
-) {
+fn contextual_conversion(value: &mut Expr, accepts: &dyn Fn(&JvmType, IntConstant) -> bool) {
     while let Expression::Cast {
         primitive: true,
         value: inner,
@@ -322,8 +285,7 @@ fn contextual_conversion(
                 let other_constant = int_constant(other);
                 contextual_conversion(&mut arms[index], &|ty, constant| {
                     conditional_type(ty, constant, &other_ty, other_constant).is_some_and(|ty| {
-                        integral_width(&ty).is_some()
-                            && accepts(&ty, crate::java::conversions::IntConstant::Unknown)
+                        integral_width(&ty).is_some() && accepts(&ty, IntConstant::Unknown)
                     })
                 });
             }
@@ -406,6 +368,14 @@ fn normalize_conversions(expression: &mut Expr) {
                     let int_step = *via == JvmType::Int
                         && matches!(target, JvmType::Byte | JvmType::Short | JvmType::Char)
                         && numeric(from);
+                    // (byte) (int) rawByte preserves a JVM narrowing that
+                    // javac otherwise omits on a narrow parameter.
+                    if int_step
+                        && widening(from, target)
+                        && matches!(inner.kind, Expression::Local { .. })
+                    {
+                        return;
+                    }
                     let integral = match (
                         integral_width(from),
                         integral_width(via),
@@ -963,24 +933,37 @@ fn additive_identity(expression: &Expr) -> Option<Expr> {
     };
     if let Some(right) = integer(&operands[1], ty) {
         let right = signed(operator, right);
+        let literal = |value: i64| {
+            Expr::integer(
+                value,
+                ty.clone(),
+                format!("{value}{}", if *ty == JvmType::Long { "L" } else { "" }),
+            )
+        };
         if right == 0 {
             return Some(preserve_type(operands[0].clone(), Some(ty.clone())));
         }
         if let Some(left) = integer(&operands[0], ty) {
-            let result = wrap(left.wrapping_add(right));
-            return Some(Expr::integer(
-                result,
-                ty.clone(),
-                format!("{result}{}", if *ty == JvmType::Long { "L" } else { "" }),
-            ));
+            return Some(literal(wrap(left.wrapping_add(right))));
         }
         if let Expression::Binary(inner @ (Operator::Add | Operator::Subtract), inner_operands) =
             &operands[0].kind
             && operands[0].facts.ty.as_ref() == Some(ty)
             && let Some(previous) = integer(&inner_operands[1], ty)
-            && wrap(signed(inner, previous).wrapping_add(right)) == 0
         {
-            return Some(preserve_type(inner_operands[0].clone(), Some(ty.clone())));
+            let base = inner_operands[0].clone();
+            let offset = wrap(signed(inner, previous).wrapping_add(right));
+            if offset == 0 {
+                return Some(preserve_type(base, Some(ty.clone())));
+            }
+            // MIN_VALUE is only a legal decimal literal under unary minus.
+            let magnitude = wrap(offset.wrapping_neg());
+            let (op, value) = if offset < 0 && magnitude > 0 {
+                (Operator::Subtract, magnitude)
+            } else {
+                (Operator::Add, offset)
+            };
+            return Some(Expr::binary(op, base, literal(value)).with_type(Some(ty)));
         }
     }
     if matches!(operator, Operator::Add) && integer(&operands[0], ty) == Some(0) {

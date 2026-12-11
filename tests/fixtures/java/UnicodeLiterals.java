@@ -32,7 +32,7 @@ public class UnicodeLiterals {
     }
 
     static String escapeText() {
-        return "\"'\\u000a|\\\\u0041|\\uuuu000d|\ud800\\u005c|\\\ud800";
+        return "\"'\\u000a|\\\\u0041|\\uuuu000d|\ud800" + "\\u005c|\\\ud800";
     }
 
     static void units(String value) {

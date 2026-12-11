@@ -10,6 +10,19 @@ use std::{fs, process::Command};
 
 #[test]
 fn never_matching_optional_catch_keeps_its_runtime_dependency() {
+    check_optional_catch(
+        "1 / p",
+        b"owner-init\n7\n1\njava.lang.ArithmeticException\n",
+    );
+}
+
+#[test]
+#[ignore = "D22: the lift loses catch types used only during verification"]
+fn optional_catch_on_pure_arithmetic_is_resolved_before_class_initialization() {
+    check_optional_catch("p + 1", b"owner-init\n7\n2\n1\n");
+}
+
+fn check_optional_catch(expression: &str, with_sdk: &[u8]) {
     use crate::common::{compile, execute};
     use std::path::Path;
     let work = tempfile::tempdir().unwrap();
@@ -21,19 +34,26 @@ fn never_matching_optional_catch_keeps_its_runtime_dependency() {
     fs::write(
         &java,
         r#"class OptionalCatch {
+        static { System.out.println("owner-init"); }
+        static int unrelated() { return 7; }
         static int value(int p) {
-            try { return 1 / p; } catch (OptionalException e) { return 97; }
+            try { return EXPRESSION; } catch (OptionalException e) { return 97; }
         }
     }
-    class OptionalException extends RuntimeException {}
+    class OptionalException extends RuntimeException {
+        static { System.out.println("optional-init"); }
+    }
     class Driver {
         public static void main(String[] args) {
+            try { System.out.println(OptionalCatch.unrelated()); }
+            catch (Throwable t) { System.out.println(t.getClass().getName()); }
             for (int i = 1; i >= 0; i--) {
                 try { System.out.println(OptionalCatch.value(i)); }
                 catch (Throwable t) { System.out.println(t.getClass().getName()); }
             }
         }
-    }"#,
+    }"#
+        .replace("EXPRESSION", expression),
     )
     .unwrap();
     compile(&[java], &classes, None);
@@ -45,9 +65,12 @@ fn never_matching_optional_catch_keeps_its_runtime_dependency() {
     .unwrap();
     let check = |root: &Path| {
         fs::copy(classes.join("Driver.class"), root.join("Driver.class")).unwrap();
+        let missing_sdk = String::from_utf8(execute(root, "Driver")).unwrap();
         assert_eq!(
-            execute(root, "Driver"),
-            b"java.lang.NoClassDefFoundError\njava.lang.NoClassDefFoundError\n"
+            missing_sdk,
+            "java.lang.NoClassDefFoundError\n".repeat(3),
+            "missing SDK in {}",
+            root.display()
         );
         let cp = std::env::join_paths([root, classes.as_path()]).unwrap();
         assert_eq!(
@@ -57,7 +80,7 @@ fn never_matching_optional_catch_keeps_its_runtime_dependency() {
                     .arg(cp)
                     .arg("Driver")
             ),
-            b"1\njava.lang.ArithmeticException\n"
+            with_sdk
         );
     };
     check(&original);

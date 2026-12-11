@@ -95,14 +95,14 @@ fn fixture(blocks: Vec<IrBlock>) -> MethodIr {
 }
 fn lower(ir: &mut MethodIr) {
     let mut raw = crate::ir::lift::RawIr::new(ir.clone());
-    eliminate(&mut raw);
+    eliminate(&mut raw, Paths::Scheduled);
     raw.assert_statement_origins();
     *ir = raw.ir;
 }
 
 fn lower_stores(ir: &mut MethodIr) {
     let mut raw = crate::ir::lift::RawIr::new(ir.clone());
-    eliminate_after_coalescing(&mut raw);
+    eliminate(&mut raw, Paths::Feasible);
     raw.assert_statement_origins();
     *ir = raw.ir;
 }
@@ -196,6 +196,11 @@ fn known_null_does_not_enter_a_non_null_loop_or_complete_a_monitor_acquisition()
     assert!(facts.before(B2, 1).is_none());
     assert!(facts.before(B3, 0).is_none());
     assert!(facts.reads_literal(B4, 0, L0, &Literal::Null));
+
+    let storage = analyze(&ir, Paths::Scheduled);
+    assert!(storage.before(B1, 0).is_some());
+    assert!(storage.before(B3, 0).is_some());
+    assert!(storage.reads_literal(B4, 0, L0, &Literal::Null));
 }
 
 #[test]
@@ -241,6 +246,57 @@ fn null_tests_refine_the_current_aliases_on_both_edges_and_forget_them_at_the_jo
             );
         }
         assert!(facts.reads_same(B3, 0, L0, L1));
+    }
+}
+
+#[test]
+fn copies_on_rejoined_impossible_paths_remain_until_storage_is_allocated() {
+    for op in [CompareOp::Eq, CompareOp::Ne] {
+        for (seed, takes_null_edge) in [(Literal::Null, true), (Literal::String(vec![65]), false)] {
+            let taken_then = (op == CompareOp::Eq) == takes_null_edge;
+            let arm = |taken| {
+                block(
+                    if taken { vec![copied()] } else { vec![] },
+                    Terminator::Goto(B3),
+                )
+            };
+            let mut ir = fixture(vec![
+                block(
+                    vec![Statement::Assign {
+                        local: L2,
+                        value: ValueUse::Definition(V7),
+                    }],
+                    Terminator::Branch {
+                        condition: Condition {
+                            op,
+                            left: V5,
+                            right: V2,
+                        },
+                        then_target: B1,
+                        else_target: B2,
+                    },
+                ),
+                arm(taken_then),
+                arm(!taken_then),
+                block(vec![copied()], Terminator::Return(Some(V4))),
+            ]);
+            let reference = JvmType::Object("java/lang/Object".into());
+            for local in &mut ir.locals {
+                local.ty = reference.clone();
+            }
+            for value in [V1, V2, V4, V5, V7] {
+                ir.values[value].ty = reference.clone();
+            }
+            ir.values[V2].kind = ValueKind::Literal(Literal::Null);
+            ir.values[V7].kind = ValueKind::Literal(seed);
+            // The two locals agree on the feasible arm. The other scheduled
+            // arm still needs a definition if they receive separate names.
+            assert!(AvailableCopies::analyze(&ir).reads_same(B3, 0, L0, L1));
+            lower(&mut ir);
+            assert_eq!(ir.blocks[B3].statements.len(), 1);
+            lower_stores(&mut ir);
+            assert!(ir.blocks[B3].statements.is_empty());
+        }
     }
 }
 
@@ -414,7 +470,7 @@ fn removed_copies_preserve_the_initialization_boundary_of_later_statements() {
         block: B0,
     });
 
-    eliminate(&mut raw);
+    eliminate(&mut raw, Paths::Scheduled);
 
     raw.assert_statement_origins();
     assert_eq!(raw.statement_pcs(B0), &[5, 10, 25]);

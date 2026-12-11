@@ -647,6 +647,38 @@ fn export_handset_extensions_but_analyze_the_verified_base() {
 }
 
 #[test]
+fn motorola_file_overload_is_only_added_to_the_exported_interface() {
+    let owner = "com/motorola/io/file/FileConnection";
+    let mut client = derived_class("FileClient", "java/lang/Object");
+    let methods = [
+        ("setWriteable", "(Z)V"),
+        ("openOutputStream", "(J)Ljava/io/OutputStream;"),
+    ];
+    for (name, descriptor) in methods {
+        reference(&mut client, owner, name, descriptor, 0xb9);
+    }
+    let api = ApiCatalog::bundled()
+        .unwrap()
+        .select(&[client], &Default::default())
+        .unwrap();
+    assert!(api.warnings.is_empty(), "{:?}", api.warnings);
+    let base = api.classes.iter().find(|c| c.name == owner).unwrap();
+    let declares = |class: &ClassFile, (name, descriptor): (&str, &str)| {
+        class
+            .methods
+            .iter()
+            .any(|m| m.name == name && m.descriptor == descriptor)
+    };
+    assert!(declares(base, methods[0]));
+    assert!(!declares(base, methods[1]));
+    let dir = tempfile::tempdir().unwrap();
+    let jar = dir.path().join("api.jar");
+    api.write_jar(&jar).unwrap();
+    let stub = ClassFile::parse(&jar_entry(&jar, &format!("{owner}.class"))).unwrap();
+    assert!(methods.into_iter().all(|method| declares(&stub, method)));
+}
+
+#[test]
 fn incomplete_superclass_lookup_keeps_inherited_calls_and_fields_unknown() {
     let work = tempfile::tempdir().unwrap();
     let original = work.path().join("original");

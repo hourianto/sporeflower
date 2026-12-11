@@ -2,7 +2,7 @@
 //! source order; scheduled loop continuations are block references, not bodies.
 use super::{BlockId, RegionId, Stmt};
 use crate::index::ValueId;
-use crate::ir::{MethodIr, Statement, Terminator, ValueUse, local_effects};
+use crate::ir::{MethodIr, Statement, Terminator, ValueUse, local_effects, scheduled};
 
 /// An operation owned directly by a structured node. Child bodies are separate;
 /// this is an inventory for proofs, not an execution schedule across branches.
@@ -29,12 +29,16 @@ impl Operation<'_> {
         }
     }
 
-    pub(crate) fn operands(&self) -> Vec<ValueId> {
-        match self {
-            Self::Statement { statement, .. } => statement.operands(),
-            Self::Terminator { terminator, .. } => terminator.operands(),
-            Self::Expression(value) => vec![*value],
-            Self::CatchBinding(_) => Vec::new(),
+    pub(super) fn reads(&self, ir: &MethodIr, reads: impl FnMut(ValueUse) -> bool) -> bool {
+        match *self {
+            Self::Statement { statement, .. } => {
+                scheduled::statement_values(ir, statement).any(reads)
+            }
+            Self::Terminator { terminator, .. } => {
+                scheduled::terminator_values(ir, terminator).any(reads)
+            }
+            Self::Expression(value) => scheduled::values(ir, ValueUse::Reference(value)).any(reads),
+            Self::CatchBinding(_) => false,
         }
     }
 
@@ -66,6 +70,21 @@ impl Operation<'_> {
             }
         }
     }
+}
+
+pub(super) fn written_locals(
+    ir: &MethodIr,
+    body: &[Stmt],
+) -> std::collections::BTreeSet<crate::index::LocalId> {
+    let mut writes = std::collections::BTreeSet::new();
+    for statement in walk(body) {
+        statement.operations(ir, &mut |operation| {
+            operation.local_effect(ir).writes(&mut |local| {
+                writes.insert(local);
+            });
+        });
+    }
+    writes
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -12,6 +12,18 @@ public class DiscardedReads {
         }
     }
 
+    static void guardedReads(ReadText value, Object probe, int n) {
+        if (n > 0) {
+            if (probe instanceof String[][] && n == 0) calls++;
+            if (probe instanceof int[][] && n == 0) calls++;
+            if (value != null) {
+                if (value.number != 0 && n == 0) calls++;
+                if (value.observed != 0 && n == 0) calls++;
+            }
+            if (value.number != 0 && n == 0) calls++;
+        }
+    }
+
     static String joined() {
         return new StringBuffer()
             .append(ReadHolder.VALUE.text(ReadHolder.VALUE.FIRST))
@@ -70,6 +82,9 @@ public class DiscardedReads {
     }
 
     public static void main(String[] args) {
+        guardedReads(new ReadText(42), new String[0][], 1);
+        try { guardedReads(null, null, 1); }
+        catch (NullPointerException expected) { System.out.println("unguarded receiver"); }
         try { guards(1, null); }
         catch (NullPointerException expected) { System.out.println("array guard"); }
         System.out.println(joined());
@@ -101,6 +116,7 @@ class ReadText {
     static final int FIRST = 1;
     static final int SECOND = 2;
     int number;
+    volatile int observed;
 
     ReadText(int number) { this.number = number; }
     String text(int index) { return Integer.toString(number + index); }

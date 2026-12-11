@@ -4,15 +4,11 @@
 #[cfg(test)]
 use super::continuations::redirect_exits;
 use super::continuations::{Bindings, Continuation, ImmediateExit, Scope};
-use super::{Predicate, Stmt};
+use super::{JoinCosts, Predicate, Stmt};
 use crate::ir::MethodIr;
 
 #[cfg(test)]
 mod loop_tests;
-
-pub(super) fn normalize(ir: &MethodIr, body: Vec<Stmt>) -> Vec<Stmt> {
-    normalize_with_exit(ir, body, None)
-}
 
 // Own the pending traversal explicitly: large switch/handler ladders can have
 // thousands of lexical regions even when their bytecode graph is acyclic.
@@ -29,12 +25,9 @@ enum Work {
     FinishStatement(Stmt, Option<Stmt>, Option<usize>, bool),
 }
 
-fn normalize_with_exit(
-    ir: &MethodIr,
-    body: Vec<Stmt>,
-    implicit_exit: Option<Continuation>,
-) -> Vec<Stmt> {
-    let mut work = vec![Work::Sequence(body, implicit_exit, None, false)];
+pub(super) fn normalize(costs: &JoinCosts, body: Vec<Stmt>) -> Vec<Stmt> {
+    let ir = costs.ir;
+    let mut work = vec![Work::Sequence(body, None, None, false)];
     let mut bindings = Bindings::default();
     let liveness = std::cell::OnceCell::new();
     let mut completed: Vec<Vec<Stmt>> = Vec::new();
@@ -107,7 +100,7 @@ fn normalize_with_exit(
                 };
                 let bodies: Vec<_> = statement.bodies_mut().map(std::mem::take).collect();
                 if bodies.is_empty() {
-                    completed.push(normalize_statement(ir, statement));
+                    completed.push(normalize_statement(costs, statement));
                 } else {
                     work.push(Work::FinishStatement(
                         statement,
@@ -133,7 +126,7 @@ fn normalize_with_exit(
                 for (body, normalized) in statement.bodies_mut().zip(normalized) {
                     *body = normalized;
                 }
-                let mut normalized = normalize_statement(ir, statement);
+                let mut normalized = normalize_statement(costs, statement);
                 if !else_if {
                     expose_guard(ir, &mut normalized, guard_exit, switch);
                 }
@@ -377,7 +370,8 @@ fn head_exit(ir: &MethodIr, body: &[Stmt], region: usize) -> bool {
     leaves(then_body) || leaves(else_body)
 }
 
-fn normalize_statement(ir: &MethodIr, statement: Stmt) -> Vec<Stmt> {
+fn normalize_statement(costs: &JoinCosts, statement: Stmt) -> Vec<Stmt> {
+    let ir = costs.ir;
     match statement {
         Stmt::Basic(_) | Stmt::Statements { .. } if empty(ir, &statement) => Vec::new(),
         Stmt::If {
@@ -394,7 +388,7 @@ fn normalize_statement(ir: &MethodIr, statement: Stmt) -> Vec<Stmt> {
             continuation
         }
         Stmt::Label { region, body } => {
-            super::stackify::simplify_label_with_ir(region, body, Some(ir))
+            super::stackify::simplify_label_with_ir(region, body, Some(costs))
         }
         Stmt::Switch {
             region,
@@ -1089,7 +1083,7 @@ mod tests {
             },
             Stmt::Return(B2),
         ];
-        let body = normalize(&ir, body);
+        let body = normalize(&JoinCosts::new(&ir), body);
         assert_eq!(
             crate::structure::statistics(&body).labeled_regions,
             0,
@@ -1131,7 +1125,7 @@ mod tests {
             },
             Stmt::Return(B0),
         ];
-        let body = normalize(&ir, body);
+        let body = normalize(&JoinCosts::new(&ir), body);
         assert_eq!(
             crate::structure::statistics(&body).labeled_regions,
             0,
@@ -1146,7 +1140,7 @@ mod tests {
             body = vec![Stmt::Label { region, body }];
         }
         assert!(matches!(
-            normalize(&empty_ir(), body).as_slice(),
+            normalize(&JoinCosts::new(&empty_ir()), body).as_slice(),
             [Stmt::Continue { header: B0 }]
         ));
     }
@@ -1160,7 +1154,7 @@ mod tests {
         }
         body.push(Stmt::Return(B0));
         assert!(matches!(
-            normalize(&ir, body).as_slice(),
+            normalize(&JoinCosts::new(&ir), body).as_slice(),
             [Stmt::Return(B0)]
         ));
     }
@@ -1347,7 +1341,7 @@ mod tests {
             }],
         };
         let body = normalize(
-            &ir,
+            &JoinCosts::new(&ir),
             vec![Stmt::Loop {
                 region: 0,
                 header: B1,

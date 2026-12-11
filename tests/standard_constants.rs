@@ -4,6 +4,54 @@ use crate::common::{checked, compile, execute, sources};
 use std::{fs, process::Command};
 
 #[test]
+fn quiet_nan_loads_preserve_raw_payload_and_sign() {
+    use sporeflower::classfile::{ClassFile, Constant};
+    let work = tempfile::tempdir().unwrap();
+    let input = work.path().join("Payloads.java");
+    fs::write(
+        &input,
+        r#"
+public class Payloads {
+    static float single() { return 1.25f; }
+    static double wide() { return 3.125d; }
+    public static void main(String[] args) {
+        System.out.println(Integer.toHexString(Float.floatToRawIntBits(single())));
+        System.out.println(Long.toHexString(Double.doubleToRawLongBits(wide())));
+    }
+}
+"#,
+    )
+    .unwrap();
+    let original = work.path().join("original");
+    compile(&[input], &original, None);
+    let path = original.join("Payloads.class");
+    let mut bytes = fs::read(&path).unwrap();
+    let class = ClassFile::parse(&bytes).unwrap();
+    for (index, entry) in class.constant_pool.entries.iter().enumerate() {
+        let bits: &[u8] = match entry {
+            Constant::Float(_) => &0xffc00001u32.to_be_bytes(),
+            Constant::Double(_) => &0x7ff8000000000001u64.to_be_bytes(),
+            _ => continue,
+        };
+        crate::common::classfile::constant(&mut bytes, index).copy_from_slice(bits);
+    }
+    fs::write(path, bytes).unwrap();
+    let expected = execute(&original, "Payloads");
+    assert_eq!(expected, b"ffc00001\n7ff8000000000001\n");
+    for preserve in [false, true] {
+        let generated = work.path().join("generated");
+        let rebuilt = work.path().join("rebuilt");
+        let mut command = Command::new(env!("CARGO_BIN_EXE_sporeflower"));
+        if preserve {
+            command.arg("--preserve-bytecode");
+        }
+        checked(command.arg("--no-api").arg(&original).arg(&generated));
+        compile(&sources(&generated), &rebuilt, None);
+        assert_eq!(execute(&rebuilt, "Payloads"), expected);
+    }
+}
+
+#[test]
 fn exact_standard_constants_preserve_context_overloads_and_runtime_bits() {
     let work = tempfile::tempdir().unwrap();
     let input = work.path().join("StandardConstants.java");

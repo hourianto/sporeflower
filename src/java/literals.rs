@@ -8,7 +8,8 @@ use crate::{
 pub fn string_literal(units: &[u16]) -> String {
     let mut result = String::with_capacity(units.len() + 2);
     result.push('"');
-    for value in char::decode_utf16(units.iter().copied()) {
+    let mut decoded = char::decode_utf16(units.iter().copied()).peekable();
+    while let Some(value) = decoded.next() {
         match value {
             Ok(value) if value.len_utf16() == 2 && printable(value) => result.push(value),
             Ok(value) => {
@@ -16,7 +17,15 @@ pub fn string_literal(units: &[u16]) -> String {
                     escape_unit(*unit, false, &mut result);
                 }
             }
-            Err(error) => escape_unit(error.unpaired_surrogate(), false, &mut result),
+            Err(error) => {
+                let unit = error.unpaired_surrogate();
+                escape_unit(unit, false, &mut result);
+                // javac 17 looks ahead for a low surrogate and can consume
+                // the next backslash twice, turning literal uXXXX into an escape.
+                if unit <= 0xdbff && decoded.next_if(|c| matches!(c, Ok('\\'))).is_some() {
+                    result.push_str("\\134");
+                }
+            }
         }
     }
     result.push('"');
@@ -190,6 +199,33 @@ pub(crate) const STANDARD_OWNERS: &[&str] = &[
     "java/lang/Double",
     "java/lang/Math",
 ];
+
+/// Arithmetic spellings of NaN discard its payload. Keep these calls out
+/// of field ConstantValue initializers, which require constant expressions.
+pub(super) fn nan_payload(
+    types: &super::types::TypeNames<'_>,
+    literal: &Literal,
+) -> Option<super::syntax::Expr> {
+    let (owner, method, bits) = match literal {
+        Literal::Float(value) if value.is_nan() && value.to_bits() != 0x7fc0_0000 => (
+            "java/lang/Float",
+            "intBitsToFloat",
+            format!("0x{:08x}", value.to_bits()),
+        ),
+        Literal::Double(value) if value.is_nan() && value.to_bits() != 0x7ff8_0000_0000_0000 => (
+            "java/lang/Double",
+            "longBitsToDouble",
+            format!("0x{:016x}L", value.to_bits()),
+        ),
+        _ => return None,
+    };
+    Some(
+        types
+            .qualifier(owner)
+            .member(method)
+            .invoke(vec![super::syntax::Expr::atom(bits)]),
+    )
+}
 
 /// Match the Java expression type as well as the exact value. Narrow limits
 /// need an explicit byte/short context; 127 and 32767 are ordinary int values.

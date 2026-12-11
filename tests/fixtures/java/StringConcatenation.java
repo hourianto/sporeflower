@@ -13,10 +13,24 @@ public class StringConcatenation {
     static String floating(float value) {
         return new StringBuffer().append(value).append(':').append((double)value).toString();
     }
-    static String objectFirst(Object value) {
-        return new StringBuffer().append(value).append(next()).toString();
+    static String floatingPrefix(String suffix) {
+        return new StringBuffer("v=").append(1.0E23D).append(':').append(0.1F).append(suffix).toString();
     }
-    static void discarded(Object value) { new StringBuffer().append(value).append(next()).toString(); }
+    static String floatingOnly() {
+        return new StringBuffer().append(1.0E23D).toString();
+    }
+    static String nullSuffix(int value) {
+        String s = null;
+        return value + s;
+    }
+    static String nullAppend(int value) {
+        String s = null;
+        return new StringBuffer().append(value).append(s).toString();
+    }
+    static String objectFirst(Object value) {
+        return new StringBuffer().append(value).append(next()).append('!').toString();
+    }
+    static void discarded(Object value) { new StringBuffer().append(value).append(next()).append('!').toString(); }
     static String constant() {
         return new StringBuffer().append("a").append("bc").toString();
     }
@@ -45,13 +59,21 @@ public class StringConcatenation {
             new StringBuffer().append(choose ? "" : "").toString()).toString();
     }
     static String single(String value) { return new StringBuffer().append(value).toString(); }
+    static String pair(String left, String right) {
+        return new StringBuilder().append(left).append(right).toString();
+    }
+    static String staged(Object value, char code, float number, boolean flag) {
+        StringBuffer start = new StringBuffer("id:");
+        StringBuffer prefix = start.append(value);
+        return prefix.append(flag ? next() : "-").append((int)code).append((double)number).toString();
+    }
     static String prefix(int value) { return new StringBuffer("prefix:").append(value).toString(); }
     static String stringConstructor(String value) {
         return new StringBuffer(value).append(next()).toString();
     }
     static String negativeCapacity() { return new StringBuffer(-1).append(next()).toString(); }
     static String dynamicCapacity() { return new StringBuffer(capacity()).append(next()).toString(); }
-    static String characters(char[] value) { return new StringBuffer().append(value).append(next()).toString(); }
+    static String characters(char[] value) { return new StringBuffer().append(value).append(next()).append('!').toString(); }
     static String objectArray(char[] value) { return new StringBuffer().append((Object)value).append('!').toString(); }
     static String shared() {
         StringBuffer buffer = new StringBuffer();
@@ -60,13 +82,13 @@ public class StringConcatenation {
         return new StringBuffer().append(first).append(':').append(buffer.toString()).toString();
     }
     static String wrappedObject(Object value) {
-        return String.valueOf(new StringBuffer().append(value).append(next()));
+        return String.valueOf(new StringBuffer().append(value).append(next()).append('!'));
     }
     static String nestedWrapped(Object value) {
-        return String.valueOf(String.valueOf(new StringBuffer().append(value).append(next())));
+        return String.valueOf(String.valueOf(new StringBuffer().append(value).append(next()).append('!')));
     }
     static String wrappedSaved(Object value) {
-        String first = String.valueOf(new StringBuffer().append(value).append(next()));
+        String first = String.valueOf(new StringBuffer().append(value).append(next()).append('!'));
         return first + ':' + first;
     }
     static String wrappedNumbers(char value, int number) {
@@ -76,7 +98,7 @@ public class StringConcatenation {
         return String.valueOf(new StringBuffer().append("a").append("bc"));
     }
     static String wrappedCharacters(char[] value) {
-        return String.valueOf(new StringBuffer().append(value).append(next()));
+        return String.valueOf(new StringBuffer().append(value).append(next()).append('!'));
     }
     static String wrappedSeed(String value) {
         return String.valueOf(new StringBuffer(value).append(next()));
@@ -98,13 +120,13 @@ public class StringConcatenation {
         return first + ':' + escaped;
     }
     static String builderDirect(Object value) {
-        return new StringBuilder().append(value).append(next()).toString();
+        return new StringBuilder().append(value).append(next()).append('!').toString();
     }
     static String builderWrapped(Object value) {
-        return String.valueOf(new StringBuilder().append(value).append(next()));
+        return String.valueOf(new StringBuilder().append(value).append(next()).append('!'));
     }
     static String wrappedBuilderString(Object value) {
-        return String.valueOf(new StringBuilder().append(value).append(next()).toString());
+        return String.valueOf(new StringBuilder().append(value).append(next()).append('!').toString());
     }
     static int find(String text) { return text.indexOf(47) + text.lastIndexOf(58, 47); }
 
@@ -112,6 +134,11 @@ public class StringConcatenation {
         System.out.println(warning('\u00e9'));
         System.out.println(numbers(1, 2));
         System.out.println(floating(0.1f));
+        System.out.println(floatingPrefix("!"));
+        System.out.println(floatingOnly());
+        System.out.println(floatingOnly() == floatingOnly());
+        System.out.println(nullSuffix(17));
+        System.out.println(nullAppend(17));
         effects = 0;
         System.out.println(objectFirst(new ConcatObject(0)));
         System.out.println(effects);
@@ -138,6 +165,11 @@ public class StringConcatenation {
         System.out.println(guardedEmpty(true) == "");
         System.out.println(single("abc") == "abc");
         System.out.println(single(null));
+        System.out.println(single("") == "");
+        System.out.println(pair("", "") == "");
+        effects = 0;
+        System.out.println(staged(new ConcatObject(0), 'A', 0.1F, true));
+        System.out.println(effects);
         System.out.println(prefix(7));
         effects = 0;
         try { stringConstructor(null); }

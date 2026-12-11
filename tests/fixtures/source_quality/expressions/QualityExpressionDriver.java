@@ -19,6 +19,23 @@ public class QualityExpressionDriver {
     }
 
     public static void main(String[] args) {
+        QualityExpressions vector = new QualityExpressions();
+        vector.count = 7;
+        vector.scale = 5;
+        vector.transform(vector);
+        report("transform", vector.count + ":" + vector.scale);
+        vector.setBoth(19);
+        report("chain", vector.count + ":" + vector.scale);
+        for (int n = 0; n <= 3; n++) {
+            vector.cells = new int[n];
+            reset();
+            try { vector.separate(23); }
+            catch (ArrayIndexOutOfBoundsException expected) { report("address", "" + n); }
+            try { vector.clearCells(); }
+            catch (ArrayIndexOutOfBoundsException expected) { report("store", "" + n); }
+            for (int i = 0; i < n; i++) report("cell", "" + vector.cells[i]);
+        }
+        reset();
         report("typed-nulls", "" + (QualityExpressions.nullArray() == null)
             + ":" + (QualityExpressions.nullString() == null)
             + ":" + QualityExpressions.nullOverload());

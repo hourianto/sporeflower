@@ -186,16 +186,26 @@ fn independent_cleanup_candidates_share_one_lazy_copy_analysis() {
             let handler_pc = (3 + 3 * index) as u32;
             assert!(recovered.regions.cleanups.consumes(handler_pc, handler_pc));
         }
-        let tree =
-            crate::structure::finalize_source(prepared.ir(), recovered.lower(None, 512).unwrap())
-                .unwrap();
+        let tree = crate::structure::finalize_source(
+            &crate::structure::JoinCosts::new(prepared.ir()),
+            recovered
+                .lower(
+                    None,
+                    crate::structure::JoinBudget {
+                        remaining: 512,
+                        source_cost: &|_, _| Some(Default::default()),
+                    },
+                )
+                .unwrap(),
+        )
+        .unwrap();
         assert_eq!(
             crate::structure::tree::walk(&tree.body)
                 .filter(|statement| matches!(statement, Stmt::TryFinally { .. }))
                 .count(),
             count
         );
-        assert_eq!(analysis.available.get().is_some(), count != 0);
+        assert_eq!(analysis.has_copy_analysis(), count != 0);
     }
 }
 
@@ -604,14 +614,47 @@ fn exact_cleanup_loops_keep_guards_whose_locals_the_cleanup_updates() {
             handlers: vec![],
         });
     }
-    let prepared = crate::structure::PreparedIr::new(ir);
-    let facts = crate::structure::cleanup::recover(&Analysis::new(prepared.ir(), None), None)
-        .regions
-        .cleanups;
-    // Both guards start with the known value1, then observe the cleanup's
-    // write on the next iteration. Exact correspondence needs no stability
-    // assumption that would incorrectly specialize either guard forever.
-    assert!(facts.consumes(3, 7));
+    let check = |ir| {
+        let prepared = crate::structure::PreparedIr::new(ir);
+        let facts = crate::structure::cleanup::recover(&Analysis::new(prepared.ir(), None), None)
+            .regions
+            .cleanups;
+        assert!(facts.consumes(3, 7));
+    };
+    check(ir.clone());
+
+    // Only the normal copy has folded the first guard. Both graphs still
+    // execute the loop below it, whose guard changes on its backedge.
+    let protected = BlockId::from_index(1);
+    ir.blocks[protected].statements.push(Statement::Assign {
+        local: LocalId::from_index(0),
+        value: crate::ir::ValueUse::Reference(literals[0]),
+    });
+    let mut effect_block = |name, next| {
+        let block = ir.blocks.next_id();
+        let value = call(&mut ir, block, name, vec![]);
+        ir.blocks.push(IrBlock {
+            caught_exception: None,
+            pc: block.index() as u32,
+            statements: vec![Statement::Eval(value)],
+            terminator: Terminator::Goto(next),
+            handlers: vec![],
+        })
+    };
+    let normal_start = effect_block("begin", normal);
+    let handler_start = effect_block("begin", guard);
+    let exceptional = effect_block("other", handler_start);
+    ir.blocks[protected].terminator = Terminator::Goto(normal_start);
+    ir.blocks[handler].terminator = Terminator::Branch {
+        condition: crate::ir::Condition {
+            op: crate::ir::CompareOp::Eq,
+            left: ir.parameters[0],
+            right: literals[0],
+        },
+        then_target: handler_start,
+        else_target: exceptional,
+    };
+    check(ir);
 }
 
 #[test]
@@ -800,9 +843,20 @@ fn cleanup_continuation_can_test_whether_to_reenter_the_owned_scope() {
     let recovered = crate::structure::cleanup::recover(&analysis, None);
     assert!(recovered.regions.cleanups.consumes(3, 3));
     assert_eq!(
-        crate::structure::tree::walk(&recovered.lower(None, 512).unwrap().body)
-            .filter(|statement| matches!(statement, Stmt::TryFinally { .. }))
-            .count(),
+        crate::structure::tree::walk(
+            &recovered
+                .lower(
+                    None,
+                    crate::structure::JoinBudget {
+                        remaining: 512,
+                        source_cost: &|_, _| Some(Default::default())
+                    }
+                )
+                .unwrap()
+                .body
+        )
+        .filter(|statement| matches!(statement, Stmt::TryFinally { .. }))
+        .count(),
         1
     );
 }
@@ -1035,8 +1089,18 @@ fn cleanup_continuations_forward_only_returns_stable_across_their_copies() {
                 .unwrap()
                 .represented_by_edges(&regions.flow.blocks[protected].end)
         );
-        let lowered = regions.lower(None, 512).unwrap();
-        let finalized = crate::structure::finalize_source(&ir, lowered).unwrap();
+        let lowered = regions
+            .lower(
+                None,
+                crate::structure::JoinBudget {
+                    remaining: 512,
+                    source_cost: &|_, _| Some(Default::default()),
+                },
+            )
+            .unwrap();
+        let finalized =
+            crate::structure::finalize_source(&crate::structure::JoinCosts::new(&ir), lowered)
+                .unwrap();
         let body = crate::structure::tree::walk(&finalized.body)
             .find_map(|statement| match statement {
                 Stmt::TryFinally { body, .. } => Some(body),
@@ -1268,6 +1332,63 @@ fn cleanup_equivalence_rejects_transfers_captured_by_shadowing() {
 }
 
 #[test]
+fn cleanup_renaming_checks_materialized_rhs_reads_and_nested_writes() {
+    use crate::ir::ValueUse;
+    let mut ir = sequential_cleanups(0);
+    let source = ir.parameters[0];
+    let left = LocalId::from_index(1);
+    let right = ir.locals.push(ir.locals[left].clone());
+    let result = ir.locals.push(ir.locals[left].clone());
+    let tail = BlockId::from_index(1);
+    ir.blocks[ir.entry].statements.push(Statement::Assign {
+        local: right,
+        value: ValueUse::Reference(source),
+    });
+    let fragment = |index| {
+        [Stmt::Statements {
+            block: ir.entry,
+            start: index,
+            end: index + 1,
+        }]
+    };
+    let same =
+        |ir: &MethodIr| equivalent::same(&Analysis::new(ir, None), &fragment(0), &fragment(1));
+    assert!(same(&ir));
+    let rhs = ir.values.push(Value {
+        local: Some(result),
+        kind: ValueKind::Alias(ValueId::from_index(1)),
+        ty: JvmType::Int,
+        pc: 1,
+        block: tail,
+    });
+    ir.blocks[tail].statements.push(Statement::Assign {
+        local: result,
+        value: ValueUse::Definition(rhs),
+    });
+    assert!(!same(&ir), "the RHS reads the left cleanup local");
+    ir.values[rhs].kind = ValueKind::InlineAssign {
+        local: right,
+        value: source,
+    };
+    assert!(!same(&ir), "the RHS writes the right cleanup local");
+}
+
+#[test]
+fn resolving_a_class_literal_cannot_move_ahead_of_cleanup() {
+    let mut ir = sequential_cleanups(0);
+    let value = ir.values.push(Value {
+        local: None,
+        kind: ValueKind::Literal(crate::ir::Literal::Class(JvmType::Object(
+            "Optional".into(),
+        ))),
+        ty: JvmType::Object("java/lang/Class".into()),
+        pc: 1,
+        block: ir.entry,
+    });
+    assert!(!equivalent::stable_return(&ir, value, &[]));
+}
+
+#[test]
 fn cleanup_writes_include_owned_operations_and_exact_fragments() {
     let mut ir = sequential_cleanups(1);
     let source = ir.parameters[0];
@@ -1348,7 +1469,7 @@ fn cleanup_writes_include_owned_operations_and_exact_fragments() {
         }],
     }];
     assert_eq!(
-        equivalent::written_locals(&ir, &cleanup),
+        crate::structure::tree::written_locals(&ir, &cleanup),
         BTreeSet::from([
             fragment_local,
             update_local,

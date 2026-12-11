@@ -271,6 +271,12 @@ pub(super) fn effects(value: &mut Expr) -> Effects {
     result
 }
 
+pub(super) fn address_effects(target: &mut Expr) -> Effects {
+    let mut result = Effects::default();
+    evaluate(target, Role::Address, false, &mut result);
+    result
+}
+
 /// After normal completion, a scalar expression or immutable array-length read
 /// can be repeated with unchanged locals. Mutable heap reads and effects cannot.
 pub(super) fn repeatable(value: &mut Expr) -> bool {
@@ -441,9 +447,17 @@ pub(in crate::java) fn children(statement: &mut Statement, mut visit: impl FnMut
 /// Simple statements also occur in for-loop headers. Include those sites when
 /// inspecting field publications or rewriting bindings shared by helper methods.
 pub(super) fn visit_simples(body: &mut Body, visit: &mut impl FnMut(&mut Simple)) {
+    visit_simple_sites(body, &mut |simple, _| visit(simple));
+}
+
+/// A recovered for initializer assigns exactly the counter advanced by its update.
+pub(in crate::java) fn visit_simple_sites(
+    body: &mut Body,
+    visit: &mut impl FnMut(&mut Simple, bool),
+) {
     for statement in body {
         match statement {
-            Statement::Simple(simple) => visit(simple),
+            Statement::Simple(simple) => visit(simple, false),
             Statement::Loop {
                 header:
                     super::LoopHeader::For {
@@ -454,13 +468,13 @@ pub(super) fn visit_simples(body: &mut Body, visit: &mut impl FnMut(&mut Simple)
                 ..
             } => {
                 if let Some(initializer) = initializer {
-                    visit(initializer);
+                    visit(initializer, true);
                 }
-                visit(update);
+                visit(update, false);
             }
             _ => (),
         }
-        children(statement, |body| visit_simples(body, visit));
+        children(statement, |body| visit_simple_sites(body, visit));
     }
 }
 
@@ -506,7 +520,7 @@ pub(super) fn evaluate_header(header: &mut super::bound::LoopHeader, result: &mu
 
 /// Binding and simplification share the complete source traversal, including
 /// expressions in repeating headers and generated declarations.
-pub(super) fn visit_expressions(body: &mut Body, visitor: impl FnMut(&mut Expr)) {
+pub(in crate::java) fn visit_expressions(body: &mut Body, visitor: impl FnMut(&mut Expr)) {
     walk_body(body, &mut Visit(visitor));
 }
 
@@ -543,7 +557,7 @@ pub(super) struct Cost {
     pub(super) nodes: usize,
     operations: usize,
     decisions: usize,
-    conditional_depth: usize,
+    pub(super) conditional_depth: usize,
     conditions: usize,
 }
 impl Cost {

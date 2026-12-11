@@ -25,6 +25,12 @@ fn equal_catch_results_preserve_cleanup_order_and_outer_observation() {
         mark(90);
         if (fail) throw new IllegalStateException();
     }
+    static int catchJoin(int mode) {
+        try { operation(mode); return 1; }
+        catch (SecurityException e) {}
+        catch (Exception e) { System.out.print(e.toString()); }
+        return 0;
+    }
     static void privateResult(int mode, boolean fail) {
         boolean failed = false;
         try { operation(mode); }
@@ -47,6 +53,7 @@ fn equal_catch_results_preserve_cleanup_order_and_outer_observation() {
     }
     public static void main(String[] args) {
         for (int mode = 0; mode < 5; mode++) {
+            if (mode < 4) mark(catchJoin(mode));
             for (int failure = 0; failure < 2; failure++) {
                 try { privateResult(mode, failure != 0); }
                 catch (Throwable e) { mark(70); }
@@ -61,6 +68,15 @@ fn equal_catch_results_preserve_cleanup_order_and_outer_observation() {
     compile(&[java], &original, None);
     let expected = execute(&original, "CatchResults");
     decompile(&original, &output);
+    // The catches share only the final return. Keep the exception use inside
+    // its catch instead of spilling the exception to an outer local.
+    let source = fs::read_to_string(output.join("CatchResults.java")).unwrap();
+    let body = crate::common::source::method(&source, "catchJoin");
+    let (_, catch) = body.split_once("catch (Exception ").unwrap();
+    assert!(
+        catch.split_once('}').unwrap().0.contains(".toString()"),
+        "{body}"
+    );
     compile(&sources(&output), &rebuilt, None);
     assert_eq!(execute(&rebuilt, "CatchResults"), expected);
 }

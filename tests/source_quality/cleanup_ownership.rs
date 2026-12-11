@@ -35,7 +35,11 @@ fn share_null_cleanup(directory: &Path) {
     assert_eq!(caught_return[2].opcode, 0x19); // aload reader
     assert_eq!(caught_return[3].opcode, 0xc6); // ifnull
     let target = caught_return[2].pc;
-    let mut optimized = code.bytes.clone();
+    let optimized = crate::common::classfile::code(
+        &mut bytes,
+        "find",
+        "(LQualityCleanupOwnership$Reader;Ljava/lang/String;)Ljava/lang/String;",
+    );
     // The shared continuation returns the literal directly, as after ordinary
     // dead-store elimination. Keeping javac's pending-return local would add a
     // distinct value-provenance problem to the cleanup-ownership topology.
@@ -80,13 +84,6 @@ fn share_null_cleanup(directory: &Path) {
         shared += 1;
     }
     assert_eq!(shared, 2);
-    let offsets: Vec<_> = bytes
-        .windows(code.bytes.len())
-        .enumerate()
-        .filter_map(|(offset, candidate)| (candidate == code.bytes).then_some(offset))
-        .collect();
-    assert_eq!(offsets.len(), 1);
-    bytes[offsets[0]..offsets[0] + optimized.len()].copy_from_slice(&optimized);
     // The changed joins use the legacy verifier instead of javac's stale maps.
     bytes[4..8].copy_from_slice(&[0, 3, 0, 45]);
     fs::write(path, bytes).unwrap();

@@ -40,13 +40,13 @@ public class ExpressionRegions {
         return new StringBuffer(String.valueOf(value / 1024L)).append("KB/").append(value % 1024L).toString();
     }
     static String stringSeed(String value) {
-        return new StringBuffer(String.valueOf(value)).append(item(1)).toString();
+        return new StringBuffer(String.valueOf(value)).append(item(1)).append('!').toString();
     }
     static String charsSeed(char[] value) {
-        return new StringBuffer(String.valueOf(value)).append(item(1)).toString();
+        return new StringBuffer(String.valueOf(value)).append(item(1)).append('!').toString();
     }
     static String objectSeed(Object value) {
-        return new StringBuffer(String.valueOf(value)).append(item(1)).toString();
+        return new StringBuffer(String.valueOf(value)).append(item(1)).append('!').toString();
     }
     static String nullableSeed(String value) {
         return new StringBuffer(value).append(item(1)).toString();
@@ -55,7 +55,7 @@ public class ExpressionRegions {
         return new Object[] {
             new StringBuffer().append(flag).toString(),
             new StringBuffer().append(chars).toString(),
-            new StringBuffer().append(object).append(item(7)).toString()
+            new StringBuffer().append(object).append(item(7)).append('!').toString()
         };
     }
     static Object[] sharedCapture() {
@@ -114,11 +114,11 @@ public class ExpressionRegions {
     }
     static String selectedChain(boolean selected, int divisor) {
         return new StringBuffer().append(item(1)).append(label)
-            .append(selected && number(2) / divisor > 0 ? item(3) : item(4)).toString();
+            .append(selected && number(2) / divisor > 0 ? item(3) : item(4)).append('!').toString();
     }
     static String selectedObject(Object object, boolean selected) {
         return new StringBuffer().append(object)
-            .append(selected || number(2) > 0 ? item(3) : item(4)).toString();
+            .append(selected || number(2) > 0 ? item(3) : item(4)).append('!').toString();
     }
     static int selectedCatch(boolean selected, int divisor) {
         int saved = 8;

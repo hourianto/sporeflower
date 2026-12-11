@@ -24,6 +24,60 @@ fn compile(files: &[PathBuf], output: &Path) {
 }
 
 #[test]
+fn stripped_names_follow_source_order_and_skip_shadowed_fields() {
+    let work = tempfile::tempdir().unwrap();
+    let java = work.path().join("FallbackNames.java");
+    let original = work.path().join("original");
+    let source = work.path().join("source");
+    let rebuilt = work.path().join("rebuilt");
+    fs::write(
+        &java,
+        r#"
+        public class FallbackNames {
+            static int i = 3, v0 = 5;
+            static int step(int n) { return i += n; }
+            int compute(long seed, int count) {
+                int first = step((int) seed);
+                int second = step(first * first);
+                int total = second * second;
+                for (int n = 0; n < count; n++) total += v0 + step(n);
+                return total + i;
+            }
+            public static void main(String[] args) {
+                System.out.println(new FallbackNames().compute(2L, 3));
+            }
+        }
+    "#,
+    )
+    .unwrap();
+    checked(
+        crate::common::compile_command()
+            .args(["-g:none", "-d"])
+            .arg(&original)
+            .arg(java),
+    );
+    crate::common::decompile(&original, &source);
+    let text = fs::read_to_string(source.join("FallbackNames.java")).unwrap();
+    let body = method(&text, "compute");
+    let mut lines = body.lines();
+    for expected in [
+        "compute(long p0, int p1)",
+        "int v1 =",
+        "int v2 =",
+        "int v3 =",
+        "for (int j =",
+    ] {
+        assert!(
+            lines.any(|line| line.contains(expected)),
+            "missing or out of order {expected}\n{body}"
+        );
+    }
+    compile(&crate::common::sources(&source), &rebuilt);
+    let run = |classes: &Path| crate::common::execute(classes, "FallbackNames");
+    assert_eq!(run(&original), run(&rebuilt));
+}
+
+#[test]
 fn debug_names_preserve_precise_bindings_and_compile_after_scope_reconstruction() {
     let work = tempfile::tempdir().unwrap();
     let original = work.path().join("original");
@@ -31,6 +85,22 @@ fn debug_names_preserve_precise_bindings_and_compile_after_scope_reconstruction(
     let rebuilt = work.path().join("rebuilt");
     compile(&["tests/fixtures/java/DebugNames.java".into()], &original);
     let mut input = Input::read(&original).unwrap().into_classes();
+    let base = input
+        .iter_mut()
+        .find(|class| class.name == "DebugNamesBase")
+        .unwrap();
+    let constructor = base
+        .methods
+        .iter_mut()
+        .find(|method| method.name == "<init>")
+        .unwrap();
+    let locals = &mut constructor.code.as_mut().unwrap().local_variables;
+    locals.retain(|local| local.index != 1);
+    locals
+        .iter_mut()
+        .find(|local| local.index == 2)
+        .unwrap()
+        .name = "p0".into();
     let class = input
         .iter_mut()
         .find(|class| class.name == "DebugNames")
@@ -83,6 +153,8 @@ fn debug_names_preserve_precise_bindings_and_compile_after_scope_reconstruction(
         fs::write(&path, output.source).unwrap();
         files.push(path);
     }
+    let base = fs::read_to_string(source_dir.join("DebugNamesBase.java")).unwrap();
+    assert!(base.contains("DebugNamesBase(int p1, int p0)"), "{base}");
     let source = fs::read_to_string(source_dir.join("DebugNames.java")).unwrap();
     assert!(source.contains("int resultConst2 ="), "{source}");
     assert!(
@@ -238,16 +310,9 @@ fn authored_parameters_preserve_type_and_final_field_bindings() {
     // with an inline argument. That helper owner is shadowed by a parameter.
     let path = original.join("AuthoredBindings.class");
     let mut bytes = fs::read(&path).unwrap();
-    let parsed = sporeflower::classfile::ClassFile::parse(&bytes).unwrap();
-    let code = &parsed
-        .methods
-        .iter()
-        .find(|method| method.name == "initializeTarget")
-        .unwrap()
-        .code
-        .as_ref()
-        .unwrap()
-        .bytes;
+    let range = crate::common::classfile::code_range(&bytes, "initializeTarget", "(I)I");
+    let offset = range.start;
+    let code = &mut bytes[range];
     let instructions = sporeflower::bytecode::decode(code).unwrap();
     let allocation = instructions
         .iter()
@@ -256,40 +321,13 @@ fn authored_parameters_preserve_type_and_final_field_bindings() {
     assert_eq!(instructions[allocation + 1].opcode, 0x59);
     let begin = instructions[allocation].pc as usize;
     let end = instructions[allocation + 2].pc as usize;
-    let reordered: Vec<_> = code[begin..end]
-        .iter()
-        .chain(&code[..begin])
-        .copied()
-        .collect();
-    let offset = bytes
-        .windows(code.len())
-        .position(|part| part == code)
-        .unwrap();
-    bytes[offset..offset + end].copy_from_slice(&reordered);
+    code[..end].rotate_left(begin);
     let max_stack = u16::from_be_bytes(bytes[offset - 8..offset - 6].try_into().unwrap());
     bytes[offset - 8..offset - 6].copy_from_slice(&(max_stack + 2).to_be_bytes());
     // JVM call operands use the int stack category for byte parameters. Omit
     // javac's redundant conversion (the field is always 1) so source binding
     // must reintroduce a cast when its conditional is no longer byte-typed.
-    let conditional = &parsed
-        .methods
-        .iter()
-        .find(|method| method.name == "conditional")
-        .unwrap()
-        .code
-        .as_ref()
-        .unwrap()
-        .bytes;
-    let narrow = sporeflower::bytecode::decode(conditional)
-        .unwrap()
-        .into_iter()
-        .find(|instruction| instruction.opcode == 0x91)
-        .unwrap();
-    let offset = bytes
-        .windows(conditional.len())
-        .position(|part| part == conditional)
-        .unwrap();
-    bytes[offset + narrow.pc as usize] = 0x00;
+    crate::common::classfile::replace_opcode(&mut bytes, "conditional", "(ZBI)I", 0x91, 0x00);
     fs::write(path, bytes).unwrap();
     let mut input = Input::read(&original).unwrap().into_classes();
     // Model GETSTATIC of a ConstantValue field, which ordinary javac would

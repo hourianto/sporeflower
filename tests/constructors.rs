@@ -1,4 +1,4 @@
-use crate::common::{checked, compile, files};
+use crate::common::{checked, classfile, compile, files};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -20,37 +20,7 @@ fn final_assignment_after_this_delegation_keeps_argument_super_and_branch_effect
     );
     let path = original.join("ConstructorFinalDelegation.class");
     let mut bytes = fs::read(&path).unwrap();
-    fn u16_at(bytes: &[u8], at: usize) -> usize {
-        u16::from_be_bytes([bytes[at], bytes[at + 1]]) as usize
-    }
-    let mut at = 10;
-    let mut index = 1;
-    while index < u16_at(&bytes, 8) {
-        let tag = bytes[at];
-        at += 1;
-        at += match tag {
-            1 => 2 + u16_at(&bytes, at),
-            3 | 4 | 9 | 10 | 11 | 12 => 4,
-            5 | 6 => {
-                index += 1;
-                8
-            }
-            7 | 8 | 16 => 2,
-            15 => 3,
-            _ => panic!("unexpected tag {tag}"),
-        };
-        index += 1;
-    }
-    at += 6;
-    at += 2 + 2 * u16_at(&bytes, at);
-    assert_eq!(u16_at(&bytes, at), 3);
-    at += 2;
-    for _ in 0..3 {
-        let flags = u16_at(&bytes, at) as u16;
-        bytes[at..at + 2].copy_from_slice(&(flags | 0x10).to_be_bytes());
-        assert_eq!(u16_at(&bytes, at + 6), 0);
-        at += 8;
-    }
+    classfile::make_final(&mut bytes, |_| true, None);
     fs::write(&path, bytes).unwrap();
     let expected = crate::common::execute(&original, "ConstructorFinalDelegation");
     crate::common::decompile(&original, &source);
@@ -629,50 +599,25 @@ fn nonstatic_member_rebuilds_with_the_same_enclosing_instance_and_constructor_ab
     // comparison helper, whose static declaration must live outside both inner classes.
     let part_path = original.join("Owner$Part$Unit.class");
     let mut bytes = fs::read(&part_path).unwrap();
-    let at = bytes
-        .windows(5)
-        .position(|b| b == [0x1f, 0x21, 0x65, 0x88, 0xac])
-        .unwrap();
-    bytes[at + 2..at + 4].copy_from_slice(&[0x94, 0x00]);
+    let compare = classfile::code(&mut bytes, "compare", "(JJ)I");
+    assert_eq!(compare, &[0x1f, 0x21, 0x65, 0x88, 0xac]);
+    compare[2..4].copy_from_slice(&[0x94, 0x00]);
     // NEW/DUP before the print requires an argument helper. It must be an
     // instance method on Unit, even though the extracted region never reads this.
-    let unit = ClassFile::parse(&bytes).unwrap();
-    let date = &unit
-        .methods
-        .iter()
-        .find(|m| m.name == "date")
-        .unwrap()
-        .code
-        .as_ref()
-        .unwrap()
-        .bytes;
-    let at = bytes.windows(date.len()).position(|w| w == date).unwrap();
+    let date = classfile::code(&mut bytes, "date", "(I)Ljava/util/Date;");
     let new = sporeflower::bytecode::decode(date)
         .unwrap()
         .into_iter()
         .find(|op| op.opcode == 0xbb)
         .unwrap()
         .pc as usize;
-    bytes[at..at + new + 4].rotate_right(4);
+    date[..new + 4].rotate_right(4);
     fs::write(part_path, bytes).unwrap();
     // Move a side effect before the explicit outer null check. Both operand
     // schedules are valid bytecode, but Java checks the qualifier first.
     let owner_path = original.join("Owner.class");
     let mut bytes = fs::read(&owner_path).unwrap();
-    let owner = ClassFile::parse(&bytes).unwrap();
-    let source = &owner
-        .methods
-        .iter()
-        .find(|m| m.name == "late")
-        .unwrap()
-        .code
-        .as_ref()
-        .unwrap()
-        .bytes;
-    let at = bytes
-        .windows(source.len())
-        .position(|w| w == source)
-        .unwrap();
+    let source = classfile::code(&mut bytes, "late", "(LOwner;I)LOwner$Part;");
     let alloc = &source[..4]; // new, dup
     let guard = &source[4..10]; // aload_0, dup, getClass/requireNonNull, pop
     let argument = &source[10..14]; // iload_1, invokestatic argument
@@ -682,7 +627,7 @@ fn nonstatic_member_rebuilds_with_the_same_enclosing_instance_and_constructor_ab
     let mut changed = [alloc, &guard[..1], argument, &[0x5f], &guard[1..], &[0x5f]].concat();
     changed.resize(source.len() - init.len(), 0);
     changed.extend(init);
-    bytes[at..at + source.len()].copy_from_slice(&changed);
+    source.copy_from_slice(&changed);
     fs::write(owner_path, bytes).unwrap();
     let expected = execute(&original, "Owner");
     assert_eq!(
@@ -738,10 +683,12 @@ fn nonstatic_member_rebuilds_with_the_same_enclosing_instance_and_constructor_ab
         if subroutine {
             code.extend([0xa8, 0, 3, 0x4d, 0xa9, 2]); // jsr, astore_2, ret 2
         } else {
-            let guard = code
+            let guard = sporeflower::bytecode::decode(code)
+                .unwrap()
                 .windows(2)
-                .position(|pair| pair == [0x59, 0xb8] || pair == [0x59, 0xb6])
-                .unwrap();
+                .find(|pair| pair[0].opcode == 0x59 && matches!(pair[1].opcode, 0xb8 | 0xb6))
+                .unwrap()[0]
+                .pc as usize;
             code[guard..guard + 5].fill(0);
         }
         assert!(!grouped(&[changed, part.clone()]));
@@ -864,13 +811,7 @@ fn post_delegation_catch_local_is_defined_by_its_handler() {
     );
     let path = original.join("ConstructorCatch.class");
     let mut bytes = fs::read(&path).unwrap();
-    let class = sporeflower::classfile::ClassFile::parse(&bytes).unwrap();
-    let method = class
-        .methods
-        .iter()
-        .find(|method| method.name == "<init>")
-        .unwrap();
-    let code = &method.code.as_ref().unwrap().bytes;
+    let code = classfile::code(&mut bytes, "<init>", "(I)V");
     let instructions = sporeflower::bytecode::decode(code).unwrap();
     let delegation = instructions
         .iter()
@@ -882,16 +823,7 @@ fn post_delegation_catch_local_is_defined_by_its_handler() {
         .unwrap();
     let start = instructions[delegation + 1].pc as usize;
     let end = instructions[before + 1].pc as usize;
-    let reordered: Vec<_> = code[start..end]
-        .iter()
-        .chain(&code[..start])
-        .copied()
-        .collect();
-    let offset = bytes
-        .windows(code.len())
-        .position(|window| window == code)
-        .unwrap();
-    bytes[offset..offset + end].copy_from_slice(&reordered);
+    code[..end].rotate_left(start);
     fs::write(path, bytes).unwrap();
     let expected = crate::common::execute(&original, "ConstructorCatch");
     crate::common::decompile(&original, &output);
@@ -1106,7 +1038,6 @@ fn inner_constructor_failure_uses_enclosing_static_support() {
 #[test]
 fn inspection_retains_receiver_copy_used_after_delegation() {
     use crate::common::{execute, legacy_compile, sources};
-    use sporeflower::classfile::ClassFile;
 
     let work = tempfile::tempdir().unwrap();
     let original = work.path().join("original");
@@ -1136,22 +1067,9 @@ fn inspection_retains_receiver_copy_used_after_delegation() {
     compile(&[source], &original, None);
     let class = original.join("ReceiverCopy.class");
     let mut bytes = fs::read(&class).unwrap();
-    let parsed = ClassFile::parse(&bytes).unwrap();
-    let code = &parsed
-        .methods
-        .iter()
-        .find(|m| m.name == "<init>")
-        .unwrap()
-        .code
-        .as_ref()
-        .unwrap()
-        .bytes;
+    let code = classfile::code(&mut bytes, "<init>", "(I)V");
     assert_eq!(&code[5..7], &[0x2a, 0x4d]); // aload_0, astore_2
-    let at = bytes
-        .windows(code.len())
-        .position(|window| window == code)
-        .unwrap();
-    bytes[at..at + 7].rotate_right(2); // retain the alias across invokespecial
+    code[..7].rotate_right(2); // retain the alias across invokespecial
     fs::write(class, bytes).unwrap();
     let expected = execute(&original, "ReceiverCopy");
     assert_eq!(expected, b"15\n");

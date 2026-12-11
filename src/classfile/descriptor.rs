@@ -3,6 +3,15 @@ use crate::Result;
 use anyhow::{bail, ensure};
 
 impl JvmType {
+    /// CONSTANT_Class stores a binary name for classes and a descriptor for arrays.
+    pub(crate) fn from_class_name(name: &str) -> Result<Self> {
+        if name.starts_with('[') {
+            Self::parse(name)
+        } else {
+            Ok(Self::Object(name.to_owned()))
+        }
+    }
+
     /// Parse one field descriptor (or `V`, useful for method return types).
     pub fn parse(descriptor: &str) -> Result<Self> {
         let mut position = 0;

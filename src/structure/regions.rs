@@ -341,7 +341,7 @@ impl RegionGraph {
     pub fn lower(
         mut self,
         source: Option<SourceHandlers<'_>>,
-        leaf_budget: usize,
+        leaf_budget: super::JoinBudget<'_>,
     ) -> crate::Result<StructuredMethod> {
         // Cleanup proofs need the original lexical coverage, including
         // handlers shadowed by a catch-all on the protected body.

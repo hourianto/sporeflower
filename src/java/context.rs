@@ -268,7 +268,10 @@ impl<'a, 'b> EmissionContext<'a, 'b> {
             cx: self,
             ir,
             member,
-            field_resolution: Default::default(),
+            effects: crate::program::MethodEffects::new(
+                ir,
+                member.map(|m| self.program.method_facts(m)),
+            ),
             booleans: Default::default(),
             semantics: Default::default(),
             shared_semantics: None,
@@ -407,9 +410,10 @@ impl<'a, 'b> EmissionContext<'a, 'b> {
         member: Option<MemberId>,
         options: BodyOptions<'_>,
     ) -> Result<RenderedBody> {
-        let source = exceptions::structure(self, member, prepared)?;
-        let tree = &source;
         let ir = prepared.ir();
+        let mut expr = self.expressions(ir, member);
+        let source = exceptions::structure(&expr)?;
+        let tree = &source;
         let initializer = matches!(options.kind, BodyKind::Initializer);
         let fallback = tree.statistics.dispatch_regions != 0;
         let mut body = tree.body.as_slice();
@@ -420,7 +424,6 @@ impl<'a, 'b> EmissionContext<'a, 'b> {
             body = &body[..body.len() - 1];
         }
         let catches = super::scopes::CatchScopes::analyze(ir, &tree.body, options.declared);
-        let mut expr = self.expressions(ir, member);
         expr.catches = Some(&catches);
         let returns_void = !matches!(options.kind, BodyKind::Helper | BodyKind::Initializer)
             && ir.return_type == crate::classfile::JvmType::Void;

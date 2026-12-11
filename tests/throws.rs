@@ -656,47 +656,6 @@ public class CallbackFlow {
     assert!(program.method_throws(id).is_empty());
 }
 
-fn replace_class_utf8(bytes: &[u8], old: &str, new: &str) -> Vec<u8> {
-    let count = u16::from_be_bytes([bytes[8], bytes[9]]) as usize;
-    let mut result = bytes[..10].to_vec();
-    let mut offset = 10;
-    let mut index = 1;
-    while index < count {
-        let tag = bytes[offset];
-        offset += 1;
-        result.push(tag);
-        if tag == 1 {
-            let size = u16::from_be_bytes([bytes[offset], bytes[offset + 1]]) as usize;
-            offset += 2;
-            let value = &bytes[offset..offset + size];
-            offset += size;
-            let value = if value == old.as_bytes() {
-                new.as_bytes()
-            } else {
-                value
-            };
-            result.extend((value.len() as u16).to_be_bytes());
-            result.extend(value);
-        } else {
-            let size = match tag {
-                3 | 4 | 9 | 10 | 11 | 12 | 17 | 18 => 4,
-                5 | 6 => {
-                    index += 1;
-                    8
-                }
-                7 | 8 | 16 | 19 | 20 => 2,
-                15 => 3,
-                _ => panic!("unexpected constant-pool tag {tag}"),
-            };
-            result.extend(&bytes[offset..offset + size]);
-            offset += size;
-        }
-        index += 1;
-    }
-    result.extend(&bytes[offset..]);
-    result
-}
-
 #[test]
 fn genuine_callback_escape_recompiles_without_changing_exception_identity() {
     let dir = tempfile::tempdir().unwrap();
@@ -721,11 +680,8 @@ public class CallbackIdentity implements OriginalContract {
 "#,
     );
     let class_path = original.join("CallbackIdentity.class");
-    let bytes = replace_class_utf8(
-        &fs::read(&class_path).unwrap(),
-        "OriginalContract",
-        "java/lang/Runnable",
-    );
+    let mut bytes = fs::read(&class_path).unwrap();
+    crate::common::classfile::replace_utf8(&mut bytes, "OriginalContract", "java/lang/Runnable");
     fs::write(&class_path, &bytes).unwrap();
     let classes = [ClassFile::parse(&bytes).unwrap()];
     let api = ApiCatalog::bundled()
@@ -1197,11 +1153,8 @@ public class ResidualBridge implements BridgeContract {
 "#,
     );
     let class_path = original.join("ResidualBridge.class");
-    let bytes = replace_class_utf8(
-        &fs::read(&class_path).unwrap(),
-        "BridgeContract",
-        "java/lang/Runnable",
-    );
+    let mut bytes = fs::read(&class_path).unwrap();
+    crate::common::classfile::replace_utf8(&mut bytes, "BridgeContract", "java/lang/Runnable");
     fs::write(&class_path, &bytes).unwrap();
     let changed = ClassFile::parse(&bytes).unwrap();
     *classes

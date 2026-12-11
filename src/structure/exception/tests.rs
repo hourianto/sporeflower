@@ -4,7 +4,6 @@ const B2: crate::index::BlockId = crate::index::BlockId::from_index(2);
 const B3: crate::index::BlockId = crate::index::BlockId::from_index(3);
 const B4: crate::index::BlockId = crate::index::BlockId::from_index(4);
 const B5: crate::index::BlockId = crate::index::BlockId::from_index(5);
-const B13: crate::index::BlockId = crate::index::BlockId::from_index(13);
 use super::*;
 
 fn shared_catches(prefix: bool, count: usize) -> FlowGraph {
@@ -92,7 +91,6 @@ fn harmless_catch_prefixes_do_not_change_shared_handler_nesting() {
             catch_outer_coverage(
                 &graph,
                 &ownership,
-                B13,
                 &graph.blocks[B0].handlers,
                 &mut |_, _, _| false
             ),
@@ -142,10 +140,11 @@ fn an_empty_catch_can_rejoin_its_enclosing_loop_before_an_unprotected_exit() {
     let tail = graph.blocks.push(graph.blocks[B1].clone());
     graph.blocks[tail].may_throw = true;
     let retry = graph.blocks.push(graph.blocks[B1].clone());
-    graph.blocks[retry].end = FlowEnd::Goto(B1);
+    graph.blocks[retry].end = FlowEnd::Goto(B0);
     graph.blocks[retry].may_throw = true;
     graph.blocks[retry].handlers = graph.blocks[B2].handlers.clone();
-    for (outer_layers, loops, expected) in [(0, true, 0), (1, false, 0), (1, true, 1)] {
+    for (outer_layers, loops, expected) in [(0, true, 1), (1, false, 0), (1, true, 1)] {
+        graph.entry = if loops { B1 } else { B0 };
         graph.blocks[B1].end = if loops {
             FlowEnd::Branch {
                 then_target: retry,
@@ -161,12 +160,131 @@ fn an_empty_catch_can_rejoin_its_enclosing_loop_before_an_unprotected_exit() {
             catch_outer_coverage(
                 &graph,
                 &ownership,
-                B2,
                 &graph.blocks[B0].handlers,
                 &mut |_, _, _| false
             ),
             expected
         );
+    }
+}
+
+#[test]
+fn retry_scope_follows_all_throwing_routes_across_sparse_connectors() {
+    // The switch can retry the protected B0 on either arm or leave the loop.
+    // Neither retry arm dominates B0. Omitting exception-table entries on the
+    // switch, the catch binding, or its goto changes no observable operation.
+    let mut graph = shared_catches(false, 1);
+    graph.entry = B1;
+    let outer = graph.blocks[B2].handlers.clone();
+    let catch_join = graph.blocks.push(graph.blocks[B1].clone());
+    let retry_a = graph.blocks.push(graph.blocks[B1].clone());
+    let retry_b = graph.blocks.push(graph.blocks[B1].clone());
+    let exit = graph.blocks.push(graph.blocks[B1].clone());
+    graph.blocks[B1].end = FlowEnd::Switch {
+        cases: vec![(0, retry_a), (1, retry_b)],
+        default: exit,
+    };
+    graph.blocks[B2].end = FlowEnd::Goto(catch_join);
+    graph.blocks[catch_join].end = FlowEnd::Goto(B1);
+    graph.blocks[retry_a].end = FlowEnd::Goto(B0);
+    graph.blocks[retry_b].end = FlowEnd::Goto(B0);
+    graph.blocks[exit].may_throw = true;
+
+    for covered_retry_arms in 0..4 {
+        for (bit, arm) in [retry_a, retry_b].into_iter().enumerate() {
+            graph.blocks[arm].may_throw = true;
+            graph.blocks[arm].handlers = outer[..(covered_retry_arms >> bit & 1)].to_vec();
+        }
+        for pure_coverage in 0..8 {
+            for (bit, node) in [B1, B2, catch_join].into_iter().enumerate() {
+                graph.blocks[node].handlers = outer[..(pure_coverage >> bit & 1)].to_vec();
+            }
+            for catch_can_throw in [false, true] {
+                graph.blocks[B2].may_throw = catch_can_throw;
+                let live = reachability_with_handlers(&graph);
+                let ownership = region_ownership(&graph, &live);
+                let expected = if catch_can_throw {
+                    graph.blocks[B2].handlers.len()
+                } else {
+                    usize::from(covered_retry_arms == 3)
+                };
+                assert_eq!(
+                    catch_outer_coverage(
+                        &graph,
+                        &ownership,
+                        &graph.blocks[B0].handlers,
+                        &mut |_, _, _| false
+                    ),
+                    expected,
+                    "retry arms {covered_retry_arms}, pure coverage {pure_coverage}, throwing catch {catch_can_throw}"
+                );
+                let tree = recover(&graph).unwrap();
+                let catches = |statement: &Stmt, handler| matches!(statement, Stmt::Try { catches, .. } if catches.iter().any(|c| c.handler == handler));
+                let nested = crate::structure::tree::walk(&tree).any(|outer| {
+                    matches!(outer, Stmt::Try { body, .. } if catches(outer, B3)
+                        && crate::structure::tree::walk(body).any(|inner| catches(inner, B2)))
+                });
+                assert_eq!(nested, expected == 1, "{tree:#?}");
+                assert_eq!(
+                    crate::structure::statistics(&tree).dispatch_regions,
+                    0,
+                    "{tree:#?}"
+                );
+                assert_eq!(
+                    crate::structure::tree::walk(&tree)
+                        .filter(|stmt| catches(stmt, B2))
+                        .count(),
+                    1,
+                    "{tree:#?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn successive_loops_after_an_inner_catch_share_one_enclosing_handler() {
+    // B4 starts the outer try, B0 is an independently caught loop, and B1
+    // starts a second loop inside the same outer try. Its exit can throw
+    // outside that try. The second loop never retries the first one.
+    let mut graph = shared_catches(false, 1);
+    let outer = graph.blocks[B2].handlers.clone();
+    graph.entry = B4;
+    graph.blocks[B4].end = FlowEnd::Goto(B0);
+    graph.blocks[B4].handlers = outer.clone();
+    graph.blocks[B0].end = FlowEnd::Branch {
+        then_target: B0,
+        else_target: B1,
+    };
+    graph.blocks[B2].end = FlowEnd::Goto(B1);
+    graph.blocks[B2].may_throw = false;
+    let arm = graph.blocks.push(graph.blocks[B4].clone());
+    graph.blocks[arm].end = FlowEnd::Goto(B1);
+    let exit = graph.blocks.push(graph.blocks[B3].clone());
+    graph.blocks[B1].end = FlowEnd::Branch {
+        then_target: arm,
+        else_target: exit,
+    };
+    for coverage in 0..4 {
+        for (bit, node) in [B1, B2].into_iter().enumerate() {
+            graph.blocks[node].handlers = outer[..(coverage >> bit & 1)].to_vec();
+        }
+        let body = recover(&graph).unwrap();
+        let catches = |tree: &[Stmt], handler| {
+            crate::structure::tree::walk(tree)
+            .filter(|s| matches!(s, Stmt::Try { catches, .. } if catches.iter().any(|c| c.handler == handler)))
+            .count()
+        };
+        assert_eq!(catches(&body, B3), 1, "{body:#?}");
+        let inside = crate::structure::tree::walk(&body)
+            .find_map(|s| match s {
+                Stmt::Try { catches, body } if catches.iter().any(|c| c.handler == B3) => {
+                    Some(body)
+                }
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(catches(inside, B2), 1, "{body:#?}");
     }
 }
 
@@ -187,6 +305,21 @@ fn an_exclusively_owned_inner_catch_retains_its_outer_scope() {
             0
         );
     }
+}
+
+#[test]
+fn nested_exception_edges_cannot_use_a_sibling_as_a_normal_exit() {
+    // B0 can dispatch to either B2 or B3. Only the tail of B2's catch
+    // dispatches to B3, so B3 cannot simply enclose that whole catch.
+    let mut graph = shared_catches(true, 1);
+    graph.entry = B0;
+    graph.blocks[B2].may_throw = true;
+    let body = recover(&graph).unwrap();
+    let uses = crate::structure::tree::walk(&body)
+        .filter(|stmt| matches!(stmt, Stmt::Basic(block) if *block == B3))
+        .count();
+    assert_eq!(uses, 1, "{body:#?}");
+    assert_eq!(crate::structure::statistics(&body).dispatch_regions, 0);
 }
 
 #[test]

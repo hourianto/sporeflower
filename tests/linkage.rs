@@ -1,5 +1,8 @@
 //! JVM linkage failures retain handler coverage, operand ordering and target initialization.
-use crate::common::checked;
+use crate::common::{
+    checked,
+    classfile::{code, make_final, replace_utf8},
+};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -16,17 +19,6 @@ fn compile(sources: &[PathBuf], target: &Path) {
     );
 }
 
-fn replace(bytes: &mut [u8], old: &[u8], new: &[u8]) {
-    assert_eq!(old.len(), new.len());
-    let positions: Vec<_> = bytes
-        .windows(old.len())
-        .enumerate()
-        .filter_map(|(index, value)| (value == old).then_some(index))
-        .collect();
-    assert_eq!(positions.len(), 1);
-    bytes[positions[0]..positions[0] + old.len()].copy_from_slice(new);
-}
-
 #[test]
 fn optional_type_resolution_preserves_catches_and_operand_order() {
     let work = tempfile::tempdir().unwrap();
@@ -40,28 +32,17 @@ fn optional_type_resolution_preserves_catches_and_operand_order() {
     // Exercise real POP instructions too. Neither discarded value has a Java
     // statement-expression form, but each resolving operation must still run.
     let mut bytes = fs::read(classes.join("OptionalProbe.class")).unwrap();
-    let class = sporeflower::classfile::ClassFile::parse(&bytes).unwrap();
-    let code = &class
-        .methods
-        .iter()
-        .find(|m| m.name == "discarded")
-        .unwrap()
-        .code
-        .as_ref()
-        .unwrap()
-        .bytes;
-    let mut popped = code.clone();
+    let code = code(&mut bytes, "discarded", "(Ljava/lang/Object;)I");
     let instructions = sporeflower::bytecode::decode(code).unwrap();
     let mut count = 0;
     for pair in instructions.windows(2) {
         if matches!(pair[0].opcode, 0x12 | 0x13 | 0xc1) {
             assert!(matches!(code[pair[1].pc as usize], 0x3b..=0x3e | 0x4b..=0x4e));
-            popped[pair[1].pc as usize] = 0x57;
+            code[pair[1].pc as usize] = 0x57;
             count += 1;
         }
     }
     assert_eq!(count, 2);
-    replace(&mut bytes, code, &popped);
     fs::write(original.join("OptionalProbe.class"), bytes).unwrap();
     let run = |root: &Path| {
         fs::copy(
@@ -71,7 +52,7 @@ fn optional_type_resolution_preserves_catches_and_operand_order() {
         .unwrap();
         assert_eq!(
             crate::common::execute(root, "ProbeDriver"),
-            b"null\n-1\n-3\n-7\n"
+            b"null\n-1\n-3\n-7\n-3\n3\n1\n"
         );
         let cp = std::env::join_paths([root, classes.as_path()]).unwrap();
         assert_eq!(
@@ -82,7 +63,7 @@ fn optional_type_resolution_preserves_catches_and_operand_order() {
                     .arg("ProbeDriver")
             )
             .stdout,
-            b"class OptionalType\n0\n15\n15\n"
+            b"class OptionalType\n0\n15\n15\n3\n3\n1\n"
         );
     };
     run(&original);
@@ -119,10 +100,10 @@ fn unresolved_exact_members_preserve_resolution_and_operand_order() {
     );
     let caller = original.join("LinkageCaller.class");
     let mut bytes = fs::read(&caller).unwrap();
-    replace(&mut bytes, b"oldStatic", b"badStatic");
-    replace(&mut bytes, b"oldVirtual", b"badVirtual");
-    replace(&mut bytes, b"oldSpecial", b"badSpecial");
-    replace(&mut bytes, b"(LLinkageNarrow;I)V", b"(LLinkageBroad_;I)V");
+    replace_utf8(&mut bytes, "oldStatic", "badStatic");
+    replace_utf8(&mut bytes, "oldVirtual", "badVirtual");
+    replace_utf8(&mut bytes, "oldSpecial", "badSpecial");
+    replace_utf8(&mut bytes, "(LLinkageNarrow;I)V", "(LLinkageBroad_;I)V");
     fs::write(caller, bytes).unwrap();
     checked(
         Command::new(env!("CARGO_BIN_EXE_sporeflower"))
@@ -247,7 +228,7 @@ fn generated_linkage_contracts_prepare_interface_initializers_and_checked_catche
     for owner in ["PhaseInterface", "PhaseCaller"] {
         let path = original.join(format!("{owner}.class"));
         let mut bytes = fs::read(&path).unwrap();
-        replace(&mut bytes, b"present", b"missing");
+        replace_utf8(&mut bytes, "present", "missing");
         fs::write(path, bytes).unwrap();
     }
     let api = work.path().join("api.jar");
@@ -430,12 +411,12 @@ public class MemberLinkageProbe {
     let caller = original.join("MemberLinkageCaller.class");
     let mut bytes = fs::read(&caller).unwrap();
     for (old, new) in [
-        (b"oldField".as_slice(), b"badField".as_slice()),
-        (b"oldShared", b"badShared"),
-        (b"available", b"forbidden"),
-        (b"(Z)V", b"(B)V"),
+        ("oldField", "badField"),
+        ("oldShared", "badShared"),
+        ("available", "forbidden"),
+        ("(Z)V", "(B)V"),
     ] {
-        replace(&mut bytes, old, new);
+        replace_utf8(&mut bytes, old, new);
     }
     fs::write(caller, bytes).unwrap();
     checked(
@@ -520,65 +501,11 @@ fn impossible_original_hierarchies_have_explicit_class_diagnostics() {
 fn forbidden_final_writes_preserve_reads_operands_initialization_and_error_order() {
     fn patch_fields(path: &Path, major: u16, constant_value: bool) {
         let mut bytes = fs::read(path).unwrap();
-        let u16_at =
-            |bytes: &[u8], at: usize| u16::from_be_bytes([bytes[at], bytes[at + 1]]) as usize;
-        let mut at = 10;
-        let mut index = 1;
-        let mut value_name = None;
-        let mut attribute_name = None;
-        let mut constant = None;
-        while index < u16_at(&bytes, 8) {
-            let tag = bytes[at];
-            at += 1;
-            if tag == 1 {
-                let name = &bytes[at + 2..at + 2 + u16_at(&bytes, at)];
-                if name == b"value" {
-                    value_name = Some(index);
-                }
-                if name == b"ConstantValue" {
-                    attribute_name = Some(index);
-                }
-            } else if tag == 3 && bytes[at..at + 4] == 4i32.to_be_bytes() {
-                constant = Some(index);
-            }
-            at += match tag {
-                1 => 2 + u16_at(&bytes, at),
-                3 | 4 | 9 | 10 | 11 | 12 => 4,
-                5 | 6 => {
-                    index += 1;
-                    8
-                }
-                7 | 8 | 16 => 2,
-                15 => 3,
-                _ => panic!("unexpected constant {tag}"),
-            };
-            index += 1;
-        }
-        at += 6;
-        at += 2 + 2 * u16_at(&bytes, at);
-        let count = u16_at(&bytes, at);
-        at += 2;
-        for _ in 0..count {
-            let flags = u16_at(&bytes, at) as u16;
-            bytes[at..at + 2].copy_from_slice(&(flags | 0x10).to_be_bytes());
-            let attributes = u16_at(&bytes, at + 6);
-            let add_constant = constant_value && Some(u16_at(&bytes, at + 2)) == value_name;
-            if add_constant {
-                bytes[at + 6..at + 8].copy_from_slice(&((attributes + 1) as u16).to_be_bytes());
-            }
-            at += 8;
-            for _ in 0..attributes {
-                at += 6 + u32::from_be_bytes(bytes[at + 2..at + 6].try_into().unwrap()) as usize;
-            }
-            if add_constant {
-                let mut attribute = Vec::new();
-                attribute.extend_from_slice(&(attribute_name.unwrap() as u16).to_be_bytes());
-                attribute.extend_from_slice(&2u32.to_be_bytes());
-                attribute.extend_from_slice(&(constant.unwrap() as u16).to_be_bytes());
-                bytes.splice(at..at, attribute);
-                at += 8;
-            }
-        }
+        make_final(
+            &mut bytes,
+            |f| f.access_flags & 0x10 == 0,
+            constant_value.then_some(sporeflower::classfile::Constant::Integer(4)),
+        );
         bytes[4..6].copy_from_slice(&(if major == 45 { 3u16 } else { 0u16 }).to_be_bytes());
         bytes[6..8].copy_from_slice(&major.to_be_bytes());
         fs::write(path, bytes).unwrap();
@@ -598,7 +525,7 @@ fn forbidden_final_writes_preserve_reads_operands_initialization_and_error_order
     // Compile a real GETSTATIC, then retarget it to the interface constant.
     let caller_path = original.join("FinalWriteCaller.class");
     let mut bytes = fs::read(&caller_path).unwrap();
-    replace(&mut bytes, b"ready", b"value");
+    replace_utf8(&mut bytes, "ready", "value");
     fs::write(caller_path, bytes).unwrap();
     checked(
         Command::new(env!("CARGO_BIN_EXE_sporeflower"))

@@ -208,7 +208,7 @@ class ConditionalMessage extends RuntimeException {
     ConditionalMessage(String message, ConditionalPosition position, Throwable cause) {
         super(new StringBuffer().append(message == null ? "" : new StringBuffer().append(message).append(" ").toString())
             .append(position == null ? "" : new StringBuffer().append("(position:").append(position.position()).append(") ").toString())
-            .append(cause == null ? "" : new StringBuffer().append("caused by: ").append(cause).toString()).toString());
+            .append(cause == null ? "" : new StringBuffer().append("caused by: ").append(cause).toString()).append('!').toString());
         this.cause = cause;
     }
 }

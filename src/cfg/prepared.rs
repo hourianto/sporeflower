@@ -67,7 +67,11 @@ impl<'a> PreparedCode<'a> {
                 None,
             )
         };
-        let graph = ControlFlowGraph::build(&instructions, &exception_table)?;
+        let graph = super::build::from_table(
+            &instructions,
+            &exception_table,
+            super::build::Boundaries::OrderedCatches,
+        )?;
         Ok(Self {
             instructions,
             exception_table,

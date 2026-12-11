@@ -377,13 +377,7 @@ pub(super) fn schedule(
         super::local_updates::recover(&mut raw);
     }
     coalesce_adjacent_copies(&mut raw, context.reference_assignable);
-    super::available_copies::eliminate(&mut raw);
-    super::type_facts::refine_integral_locals(&mut raw.ir);
-    if super::coalesce::run(&mut raw) != 0 {
-        // All copy facts refer to pre-merge storage and exact statement indices.
-        // Recompute them over the transformed physical local graph.
-        super::available_copies::eliminate_after_coalescing(&mut raw);
-    }
+    super::coalesce::allocate(&mut raw);
     super::debug_names::assign_final(&mut raw, local_variables, debug_pcs);
     raw.assert_statement_origins();
     super::initialization::plan(&mut raw);
@@ -398,7 +392,7 @@ fn coalesce_adjacent_copies(
     reference_assignable: Option<ReferenceAssignable<'_>>,
 ) {
     let ir = &raw.ir;
-    let (mut reads, mut definitions) = local_access_counts(ir);
+    let (mut reads, mut definitions) = scheduled::local_access_counts(ir);
     for block in ir.blocks.ids() {
         let mut index = 0;
         while index + 1 < raw.ir.blocks[block].statements.len() {
@@ -462,44 +456,6 @@ fn coalesce_adjacent_copies(
             reads[source] -= 1;
             definitions[source] -= 1;
         }
-    }
-}
-
-pub(super) fn local_access_counts(ir: &MethodIr) -> (IdVec<LocalId, usize>, IdVec<LocalId, usize>) {
-    let mut reads: IdVec<LocalId, _> = vec![0usize; ir.locals.len()].into();
-    let mut definitions: IdVec<LocalId, _> = vec![0usize; ir.locals.len()].into();
-    for block in &ir.blocks {
-        for statement in &block.statements {
-            if let Statement::Assign { local, .. } = statement {
-                definitions[*local] += 1;
-            }
-            scheduled::for_each_statement_root(statement, |root| {
-                count_local_accesses(ir, root, &mut reads, &mut definitions)
-            });
-        }
-        for value in block.terminator.operands() {
-            count_local_accesses(ir, ValueUse::Reference(value), &mut reads, &mut definitions);
-        }
-    }
-    (reads, definitions)
-}
-
-fn count_local_accesses(
-    ir: &MethodIr,
-    root: ValueUse,
-    reads: &mut IdVec<LocalId, usize>,
-    definitions: &mut IdVec<LocalId, usize>,
-) {
-    let mut work = vec![root];
-    while let Some(usage) = work.pop() {
-        if let Some(local) = usage.local(ir) {
-            reads[local] += 1;
-            continue;
-        }
-        if let Some((local, _)) = ir.values[usage.value()].kind.local_write() {
-            definitions[local] += 1;
-        }
-        usage.for_each_child(ir, |child| work.push(child));
     }
 }
 
@@ -659,10 +615,16 @@ pub(super) fn live_values(raw: &RawIr) -> IdVec<ValueId, bool> {
     visit_live_reads(raw, |_| {})
 }
 
+pub(super) fn live_reads(raw: &RawIr) -> (IdVec<ValueId, bool>, IdVec<ValueId, usize>) {
+    let mut reads: IdVec<ValueId, _> = vec![0; raw.ir.values.len()].into();
+    let live = visit_live_reads(raw, |id| reads[id] += 1);
+    (live, reads)
+}
+
 /// Trace from required evaluations and record each actual operand read.
 /// Retaining an effect or an explicit source binding makes it live without
 /// introducing another read of its result.
-pub(super) fn visit_live_reads(raw: &RawIr, mut read: impl FnMut(ValueId)) -> IdVec<ValueId, bool> {
+fn visit_live_reads(raw: &RawIr, mut read: impl FnMut(ValueId)) -> IdVec<ValueId, bool> {
     let mut live: IdVec<ValueId, _> = vec![false; raw.ir.values.len()].into();
     let mut work = raw.retained.clone();
     for events in &raw.events {
@@ -1204,10 +1166,52 @@ impl<'a> EvaluationOrder<'a> {
                 if let Some(value) =
                     pins.min_by_key(|value| order[&Effect::Operation(Operation::Complete(*value))])
                 {
-                    materialize[value] = true;
+                    let capture = self.calculation(block, value, materialize);
+                    materialize[capture] = true;
                 }
             }
         }
+    }
+
+    /// If multiple reads cross a statement together, keep their calculation
+    /// in one local. Follow only inline, eager arithmetic before the next
+    /// statement. The next order check still verifies all operand effects.
+    fn calculation(
+        &self,
+        block: BlockId,
+        value: ValueId,
+        materialize: &IdVec<ValueId, bool>,
+    ) -> ValueId {
+        let events = &self.raw.events[block];
+        let mut result = value;
+        let mut events = events.iter();
+        events.find(|event| matches!(event.kind, EventKind::Define(id) if id == value));
+        for event in events {
+            match event.kind {
+                EventKind::Action(_) => break,
+                EventKind::ThrowPoint if self.snapshots.contains_key(&(block, event.pc)) => break,
+                EventKind::Define(id) => {
+                    if materialize[id] || self.uses[id] == 0 {
+                        break;
+                    }
+                    if self.conditional_values.contains(&id)
+                        || self.raw.ir.operation_is_observable(id)
+                    {
+                        continue;
+                    }
+                    let kind = &self.raw.ir.values[id].kind;
+                    if matches!(
+                        kind,
+                        ValueKind::Binary { .. } | ValueKind::Unary { .. } | ValueKind::Cast { .. }
+                    ) && kind.operands().contains(&result)
+                    {
+                        result = id;
+                    }
+                }
+                _ => {}
+            }
+        }
+        result
     }
 }
 
@@ -1247,7 +1251,10 @@ fn parallel_copies(
             .enumerate()
             .find_map(|(candidate, &(destination, _))| {
                 if copies.iter().enumerate().any(|(other, &(_, value))| {
-                    other != candidate && reads_matching(ir, value, |source| source == destination)
+                    other != candidate
+                        && scheduled::values(ir, ValueUse::Reference(value))
+                            .local_reads()
+                            .any(|source| source == destination)
                 }) {
                     return None;
                 }
@@ -1257,9 +1264,9 @@ fn parallel_copies(
                 // to a dependency-safe copy without an extra temporary.
                 (!copies.iter().enumerate().any(|(other, &(_, value))| {
                     other != candidate
-                        && reads_matching(ir, value, |source| {
-                            source_slots.same(destination, source)
-                        })
+                        && scheduled::values(ir, ValueUse::Reference(value))
+                            .local_reads()
+                            .any(|source| source_slots.same(destination, source))
                 }))
                 .then_some(candidate)
             });
@@ -1363,7 +1370,10 @@ fn transported_defaults(
                 continue;
             }
             let source = &ir.values[input.value];
-            if input.block == source.block
+            // An original binding that must be emitted also needs the slot's
+            // source type when its definition and outgoing edge share a block.
+            if !raw.retained.contains(&input.value)
+                && input.block == source.block
                 && input.throw_pc.is_none()
                 && matches!(ir.blocks[input.block].terminator, Terminator::Goto(_))
             {
@@ -1391,22 +1401,6 @@ fn transported_defaults(
         .into_iter()
         .filter_map(|(value, ty)| ty.map(|ty| (value, ty)))
         .collect()
-}
-
-fn reads_matching(ir: &MethodIr, value: ValueId, matches: impl Fn(LocalId) -> bool) -> bool {
-    let mut work = vec![value];
-    while let Some(value) = work.pop() {
-        if let Some(source) = ir.values[value].local {
-            if matches(source) {
-                return true;
-            }
-        } else {
-            ir.values[value]
-                .kind
-                .for_each_operand(|operand| work.push(operand));
-        }
-    }
-    false
 }
 
 #[cfg(test)]

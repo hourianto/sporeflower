@@ -51,7 +51,7 @@ pub(super) fn inline(raw: &mut RawIr, sites: &[InitializationSite]) -> bool {
 }
 
 fn local_uses(raw: &RawIr) -> LocalUses {
-    let (reads, writes) = schedule::local_access_counts(&raw.ir);
+    let (reads, writes) = scheduled::local_access_counts(&raw.ir);
     let mut spills: HashSet<_> = raw
         .ir
         .locals
@@ -244,7 +244,7 @@ fn argument_binding_path(
     };
     let block = &ir.blocks[site.block];
     let mut protected: HashSet<_> = scheduled::values(ir, ValueUse::Definition(rhs))
-        .filter_map(|usage| usage.local(ir))
+        .local_reads()
         .chain(bindings.iter().copied())
         .collect();
     for handler in crate::cfg::dispatch::effective(&block.handlers) {

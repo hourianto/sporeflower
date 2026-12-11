@@ -2,12 +2,12 @@ use super::Analysis;
 use crate::index::{BlockId, LocalId, ValueId};
 use crate::ir::{Literal, MethodIr, Statement, Terminator, ValueKind, ValueUse, scheduled};
 use crate::structure::bindings::{Scope, Scopes};
-use crate::structure::tree::{self, Binder};
+use crate::structure::tree::{self, Binder, written_locals};
 use crate::structure::{Predicate, Stmt};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn same(analysis: &Analysis<'_>, left: &[Stmt], right: &[Stmt]) -> bool {
-    same_at(analysis, left, right, None)
+    same_at(analysis, left, right, None, &BTreeSet::new())
 }
 
 pub(super) fn same_at(
@@ -15,10 +15,14 @@ pub(super) fn same_at(
     left: &[Stmt],
     right: &[Stmt],
     entry: Option<(BlockId, usize)>,
+    stable_reads: &BTreeSet<LocalId>,
 ) -> bool {
     let ir = analysis.ir;
     let mut writes = written_locals(ir, left);
     writes.extend(written_locals(ir, right));
+    if !stable_reads.is_disjoint(&writes) {
+        return false;
+    }
     Matcher {
         ir,
         available: Some(analysis),
@@ -495,88 +499,38 @@ fn sites(ir: &MethodIr, body: &[Stmt]) -> BTreeSet<(BlockId, usize)> {
     result
 }
 
-fn reads_local(ir: &MethodIr, mut work: Vec<ValueId>, local: LocalId) -> bool {
-    let mut seen = BTreeSet::new();
-    while let Some(value) = work.pop() {
-        if !seen.insert(value) {
-            continue;
-        }
-        if ir.values[value].local == Some(local) {
-            return true;
-        }
-        if ir.values[value].local.is_none() {
-            work.extend(ir.values[value].kind.operands());
-        }
-    }
-    false
-}
-
+/// Renaming is legal only for storage confined to this cleanup copy. A
+/// materialized definition still evaluates its operands, and a nested update
+/// can write storage even when the containing statement does not.
 fn internal(ir: &MethodIr, local: LocalId, region: &BTreeSet<(BlockId, usize)>) -> bool {
-    ir.locals[local].parameter.is_none() && !ir.locals[local].is_this
-        && ir.blocks.iter_enumerated().all(|(block,data)| {
-            data.statements.iter().enumerate().all(|(index,statement)| region.contains(&(block,index))
-                || !matches!(statement, Statement::Assign { local: found, .. } if *found == local) && !reads_local(ir, statement.operands(), local))
-                && (region.contains(&(block,usize::MAX)) || !reads_local(ir,data.terminator.operands(),local))
-        })
-}
-
-pub(super) fn reads_value(ir: &MethodIr, body: &[Stmt], target: ValueId) -> bool {
-    let target_local = ir.values[target].local;
-    let mut work = Vec::new();
-    for statement in tree::walk(body) {
-        statement.operations(ir, &mut |operation| work.extend(operation.operands()));
+    if ir.locals[local].parameter.is_some() || ir.locals[local].is_this {
+        return false;
     }
-    let mut seen = BTreeSet::new();
-    while let Some(value) = work.pop() {
-        if !seen.insert(value) {
-            continue;
-        }
-        if value == target || target_local.is_some() && ir.values[value].local == target_local {
-            return true;
-        }
-        work.extend(ir.values[value].kind.operands());
-    }
-    false
-}
-
-pub(super) fn written_locals(ir: &MethodIr, cleanup: &[Stmt]) -> BTreeSet<LocalId> {
-    let mut writes = BTreeSet::new();
-    for statement in tree::walk(cleanup) {
-        statement.operations(ir, &mut |operation| {
-            operation.local_effect(ir).writes(&mut |local| {
-                writes.insert(local);
-            });
-        });
-    }
-    writes
+    let touches = |usage: ValueUse| match usage.local(ir) {
+        Some(read) => read == local,
+        None => ir.values[usage.value()]
+            .kind
+            .local_write()
+            .is_some_and(|(write, _)| write == local),
+    };
+    ir.blocks.iter_enumerated().all(|(block, data)| {
+        data.statements
+            .iter()
+            .enumerate()
+            .all(|(index, statement)| {
+                region.contains(&(block, index))
+                    || !matches!(statement, Statement::Assign { local: dst, .. } if *dst == local)
+                        && !scheduled::statement_values(ir, statement).any(touches)
+            })
+            && (region.contains(&(block, usize::MAX))
+                || !scheduled::terminator_values(ir, &data.terminator).any(touches))
+    })
 }
 
 pub(super) fn stable_return(ir: &MethodIr, value: ValueId, cleanup: &[Stmt]) -> bool {
     let writes = written_locals(ir, cleanup);
-    let mut work = vec![value];
-    let mut seen = BTreeSet::new();
-    while let Some(value) = work.pop() {
-        if !seen.insert(value) {
-            continue;
-        }
-        if let Some(local) = ir.values[value].local {
-            if writes.contains(&local) {
-                return false;
-            }
-            continue;
-        }
-        match &ir.values[value].kind {
-            ValueKind::Literal(_) | ValueKind::Parameter { .. } => (),
-            ValueKind::Alias(_) | ValueKind::Unary { .. } | ValueKind::Compare { .. } => {
-                work.extend(ir.values[value].kind.operands())
-            }
-            ValueKind::Binary { op, .. }
-                if !matches!(op, crate::ir::BinaryOp::Div | crate::ir::BinaryOp::Rem) =>
-            {
-                work.extend(ir.values[value].kind.operands())
-            }
-            _ => return false,
-        }
-    }
-    true
+    scheduled::values(ir, ValueUse::Reference(value)).all(|usage| match usage.local(ir) {
+        Some(local) => !writes.contains(&local),
+        None => crate::structure::continuations::pure_operation(&ir.values[usage.value()]),
+    })
 }

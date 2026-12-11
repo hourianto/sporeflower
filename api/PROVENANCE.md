@@ -39,3 +39,8 @@ Additional SDK sources include the [J2ME Polish import JARs](https://github.com/
 * [XCE n.TOP 1.0.1f](https://web.archive.org/web/20011118094732id_/http://developer.xce.co.kr/download/setup101f.exe) for SK-VM.
 
 TELUS and Disney declarations come from SDK stubs bundled inside applications. The Vserv JSON parser uses shipped classfiles and the [JSON ME source](https://github.com/suitmedia/org.json.me/tree/c2d966bc6f9c05c081cb667ace9293778ad4e81d/src/main/java/org/json/me).
+
+Opera Mini Mod calls both `FileConnection.setWriteable(boolean)` and
+`openOutputStream(long)` on Motorola's file interface. The compile-only
+`motorola-handset-clients` extension adds the observed overload to
+`motorola-file-boolean`. The client does not establish a throws clause.

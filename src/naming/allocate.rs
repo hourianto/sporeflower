@@ -6,7 +6,7 @@ use crate::classfile::{
 };
 use crate::hash::{HashMap, HashSet};
 use crate::mappings::{MappingDiagnostic, MappingDiagnostics, MappingOrigins};
-use crate::program::{ClassId, MemberId, Program};
+use crate::program::{ClassId, MemberId, MemberResolution, Program};
 use anyhow::{bail, ensure};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -189,6 +189,16 @@ impl NamePlan {
             self.field_name(id)
         }
     }
+    pub(crate) fn inherits_member(
+        &self,
+        program: &Program<'_>,
+        owner: ClassId,
+        declaring: ClassId,
+        flags: u16,
+    ) -> bool {
+        placement::inherits_member(program, &self.classes, owner, declaring, flags)
+    }
+
     pub(crate) fn source_field_resolves(
         &self,
         program: &Program<'_>,
@@ -196,7 +206,7 @@ impl NamePlan {
         name: &str,
         target: MemberId,
     ) -> bool {
-        placement::source_field_resolves(program, &self.fields, owner, name, target)
+        placement::source_field_resolves(program, &self.classes, &self.fields, owner, name, target)
     }
     pub fn initialization_helper(&self, id: ClassId) -> Option<&str> {
         self.initialization_helpers
@@ -993,6 +1003,82 @@ fn is_source_member(name: &str) -> bool {
     is_identifier(name) && !name.starts_with("this$") && name != "class$"
 }
 
+/// An interface and a superclass can compete for the same Fieldref without
+/// either inheriting from the other. Keep the symbolic owner's lookup path
+/// clear up to the original declaration, including unresolved references.
+fn displaced_fields(
+    program: &Program<'_>,
+    overrides: &NameOverrides,
+    origins: &MappingOrigins,
+) -> Result<HashSet<MemberId>> {
+    let mut displaced = HashSet::default();
+    if overrides.fields.is_empty() {
+        return Ok(displaced);
+    }
+    let automatic = |id: MemberId| program.is_own(id.class) && !overrides.fields.contains_key(&id);
+    let mut references = BTreeSet::new();
+    for member in program.owned_methods() {
+        let Some(code) = &program.method(member).code else {
+            continue;
+        };
+        let Ok(instructions) = crate::bytecode::decode(&code.bytes) else {
+            continue;
+        };
+        for op in instructions {
+            if matches!(op.opcode, 0xb2..=0xb5)
+                && let Some(field) = op.member_ref(program.class(member.class))
+            {
+                references.insert((field.owner, field.name, field.descriptor));
+            }
+        }
+    }
+    for (owner, name, descriptor) in references {
+        let mut path = Vec::new();
+        let target = match program.lookup_field(owner, |class| {
+            let field = program.declared_field(class, name, descriptor);
+            if field.is_none() {
+                path.push(class);
+            }
+            field
+        }) {
+            MemberResolution::Found(id) => Some(id),
+            MemberResolution::Missing | MemberResolution::Incomplete => None,
+        };
+        let emitted = target
+            .and_then(|id| overrides.fields.get(&id))
+            .map_or(name, String::as_str);
+        for class in path {
+            for (index, field) in program.class(class).fields.iter().enumerate() {
+                let other = MemberId { class, index };
+                if field.descriptor != descriptor
+                    || overrides.fields.get(&other).unwrap_or(&field.name) != emitted
+                {
+                    continue;
+                }
+                if let Some(id) = target.filter(|&id| automatic(id)) {
+                    displaced.insert(id);
+                } else if automatic(other) {
+                    displaced.insert(other);
+                } else {
+                    let message = format!(
+                        "mapping {owner}.{name}:{descriptor} to {emitted} redirects the reference to {}.{}",
+                        program.class(class).name,
+                        field.name
+                    );
+                    let locations = target
+                        .into_iter()
+                        .chain([other])
+                        .filter_map(|id| origins.fields.get(&id).cloned());
+                    bail!(MappingDiagnostic::with_origins(message, locations).hint(
+                        "choose distinct names for fields reached through the same symbolic owner"
+                    ));
+                }
+            }
+        }
+    }
+    Ok(displaced)
+}
+
 fn allocate_fields(
     program: &Program<'_>,
     classes: &[String],
@@ -1004,7 +1090,8 @@ fn allocate_fields(
         .iter()
         .map(|class| class.fields.iter().map(|f| f.name.clone()).collect())
         .collect();
-    let reserved: HashSet<_> = program
+    let displaced = displaced_fields(program, overrides, origins)?;
+    let mut reserved: HashSet<_> = program
         .classes()
         .iter()
         .flat_map(|class| class.fields.iter().map(|field| field.name.as_str()))
@@ -1012,7 +1099,7 @@ fn allocate_fields(
         .collect();
     // Fully qualified type expressions must not be obscured by a field with the
     // package root's name. Default-package types have no qualified alternative.
-    let mut qualifier_roots = field_qualifier_roots(program, classes);
+    let mut qualifier_roots = field_qualifier_roots(program, classes, &mut reserved);
     for roots in &mut qualifier_roots {
         roots.extend(
             overrides
@@ -1080,6 +1167,7 @@ fn allocate_fields(
                     })
             };
             let conflict = !is_source_member(&name)
+                || displaced.contains(&member)
                 || occupied.contains(&name)
                 || qualifier_roots.contains(&name)
                 || inherited.get(&name).is_some_and(|identities| {
@@ -1131,7 +1219,11 @@ fn allocate_fields(
 /// Reserve only qualifiers which occur in an expression in the affected source
 /// scope. Reserving every project class globally renamed almost every short
 /// field in obfuscated default-package applications, even in unrelated classes.
-fn field_qualifier_roots(program: &Program<'_>, classes: &[String]) -> Vec<HashSet<String>> {
+fn field_qualifier_roots<'a>(
+    program: &'a Program<'_>,
+    classes: &[String],
+    reserved: &mut HashSet<&'a str>,
+) -> Vec<HashSet<String>> {
     let mut roots = vec![HashSet::from_iter(["java".to_owned()]); program.own_count()];
     for (owner, roots) in roots.iter_mut().enumerate() {
         let class = program.class(owner);
@@ -1150,31 +1242,28 @@ fn field_qualifier_roots(program: &Program<'_>, classes: &[String]) -> Vec<HashS
             }
         }
         for (index, constant) in class.constant_pool.entries.iter().enumerate() {
-            let target = match constant {
-                Constant::Fieldref { .. } => {
-                    let Ok(member) = class.constant_pool.member_ref(index as u16) else {
-                        continue;
-                    };
-                    program
-                        .resolve_field(member.owner, member.name, member.descriptor)
-                        .map(|id| (id.class, program.field(id).access_flags))
-                }
-                Constant::Methodref { .. } | Constant::InterfaceMethodref { .. } => {
-                    let Ok(member) = class.constant_pool.member_ref(index as u16) else {
-                        continue;
-                    };
-                    program
-                        .resolve_method(member.owner, member.name, member.descriptor)
-                        .map(|id| (id.class, program.method(id).access_flags))
-                }
+            let field = match constant {
+                Constant::Fieldref { .. } => true,
+                Constant::Methodref { .. } | Constant::InterfaceMethodref { .. } => false,
                 _ => continue,
+            };
+            let Ok(member) = class.constant_pool.member_ref(index as u16) else {
+                continue;
+            };
+            let target = if field {
+                // A fresh field_N must not turn a missing field into a successful read.
+                reserved.insert(member.name);
+                program
+                    .resolve_field(member.owner, member.name, member.descriptor)
+                    .map(|id| (id.class, program.field(id).access_flags))
+            } else {
+                program
+                    .resolve_method(member.owner, member.name, member.descriptor)
+                    .map(|id| (id.class, program.method(id).access_flags))
             };
             if target.is_some_and(|(_, flags)| flags & STATIC == 0) {
                 continue;
             }
-            let Ok(member) = class.constant_pool.member_ref(index as u16) else {
-                continue;
-            };
             let emitted = program
                 .id(member.owner)
                 .map_or(member.owner, |id| classes[id].as_str());

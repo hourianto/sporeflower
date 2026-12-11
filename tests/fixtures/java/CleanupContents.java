@@ -104,6 +104,23 @@ public class CleanupContents {
         }
     }
 
+    public static int splitTail(boolean early) {
+        try {
+            work();
+            if (early) return 103;
+            work();
+            return 107;
+        } finally {
+            if ((mask & 2) != 0) {
+                clear();
+                finish();
+            } else {
+                close(null);
+                finish();
+            }
+        }
+    }
+
     public static int nullableExit() {
         Object resource = null;
         try {
@@ -208,7 +225,7 @@ public class CleanupContents {
 
     public static void main(String[] ignored) {
         for (int value = 0; value < 64; value++) {
-            for (int test = 0; test < 23; test++) {
+            for (int test = 0; test < 25; test++) {
                 mask = value;
                 trace = 0;
                 int result = 0;
@@ -229,7 +246,8 @@ public class CleanupContents {
                     else if (test < 18) result = optimizedLoop(test == 16);
                     else if (test < 20) result = emptyEarly(test == 18);
                     else if (test < 22) result = convergingCleanup(test == 20);
-                    else result = nullableExit();
+                    else if (test == 22) result = nullableExit();
+                    else result = splitTail(test == 23);
                 } catch (Throwable caught) { failure = caught; }
                 int identity = failure == null ? 0 : failure == bodyFailure ? 1 : failure == closeFailure ? 2 : failure == closeError ? 3 : failure instanceof NullPointerException ? 4 : -1;
                 if (identity < 0) throw new Error("identity");

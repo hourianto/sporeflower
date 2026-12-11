@@ -1,69 +1,8 @@
 use super::{BlockId, FlowEnd, FlowGraph};
 pub(super) use crate::cfg::Dominators;
 use crate::index::IdVec;
-use crate::ir::MethodIr;
+pub(super) use crate::program::MethodEffects as MethodAnalysis;
 use std::cell::OnceCell;
-
-/// Cleanup and lexical catch proofs query the same immutable scheduled method.
-pub(super) struct MethodAnalysis<'a> {
-    pub(super) ir: &'a MethodIr,
-    pub(super) method: Option<crate::program::MethodFacts<'a>>,
-    pub(super) available: OnceCell<crate::ir::AvailableCopies>,
-    fields: crate::program::FieldResolution,
-}
-
-impl<'a> MethodAnalysis<'a> {
-    pub fn new(ir: &'a MethodIr, method: Option<crate::program::MethodFacts<'a>>) -> Self {
-        Self {
-            ir,
-            method,
-            available: OnceCell::new(),
-            fields: Default::default(),
-        }
-    }
-
-    pub(super) fn available(&self) -> &crate::ir::AvailableCopies {
-        self.available
-            .get_or_init(|| crate::ir::AvailableCopies::analyze(self.ir))
-    }
-
-    /// Refine field failures only for exception families relevant to the query.
-    /// The flow graph retains its original throwing blocks for ownership.
-    pub(super) fn may_throw_at(
-        &self,
-        failure: crate::ir::failures::Failure<'_>,
-        point: (BlockId, usize),
-        errors: bool,
-        runtime: impl Fn(&'static str) -> bool,
-    ) -> bool {
-        use crate::ir::failures::{Failure, NULL_POINTER};
-        match failure {
-            Failure::Runtime(ty) => runtime(ty),
-            Failure::StringResolution | Failure::TypeResolution(_) => errors,
-            Failure::Unknown => true,
-            Failure::Field(access) => {
-                if let Some(value) = access.receiver
-                    && runtime(NULL_POINTER)
-                    && !self.ir.is_this(value)
-                    && !self.ir.values[value].local.is_some_and(|local| {
-                        self.available().non_null_operand(point.0, point.1, local)
-                    })
-                {
-                    return true;
-                }
-                let Some(method) = self.method else {
-                    return true;
-                };
-                // A foreign static may run its initializer. Keep its effects
-                // unknown until a successful active use is established.
-                (errors || access.receiver.is_none() && !method.own_declared_static(access.field))
-                    && method
-                        .ready_field(self.ir, &access, point, &self.fields)
-                        .is_none()
-            }
-        }
-    }
-}
 
 pub(super) struct Analysis {
     pub dom: Dominators,

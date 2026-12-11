@@ -23,15 +23,8 @@ fn returning_cleanup_preserves_each_result_and_cleanup_exception_precedence() {
     let class_path = original.join("ReturningCleanup.class");
     let mut bytes = fs::read(&class_path).unwrap();
     let parsed = ClassFile::parse(&bytes).unwrap();
-    let code = parsed
-        .methods
-        .iter()
-        .find(|method| method.name == "external")
-        .unwrap()
-        .code
-        .as_ref()
-        .unwrap();
-    let decoded = sporeflower::bytecode::decode(&code.bytes).unwrap();
+    let code = crate::common::classfile::code(&mut bytes, "external", "(Z)Ljava/lang/String;");
+    let decoded = sporeflower::bytecode::decode(code).unwrap();
     let branch = decoded
         .iter()
         .find(|instruction| instruction.is_conditional())
@@ -44,16 +37,10 @@ fn returning_cleanup_preserves_each_result_and_cleanup_exception_precedence() {
             if parsed.constant_pool.member_ref(index).unwrap().name == "log")
         })
         .unwrap();
-    let locations: Vec<_> = bytes
-        .windows(code.bytes.len())
-        .enumerate()
-        .filter_map(|(at, code_bytes)| (code_bytes == code.bytes).then_some(at))
-        .collect();
-    assert_eq!(locations.len(), 1);
-    let offset = locations[0] + branch.pc as usize + 1;
+    let offset = branch.pc as usize + 1;
     // The outside edge enters after close(), in the middle of the copied
     // returning cleanup. Factoring must not add the skipped close to that edge.
-    bytes[offset..offset + 2]
+    code[offset..offset + 2]
         .copy_from_slice(&((log.pc as i32 - branch.pc as i32) as i16).to_be_bytes());
     bytes[4..8].copy_from_slice(&[0, 3, 0, 45]);
     fs::write(&class_path, &bytes).unwrap();

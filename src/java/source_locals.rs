@@ -195,12 +195,18 @@ impl Visitor for Apply {
         let statements = std::mem::take(body);
         body.reserve(statements.len() + declarations.len());
         let mut declarations = declarations.into_iter().peekable();
-        for (index, statement) in statements.into_iter().enumerate() {
+        for (index, mut statement) in statements.into_iter().enumerate() {
+            let mut inputs = None;
             while declarations.peek().is_some_and(|(at, _)| *at == index) {
                 let (_, declaration) = declarations.next().unwrap();
+                // A default satisfies Java's definite-assignment rule while
+                // keeping the actual write at its original exception boundary.
+                let handler_reads =
+                    inputs.get_or_insert_with(|| super::source::handler_inputs(&mut statement));
+                let initialize = declaration.initialize || handler_reads(declaration.binding.local);
                 body.push(Statement::Simple(Simple::Declare {
                     binding: declaration.binding,
-                    initialize: declaration.initialize,
+                    initialize,
                 }));
             }
             body.push(statement);

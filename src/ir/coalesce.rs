@@ -8,7 +8,7 @@ use super::local_identity::SourceSlots;
 use super::scheduled_liveness::{self, Bits, BlockEffects};
 #[cfg(test)]
 use super::scheduled_liveness::{Transfer, summarize};
-use super::{LocalId, MethodIr, Statement};
+use super::{LocalId, MethodIr, Statement, ValueUse, scheduled};
 use crate::hash::HashMap;
 use crate::index::{BlockId, IdVec};
 use std::cell::OnceCell;
@@ -28,7 +28,15 @@ struct Copy {
     source: LocalId,
 }
 
-pub(super) fn run(raw: &mut RawIr) -> usize {
+pub(super) fn allocate(raw: &mut RawIr) {
+    use super::available_copies::{Paths, eliminate};
+    eliminate(raw, Paths::Scheduled);
+    super::type_facts::refine_integral_locals(&mut raw.ir);
+    merge(raw);
+    eliminate(raw, Paths::Feasible);
+}
+
+fn merge(raw: &mut RawIr) -> usize {
     let ir = &mut raw.ir;
     nulls::refine(ir);
     let source_slots = SourceSlots::new(ir);
@@ -73,21 +81,23 @@ pub(super) fn run(raw: &mut RawIr) -> usize {
             }
         }
     }
-    if !raw.passes.simplify_bindings {
-        // An update written back to its input slot can use the same Java
-        // variable. A saved stack result or catch may still need the old value,
-        // so offer it to the ordinary interference proof just like a copy.
-        for access in &raw.local_accesses {
-            if access.store
-                && let ValueKind::Binary { left, .. } = ir.values[access.value].kind
-                && Some(left) == access.replaced
-                && let (Some(src), Some(dst)) =
-                    (ir.values[left].local, ir.values[access.value].local)
-                && src != dst
-                && ir.locals[src].ty == ir.locals[dst].ty
-            {
-                *weights.entry((dst, src)).or_default() += 1;
-            }
+    // An update written back to its input slot can use the same Java
+    // variable. A saved stack result or catch may still need the old value,
+    // so offer it to the ordinary interference proof just like a copy.
+    for access in &raw.local_accesses {
+        if access.store
+            && let Some(previous) = access.replaced
+            && let (Some(src), Some(dst)) =
+                (ir.values[previous].local, ir.values[access.value].local)
+            && src != dst
+            && ir.locals[src].ty == ir.locals[dst].ty
+            // A parameter's entry name may describe only the incoming value.
+            && (!raw.passes.simplify_bindings || ir.locals[src].parameter.is_none())
+            && scheduled::values(ir, ValueUse::Definition(access.value))
+                .local_reads()
+                .any(|local| local == src)
+        {
+            *weights.entry((dst, src)).or_default() += 1;
         }
     }
     if weights.is_empty() {

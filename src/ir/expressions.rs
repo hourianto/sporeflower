@@ -3,6 +3,7 @@
 //! liveness counts or duplicate a captured array/field read.
 use super::lift::{EventKind, RawIr};
 use super::*;
+use crate::hash::HashSet;
 use crate::index::{BlockId, IdVec, ValueId};
 
 pub(super) fn recover(
@@ -73,151 +74,21 @@ fn recover_casts(raw: &mut RawIr) {
     }
 }
 
-fn recover_updates(raw: &mut RawIr, class: &crate::classfile::ClassFile) {
-    let mut uses: IdVec<ValueId, _> = vec![0usize; raw.ir.values.len()].into();
-    for value in &raw.ir.values {
-        value.kind.for_each_operand(|operand| uses[operand] += 1);
-    }
-    for events in &raw.events {
-        for event in events {
-            if let EventKind::Action(action) = &event.kind {
-                for value in action.operands() {
-                    uses[value] += 1;
-                }
-            }
-        }
-    }
-    for block in &raw.ir.blocks {
-        for value in block.terminator.operands() {
-            uses[value] += 1;
-        }
-    }
-
+/// DUP preserves an lvalue's evaluated receiver/index across its read and write.
+/// A postfix result keeps the old value, a prefix result keeps the narrowed new
+/// value, and compound assignments keep the read boundary before the RHS.
+fn recover_updates(raw: &mut RawIr, class: &ClassFile) {
+    let (live, mut uses) = super::schedule::live_reads(raw);
     for block in raw.events.ids() {
         let mut remove = vec![false; raw.events[block].len()];
-        for position in 0..raw.events[block].len() {
+        for end in 0..raw.events[block].len() {
             let Some((stored, target, target_type)) =
-                stored_target(&raw.events[block][position].kind, class)
+                stored_target(&raw.events[block][end].kind, class)
             else {
                 continue;
             };
-            if target_type == JvmType::Boolean || target_type.is_reference() {
-                continue;
-            }
-            let mut arithmetic = stored;
-            if let ValueKind::Cast { value, ty } = &raw.ir.values[arithmetic].kind {
-                if *ty != target_type {
-                    continue;
-                }
-                arithmetic = *value;
-            }
-            let ValueKind::Binary {
-                op: op @ (BinaryOp::Add | BinaryOp::Sub),
-                left: read,
-                right,
-            } = raw.ir.values[arithmetic].kind
-            else {
-                continue;
-            };
-            let Some(mut increment) = unit_constant(&raw.ir.values[right].kind) else {
-                continue;
-            };
-            if op == BinaryOp::Sub {
-                increment = !increment;
-            }
-            let matched = reads_target(&target, &raw.ir.values[read].kind);
-            if !matched || raw.ir.values[read].block != block {
-                continue;
-            }
-            let Some(read_position) = raw.events[block][..position]
-                .iter()
-                .position(|event| matches!(event.kind, EventKind::Define(id) if id == read))
-            else {
-                continue;
-            };
-            let clear = raw.events[block][read_position + 1..position]
-                .iter()
-                .enumerate()
-                .all(|(offset, event)| {
-                    if remove[read_position + 1 + offset] {
-                        return true;
-                    }
-                    match &event.kind {
-                        EventKind::Define(value) => !raw.ir.operation_is_observable(*value),
-                        EventKind::ThrowPoint => true,
-                        EventKind::Allocate(_) | EventKind::ReadTarget(_) => false,
-                        EventKind::Action(_) => false,
-                    }
-                });
-            if !clear {
-                continue;
-            }
-            let prefix = uses[read] == 1
-                && uses[stored] > 1
-                && (arithmetic == stored || uses[arithmetic] == 1);
-            let value = if prefix { stored } else { read };
-            raw.ir.values[value].kind = ValueKind::Update {
-                target,
-                increment,
-                postfix: !prefix,
-            };
-            raw.ir.values[value].ty = target_type;
-            if prefix {
-                raw.ir.values[read].kind = ValueKind::Phi {
-                    inputs: vec![],
-                    slot: None,
-                };
-                remove[read_position] = true;
-            }
-            remove[position] = true;
-        }
-        let mut index = 0;
-        raw.events[block].retain(|_| {
-            let keep = !remove[index];
-            index += 1;
-            keep
-        });
-    }
-    recover_compound_updates(raw, class);
-}
-
-/// A JVM dup preserves an lvalue's evaluated receiver/index across its read and
-/// write. Give those operands one owner before scheduling counts their uses.
-/// The explicit read boundary keeps null/bounds/volatile access before the RHS.
-fn recover_compound_updates(raw: &mut RawIr, class: &crate::classfile::ClassFile) {
-    use crate::hash::HashSet;
-    let live = super::schedule::live_values(raw);
-    let mut uses: IdVec<ValueId, _> = vec![0usize; raw.ir.values.len()].into();
-    for (id, value) in raw.ir.values.iter_enumerated() {
-        if live[id] {
-            value.kind.for_each_operand(|operand| uses[operand] += 1);
-        }
-    }
-    for events in &raw.events {
-        for event in events {
-            if let EventKind::Action(action) = &event.kind {
-                for operand in action.operands() {
-                    uses[operand] += 1;
-                }
-            }
-        }
-    }
-    for block in &raw.ir.blocks {
-        for operand in block.terminator.operands() {
-            uses[operand] += 1;
-        }
-    }
-    for block in raw.events.ids() {
-        let mut remove = HashSet::default();
-        for position in 0..raw.events[block].len() {
-            let Some((stored, target, target_type)) =
-                stored_target(&raw.events[block][position].kind, class)
-            else {
-                continue;
-            };
-            // Z descriptors are not evidence that arbitrary JVM int producers
-            // are canonical booleans. Boolean bit operations retain their IR.
-            if !super::type_facts::numeric(&target_type) || uses[stored] != 1 {
+            // Z descriptors alone do not prove canonical boolean operands.
+            if !super::type_facts::numeric(&target_type) {
                 continue;
             }
             let Some(operation) =
@@ -225,122 +96,148 @@ fn recover_compound_updates(raw: &mut RawIr, class: &crate::classfile::ClassFile
             else {
                 continue;
             };
-            let (read, right, op, operation_type) = (
-                operation.read,
-                operation.right,
-                operation.op,
-                operation.ty.clone(),
-            );
-            let same_target = reads_target(&target, &raw.ir.values[read].kind);
-            if !same_target || raw.ir.values[read].block != block || uses[read] != 1 {
+            let read = operation.read;
+            if raw.ir.values[read].block != block
+                || !reads_target(&target, &raw.ir.values[read].kind)
+            {
                 continue;
             }
-            let Some(start) = raw.events[block][..position]
+            let increment = operation.unit_step(&raw.ir, &target_type);
+            // A store may narrow an int without narrowing a DUP left on
+            // the stack. Prefix ++/-- yield the narrowed Java result.
+            let result = match (increment, uses[read], uses[stored]) {
+                (Some(_), _, 1) => read, // postfix or discarded
+                (Some(_), 1, _) if raw.ir.values[stored].ty == target_type => stored,
+                (None, 1, 1) => stored, // compound
+                _ => continue,
+            };
+            let Some(start) = raw.events[block][..end]
                 .iter()
                 .position(|event| matches!(event.kind, EventKind::Define(id) if id == read))
             else {
                 continue;
             };
             let start_pc = raw.events[block][start].pc;
-            let end_pc = raw.events[block][position].pc;
+            let end_pc = raw.events[block][end].pc;
             if !same_exception_frame(raw, block, start_pc, end_pc, &live) {
                 continue;
             }
+            // Only the selected result may be used outside this operation.
             let mut spine = HashSet::default();
             let mut value = stored;
-            while spine.insert(value) && value != read && uses[value] == 1 {
+            while spine.insert(value) && value != read && (value == stored || uses[value] == 1) {
                 value = match raw.ir.values[value].kind {
                     ValueKind::Alias(inner) | ValueKind::Cast { value: inner, .. } => inner,
-                    ValueKind::Binary {
-                        left,
-                        right: operand,
-                        ..
-                    } if operand == right => left,
+                    ValueKind::Binary { left, .. } => left,
                     _ => break,
                 };
             }
-            if value != read || spine.iter().any(|&value| uses[value] != 1) {
+            if value != read {
                 continue;
             }
-            // RHS values born after the target read must remain inside this
-            // expression. Shared/external snapshots need their original stores;
-            // retaining the primitive update lets scheduling preserve those.
-            let mut rhs = HashSet::default();
-            let mut pending = vec![(right, 0)];
-            let mut confined = true;
-            while let Some((value, depth)) = pending.pop() {
-                if !rhs.insert(value) {
-                    continue;
-                }
-                let source = &raw.ir.values[value];
-                if source.block != block || source.pc <= start_pc {
-                    continue;
-                }
-                if depth >= 32
-                    || (uses[value] != 1 && !source.kind.is_plain_literal())
-                    // An uninitialized object may span the target load in raw
-                    // bytecode. Java cannot begin this RHS allocation before
-                    // evaluating its compound lvalue and then resume it after.
-                    || matches!(source.kind, ValueKind::New { allocation_pc, .. }
-                        if allocation_pc <= start_pc)
-                {
-                    confined = false;
-                    break;
-                }
-                if !matches!(source.kind, ValueKind::Phi { .. }) {
-                    source
-                        .kind
-                        .for_each_operand(|operand| pending.push((operand, depth + 1)));
-                }
-            }
-            let between = &raw.events[block][start + 1..position];
-            if !confined
-                || between.iter().any(|event| match event.kind {
-                    EventKind::Define(value) => {
-                        !spine.contains(&value)
-                            && !rhs.contains(&value)
-                            && raw.ir.operation_is_observable(value)
-                    }
-                    EventKind::ReadTarget(value) | EventKind::Allocate(value) => {
-                        !rhs.contains(&value)
-                    }
-                    EventKind::Action(_) => true,
-                    EventKind::ThrowPoint => false,
-                })
-            {
+            let right = operation.right;
+            let Some(rhs) = confined_rhs(&raw.ir, right, block, start_pc, &uses) else {
                 continue;
-            }
-            for (offset, event) in between.iter().enumerate() {
-                if matches!(event.kind, EventKind::Define(value) if spine.contains(&value)) {
-                    remove.insert(start + 1 + offset);
-                }
-            }
-            for &value in &spine {
-                if value != stored {
-                    raw.ir.values[value].kind = ValueKind::Phi {
-                        inputs: vec![],
-                        slot: None,
-                    };
-                }
-            }
-            raw.ir.values[stored].kind = ValueKind::CompoundUpdate {
-                target,
-                op,
-                right,
-                operation_type,
             };
-            raw.ir.values[stored].ty = target_type;
-            raw.ir.values[stored].pc = end_pc;
-            raw.events[block][start].kind = EventKind::ReadTarget(stored);
-            raw.events[block][position].kind = EventKind::Define(stored);
+            if (start + 1..end).any(|i| {
+                !remove[i]
+                    && match raw.events[block][i].kind {
+                        EventKind::Define(value) => {
+                            !spine.contains(&value)
+                                && !rhs.contains(&value)
+                                && raw.ir.operation_is_observable(value)
+                        }
+                        EventKind::ReadTarget(value) | EventKind::Allocate(value) => {
+                            !rhs.contains(&value)
+                        }
+                        EventKind::Action(_) => true,
+                        EventKind::ThrowPoint => false,
+                    }
+            }) {
+                continue;
+            }
+            // Keep counts current for an enclosing update such as a[i] += b[j]++.
+            target.for_each_operand(|operand| uses[operand] -= 1);
+            uses[read] -= 1;
+            uses[stored] -= 1;
+            let kind = if let Some(increment) = increment {
+                uses[right] -= 1;
+                remove[end] = true;
+                ValueKind::Update {
+                    target,
+                    increment,
+                    postfix: result == read,
+                }
+            } else {
+                let kind = ValueKind::CompoundUpdate {
+                    target,
+                    op: operation.op,
+                    right,
+                    operation_type: operation.ty.clone(),
+                };
+                raw.ir.values[stored].pc = end_pc;
+                raw.events[block][start].kind = EventKind::ReadTarget(stored);
+                raw.events[block][end].kind = EventKind::Define(stored);
+                kind
+            };
+            for (event, removed) in raw.events[block][start..end]
+                .iter()
+                .zip(&mut remove[start..end])
+            {
+                if let EventKind::Define(id) = event.kind
+                    && spine.contains(&id)
+                    && (increment.is_none() || id != result)
+                {
+                    *removed = true;
+                }
+            }
+            for value in spine {
+                if value != result {
+                    raw.ir.values[value].kind = ValueKind::retired();
+                }
+            }
+            raw.ir.values[result].kind = kind;
+            raw.ir.values[result].ty = target_type;
         }
-        let mut index = 0;
-        raw.events[block].retain(|_| {
-            let keep = !remove.contains(&index);
-            index += 1;
-            keep
-        });
+        let mut remove = remove.into_iter();
+        raw.events[block].retain(|_| !remove.next().unwrap());
     }
+}
+
+/// RHS operations born after the target read must stay inside the expression.
+/// Shared snapshots need their original stores.
+fn confined_rhs(
+    ir: &MethodIr,
+    right: ValueId,
+    block: BlockId,
+    start_pc: u32,
+    uses: &IdVec<ValueId, usize>,
+) -> Option<HashSet<ValueId>> {
+    let mut rhs = HashSet::default();
+    let mut pending = vec![(right, 0)];
+    while let Some((value, depth)) = pending.pop() {
+        if !rhs.insert(value) {
+            continue;
+        }
+        let source = &ir.values[value];
+        if source.block != block || source.pc <= start_pc {
+            continue;
+        }
+        if depth >= 32
+            || (uses[value] != 1 && !source.kind.is_plain_literal())
+            // Java cannot begin an allocation before the target read and
+            // then resume it in the RHS.
+            || matches!(source.kind, ValueKind::New { allocation_pc, .. } if allocation_pc <= start_pc)
+        {
+            return None;
+        }
+        if !matches!(source.kind, ValueKind::Phi { .. }) {
+            source
+                .kind
+                .for_each_operand(|operand| pending.push((operand, depth + 1)));
+        }
+    }
+    Some(rhs)
 }
 
 fn stored_target(
@@ -360,7 +257,7 @@ fn stored_target(
                 && class.fields.iter().any(|declaration| {
                     declaration.name == field.name
                         && declaration.descriptor == field.descriptor
-                        && declaration.access_flags & 0x0010 != 0
+                        && declaration.access_flags & crate::classfile::FINAL != 0
                 })
             {
                 return None;
@@ -414,40 +311,6 @@ fn reads_target(target: &UpdateTarget, kind: &ValueKind) -> bool {
             },
         ) => array == source && index == subscript && element_type == ty,
         _ => false,
-    }
-}
-
-fn unit_constant(kind: &ValueKind) -> Option<bool> {
-    match kind {
-        ValueKind::Literal(Literal::Int(value)) => match value {
-            1 => Some(true),
-            -1 => Some(false),
-            _ => None,
-        },
-        ValueKind::Literal(Literal::Long(value)) => match value {
-            1 => Some(true),
-            -1 => Some(false),
-            _ => None,
-        },
-        ValueKind::Literal(Literal::Float(value)) => {
-            if *value == 1.0 {
-                Some(true)
-            } else if *value == -1.0 {
-                Some(false)
-            } else {
-                None
-            }
-        }
-        ValueKind::Literal(Literal::Double(value)) => {
-            if *value == 1.0 {
-                Some(true)
-            } else if *value == -1.0 {
-                Some(false)
-            } else {
-                None
-            }
-        }
-        _ => None,
     }
 }
 

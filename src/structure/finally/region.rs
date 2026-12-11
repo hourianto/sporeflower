@@ -3,8 +3,8 @@
 //! boundaries; neither a backedge nor a return is itself evidence of cleanup.
 use super::{Analysis, completion::Completion, equivalent};
 use crate::cfg::HandlerEdge;
-use crate::cfg::dispatch::{effective, strip_outer};
-use crate::ir::{MethodIr, Terminator};
+use crate::cfg::dispatch::{effective, is_catch_all, strip_outer};
+use crate::ir::{MethodIr, Terminator, ValueUse, scheduled};
 use crate::structure::regions::{CleanupCandidate, RegionGraph, VerifiedRegion};
 use crate::structure::{
     BlockId, Catch, FlowBlock, FlowEnd, FlowGraph, Predicate, Stmt, SwitchCase,
@@ -20,11 +20,19 @@ struct Point {
     index: usize,
 }
 
+impl Point {
+    fn entry(block: BlockId) -> Self {
+        Self { block, index: 0 }
+    }
+}
+
 struct Template {
     nodes: BTreeSet<BlockId>,
     ends: BTreeSet<Point>,
     body: Vec<Stmt>,
     completion: Completion,
+    point_count: usize,
+    writes: BTreeSet<crate::ir::LocalId>,
 }
 
 struct Copy {
@@ -84,21 +92,15 @@ impl CandidateProof {
 /// enclosing cleanup at all. Its handler paths must then satisfy the same
 /// normal-exit proof as the ordinary body paths.
 fn protected_handlers(handlers: &[HandlerEdge], cleanup: BlockId) -> Option<&[HandlerEdge]> {
-    if let Some(index) = handlers
-        .iter()
-        .position(|handler| handler.target == cleanup)
-    {
-        return Some(&handlers[..index]);
-    }
-    handlers
-        .last()
-        .is_some_and(|handler| {
-            handler
-                .catch_type
-                .as_deref()
-                .is_none_or(|ty| ty == "java/lang/Throwable")
-        })
-        .then_some(handlers)
+    // Effective dispatch ends at the first catch-all. A typed catch can
+    // share its target with a cleanup on another range without covering
+    // every exception here.
+    let (last, earlier) = handlers.split_last()?;
+    is_catch_all(last.catch_type.as_deref()).then_some(if last.target == cleanup {
+        earlier
+    } else {
+        handlers
+    })
 }
 
 fn slice(ir: &MethodIr, block: BlockId, start: usize, end: usize) -> Vec<Stmt> {
@@ -154,61 +156,18 @@ fn template(
     c: &CleanupCandidate,
 ) -> Option<Template> {
     let caught = ir.blocks[c.handler].caught_exception?;
+    let reads_caught = |usage: ValueUse| {
+        usage.value() == caught
+            || usage
+                .local(ir)
+                .is_some_and(|local| ir.values[caught].local == Some(local))
+    };
     let mut nodes = BTreeSet::new();
     let mut ends = BTreeSet::new();
     let mut pending = vec![c.handler];
     while let Some(node) = pending.pop() {
         if !nodes.insert(node) {
             continue;
-        }
-        if regions.replacements.contains_key(&node) {
-            let (body, next) = closed_region(regions, graph, node)?;
-            if equivalent::reads_value(ir, body, caught) {
-                return None;
-            }
-            if graph.blocks[node].may_throw {
-                for handler in strip_outer(&graph.blocks[node].handlers, &c.outer)? {
-                    if handler.target == c.handler {
-                        return None;
-                    }
-                    pending.push(handler.target);
-                }
-            }
-            pending.push(next);
-            continue;
-        }
-        let data = &ir.blocks[node];
-        let rethrow = matches!(data.terminator, Terminator::Throw { value, .. } if value == caught);
-        let returning = matches!(data.terminator, Terminator::Return(_));
-        let mut read_body = vec![Stmt::Basic(node)];
-        if !rethrow {
-            match data.terminator {
-                Terminator::Throw { .. } => read_body.push(Stmt::Throw(node)),
-                Terminator::Branch { .. } => read_body.push(Stmt::If {
-                    condition: Predicate::Atom {
-                        head: node,
-                        negated: false,
-                    },
-                    then_body: vec![],
-                    else_body: vec![],
-                }),
-                Terminator::Switch { .. } => read_body.push(Stmt::Switch {
-                    region: 0,
-                    head: node,
-                    cases: vec![],
-                }),
-                Terminator::Return(_) => read_body.push(Stmt::Return(node)),
-                Terminator::Unreachable => return None,
-                _ => (),
-            }
-        }
-        if equivalent::reads_value(ir, &read_body, caught)
-            || data
-                .statements
-                .iter()
-                .any(|statement| matches!(statement, crate::ir::Statement::Monitor { .. }))
-        {
-            return None;
         }
         if graph.blocks[node].may_throw {
             for handler in strip_outer(&graph.blocks[node].handlers, &c.outer)? {
@@ -217,6 +176,30 @@ fn template(
                 }
                 pending.push(handler.target);
             }
+        }
+        if regions.replacements.contains_key(&node) {
+            let (body, next) = closed_region(regions, graph, node)?;
+            for statement in crate::structure::tree::walk(body) {
+                let mut reads = false;
+                statement.operations(ir, &mut |op| reads |= op.reads(ir, reads_caught));
+                if reads {
+                    return None;
+                }
+            }
+            pending.push(next);
+            continue;
+        }
+        let data = &ir.blocks[node];
+        let rethrow = matches!(data.terminator, Terminator::Throw { value, .. } if value == caught);
+        let returning = matches!(data.terminator, Terminator::Return(_));
+        if matches!(data.terminator, Terminator::Unreachable)
+            || !rethrow && scheduled::terminator_values(ir, &data.terminator).any(reads_caught)
+            || data.statements.iter().any(|statement| {
+                matches!(statement, crate::ir::Statement::Monitor { .. })
+                    || scheduled::statement_values(ir, statement).any(reads_caught)
+            })
+        {
+            return None;
         }
         if rethrow || returning {
             ends.insert(Point {
@@ -259,6 +242,12 @@ fn template(
         ends,
         body,
         completion,
+        writes: crate::structure::tree::written_locals(ir, &proof_body),
+        point_count: ir
+            .blocks
+            .iter()
+            .map(|block| block.statements.len() + 1)
+            .sum(),
     })
 }
 
@@ -340,10 +329,7 @@ fn normalized(
         if !empty.insert(point.block) {
             return None;
         }
-        point = Point {
-            block: next,
-            index: 0,
-        };
+        point = Point::entry(next);
     }
 }
 
@@ -470,7 +456,7 @@ fn match_copy(
     c: &CleanupCandidate,
     template: &Template,
     start: Point,
-    specialize: bool,
+    project_guards: bool,
 ) -> Option<Copy> {
     let ir = proof.ir;
     // Empty connectors remain part of the protected graph. Cutting before
@@ -482,15 +468,8 @@ fn match_copy(
     {
         return None;
     }
-    let mut pending = vec![(
-        Point {
-            block: c.handler,
-            index: 0,
-        },
-        start,
-    )];
-    let mut mapping = BTreeMap::new();
-    let mut inverse = BTreeMap::new();
+    let mut pending = vec![(Point::entry(c.handler), start)];
+    let mut paired = BTreeSet::new();
     let mut nodes = BTreeSet::new();
     let mut left_nodes = BTreeSet::new();
     let mut left = Vec::new();
@@ -502,9 +481,9 @@ fn match_copy(
         // Only repetition within one effect-free specialization chain proves
         // a zero-progress cycle. Distinct branches can converge on the same
         // specialized null guard; those are ordinary graph joins, deduplicated
-        // by the correspondence map after both points have been normalized.
+        // by their corresponding points after normalization.
         let mut specialized = BTreeSet::new();
-        'normalize: loop {
+        loop {
             a = normalized(ir, regions, graph, a, &template.ends, &mut left_nodes)?;
             if template.ends.contains(&a) {
                 break;
@@ -516,50 +495,54 @@ fn match_copy(
             if template.nodes.contains(&b.block) && (a != b || b.block == c.handler) {
                 return None;
             }
-            // Query the canonical cleanup's reads at this normal copy's entry,
-            // never at the exceptional handler entry. Reintroduced tests must be
-            // effect-free and retain those contents throughout the matched copy.
-            // Advance a known guard in the copy first. Folding the template's
-            // last guard can reach its end, leaving the copy at an unconsumed
-            // test instead of the return that follows cleanup.
-            for canonical in [false, true] {
-                let point = if canonical { a } else { b };
-                let context = if canonical { start } else { b };
-                if specialize
-                    && point.index == ir.blocks[point.block].statements.len()
-                    && !regions.replacements.contains_key(&point.block)
-                    && let Terminator::Branch {
-                        condition,
-                        then_target,
-                        else_target,
-                    } = &ir.blocks[point.block].terminator
-                    && let Some(decision) = super::specialization::condition(
-                        proof,
-                        (context.block, context.index),
-                        condition,
-                    )
-                {
-                    if !specialized.insert((a, b)) {
-                        return None;
-                    }
-                    let next = Point {
-                        block: if decision.taken {
-                            *then_target
-                        } else {
-                            *else_target
-                        },
-                        index: 0,
-                    };
-                    if canonical {
-                        stable_reads.extend(decision.reads);
-                        a = next;
-                    } else {
-                        b = next;
-                    }
-                    continue 'normalize;
-                }
+            if !project_guards {
+                break;
             }
-            break;
+            // Project each guard in its own execution context. Only invariant
+            // locals can borrow a value from the normal copy's entry; a guard
+            // that observes writes in cleanup remains a physical operation.
+            let step = |point: Point, context: Point| {
+                let block = &ir.blocks[point.block];
+                if point.index != block.statements.len()
+                    || regions.replacements.contains_key(&point.block)
+                {
+                    return None;
+                }
+                let Terminator::Branch {
+                    condition,
+                    then_target,
+                    else_target,
+                } = &block.terminator
+                else {
+                    return None;
+                };
+                let decision = super::specialization::condition(
+                    proof,
+                    (context.block, context.index),
+                    condition,
+                )?;
+                let next = if decision.taken {
+                    *then_target
+                } else {
+                    *else_target
+                };
+                Some((Point::entry(next), decision.reads))
+            };
+            let lhs = step(a, start).filter(|(_, reads)| reads.is_disjoint(&template.writes));
+            let rhs = step(b, b);
+            if lhs.is_none() && rhs.is_none() {
+                break;
+            }
+            if !specialized.insert((a, b)) {
+                return None;
+            }
+            if let Some((next, reads)) = lhs {
+                stable_reads.extend(reads);
+                a = next;
+            }
+            if let Some((next, _)) = rhs {
+                b = next;
+            }
         }
         if template.ends.contains(&a) {
             // The copied cleanup has ended at this scheduled position. Gotos
@@ -571,13 +554,12 @@ fn match_copy(
             end.get_or_insert(b);
             continue;
         }
-        if let Some(previous) = mapping.insert(a, b) {
-            if previous != b {
-                return None;
-            }
+        if !paired.insert((a, b)) {
             continue;
         }
-        if inverse.insert(b, a).is_some_and(|previous| previous != a) {
+        // Check each occurrence of a cloned tail against its shared counterpart.
+        // Cap the graph product at the method's number of scheduled points.
+        if paired.len() > template.point_count {
             return None;
         }
         let a_parts = region_parts(ir, regions, a.block);
@@ -608,16 +590,7 @@ fn match_copy(
                 if bindings.insert((a.target, b.target)) {
                     left.push(binding(a.target, &a.catch_type));
                     right.push(binding(b.target, &b.catch_type));
-                    pending.push((
-                        Point {
-                            block: a.target,
-                            index: 0,
-                        },
-                        Point {
-                            block: b.target,
-                            index: 0,
-                        },
-                    ));
+                    pending.push((Point::entry(a.target), Point::entry(b.target)));
                 }
             }
         }
@@ -626,16 +599,7 @@ fn match_copy(
             let (_, b_next) = closed_region(regions, graph, b.block)?;
             left.extend_from_slice(a_parts?.1);
             right.extend_from_slice(b_parts?.1);
-            pending.push((
-                Point {
-                    block: a_next,
-                    index: 0,
-                },
-                Point {
-                    block: b_next,
-                    index: 0,
-                },
-            ));
+            pending.push((Point::entry(a_next), Point::entry(b_next)));
             continue;
         }
         if a.index < ad.statements.len() {
@@ -701,26 +665,8 @@ fn match_copy(
                     else_body: vec![],
                 });
                 let (bt, bf) = if inverted { (bf, bt) } else { (bt, bf) };
-                pending.push((
-                    Point {
-                        block: *at,
-                        index: 0,
-                    },
-                    Point {
-                        block: *bt,
-                        index: 0,
-                    },
-                ));
-                pending.push((
-                    Point {
-                        block: *af,
-                        index: 0,
-                    },
-                    Point {
-                        block: *bf,
-                        index: 0,
-                    },
-                ));
+                pending.push((Point::entry(*at), Point::entry(*bt)));
+                pending.push((Point::entry(*af), Point::entry(*bf)));
             }
             (
                 Terminator::Switch {
@@ -751,27 +697,9 @@ fn match_copy(
                     if ak != bk {
                         return None;
                     }
-                    pending.push((
-                        Point {
-                            block: *at,
-                            index: 0,
-                        },
-                        Point {
-                            block: *bt,
-                            index: 0,
-                        },
-                    ));
+                    pending.push((Point::entry(*at), Point::entry(*bt)));
                 }
-                pending.push((
-                    Point {
-                        block: *ad,
-                        index: 0,
-                    },
-                    Point {
-                        block: *bd,
-                        index: 0,
-                    },
-                ));
+                pending.push((Point::entry(*ad), Point::entry(*bd)));
             }
             (Terminator::Throw { .. }, Terminator::Throw { .. }) => {
                 left.push(Stmt::Throw(a.block));
@@ -792,14 +720,13 @@ fn match_copy(
     {
         return None;
     }
-    if !stable_reads.is_empty() {
-        let mut writes = equivalent::written_locals(ir, &left);
-        writes.extend(equivalent::written_locals(ir, &right));
-        if !stable_reads.is_disjoint(&writes) {
-            return None;
-        }
-    }
-    if !equivalent::same_at(proof, &left, &right, Some((start.block, start.index))) {
+    if !equivalent::same_at(
+        proof,
+        &left,
+        &right,
+        Some((start.block, start.index)),
+        &stable_reads,
+    ) {
         return None;
     }
     let pending_return = if template.completion.returns() {
@@ -819,12 +746,12 @@ fn match_copy(
         nodes,
         end,
         pending_return,
-        evidence: if mapping
-            .values()
-            .any(|point| !template.nodes.contains(&point.block))
+        evidence: if paired
+            .iter()
+            .any(|(_, point)| !template.nodes.contains(&point.block))
         {
             CopyEvidence::Physical
-        } else if mapping.is_empty() && !template.nodes.contains(&start.block) {
+        } else if paired.is_empty() && !template.nodes.contains(&start.block) {
             CopyEvidence::SpecializedNoop
         } else {
             CopyEvidence::SharedContinuation
@@ -1022,11 +949,7 @@ fn plan_scope(
         // resolving a public boot class cannot introduce a new cleanup path.
         let uncovered_failure = |failure: crate::ir::failures::Failure<'_>| match failure {
             crate::ir::failures::Failure::TypeResolution(ty) if block.handlers.is_empty() => {
-                ty.object_name().is_some_and(|name| {
-                    !proof
-                        .method
-                        .is_some_and(|facts| facts.baseline_class_resolves(name))
-                })
+                !proof.type_resolves(ty)
             }
             _ => failure.in_source(),
         };
@@ -1042,10 +965,9 @@ fn plan_scope(
         let end = region_parts(ir, regions, node)
             .map_or(ir.blocks[node].statements.len(), |(prefix, _)| prefix);
         for index in 0..=end {
-            // Matching identical control first preserves cleanup-local writes
-            // across loop iterations. Specializing a known entry guard can be
-            // invalid once that cleanup updates its own tested local.
             let start = Point { block: node, index };
+            // A retained physical test witnesses the exact end of the copy.
+            // Project known tests only when the physical layouts disagree.
             let matched = matches.entry(start).or_insert_with(|| {
                 match_copy(proof, regions, graph, c, template, start, false)
                     .or_else(|| match_copy(proof, regions, graph, c, template, start, true))

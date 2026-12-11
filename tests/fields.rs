@@ -24,43 +24,7 @@ fn final_field_publications_keep_rhs_and_observable_read_order() {
     let mut bytes = fs::read(&path).unwrap();
     // Change only field access flags: the exact bytecode is legal for JVM finals,
     // although the corresponding sibling Java catch assignments are rejected.
-    fn u16_at(bytes: &[u8], at: usize) -> usize {
-        u16::from_be_bytes([bytes[at], bytes[at + 1]]) as usize
-    }
-    let mut at = 10;
-    let mut index = 1;
-    while index < u16_at(&bytes, 8) {
-        let tag = bytes[at];
-        at += 1;
-        at += match tag {
-            1 => 2 + u16_at(&bytes, at),
-            3 | 4 | 9 | 10 | 11 | 12 | 17 | 18 => 4,
-            5 | 6 => {
-                index += 1;
-                8
-            }
-            7 | 8 | 16 | 19 | 20 => 2,
-            15 => 3,
-            _ => panic!("unexpected constant tag {tag}"),
-        };
-        index += 1;
-    }
-    at += 6;
-    at += 2 + 2 * u16_at(&bytes, at);
-    let fields = u16_at(&bytes, at);
-    at += 2;
-    for _ in 0..fields {
-        let flags = u16_at(&bytes, at) as u16;
-        if flags & 8 == 0 {
-            bytes[at..at + 2].copy_from_slice(&(flags | 0x10).to_be_bytes());
-        }
-        let attributes = u16_at(&bytes, at + 6);
-        at += 8;
-        for _ in 0..attributes {
-            let length = u32::from_be_bytes(bytes[at + 2..at + 6].try_into().unwrap()) as usize;
-            at += 6 + length;
-        }
-    }
+    crate::common::classfile::make_final(&mut bytes, |f| f.access_flags & 8 == 0, None);
     fs::write(&path, &bytes).unwrap();
     let expected = checked(
         Command::new(crate::common::java())

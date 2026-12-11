@@ -3,6 +3,40 @@ public class QualityExpressions {
     static long trace;
     static final QualityExpressions shared = new QualityExpressions();
     int count;
+    int scale;
+    int[] cells;
+
+    void setBoth(int value) {
+        count = scale = value;
+    }
+
+    void clearCells() {
+        cells[0] = cells[1] = cells[2] = 0;
+    }
+
+    static void clearDifferentTypes(String[][] rows, String[] values) {
+        rows[0] = null;
+        values[0] = null;
+    }
+
+    void separate(int value) {
+        cells[0] = value;
+        cells[number(1)] = value;
+    }
+
+    void transform(QualityExpressions input) {
+        int first = input.count * scale + input.scale * count;
+        int second = input.count * count - input.scale * scale;
+        number(1);
+        count = first;
+        scale = second;
+    }
+
+    static int sumOfDescriptiveParameterNames(int firstCoordinateOfTheRectangle,
+            int secondCoordinateOfTheRectangle, int widthOfTheRectangle, int heightOfTheRectangle) {
+        return firstCoordinateOfTheRectangle + secondCoordinateOfTheRectangle
+                + widthOfTheRectangle + heightOfTheRectangle;
+    }
 
     static int number(int value) {
         trace = trace * 31 + value;

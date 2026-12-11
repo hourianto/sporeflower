@@ -1,8 +1,6 @@
 //! Pure predicate identity checks; source lowering carries no dataflow state.
-use crate::classfile::VOLATILE;
 use crate::ir::{
     BlockId, CompareOp, Condition, Literal, LocalId, MethodIr, Terminator, ValueId, ValueKind,
-    scheduled,
 };
 use crate::java::expr::ExprPlanner;
 use crate::structure::Predicate;
@@ -84,35 +82,9 @@ pub(in crate::java) fn same_local_predicate(
     })
 }
 
-/// Dropping a predicate may discard a nonvolatile field read only when its
-/// receiver, resolution and class initialization have already been established.
 pub(in crate::java) fn discardable(expr: &ExprPlanner<'_, '_>, predicate: &Predicate) -> bool {
-    let program = expr.cx.program;
-    predicate.heads().into_iter().all(|head| {
-        let block = &expr.ir.blocks[head];
-        scheduled::terminator_values(expr.ir, &block.terminator)
-            .observable_operations()
-            .all(|value| {
-                let ValueKind::Field { field, receiver } = &expr.ir.values[value].kind else {
-                    return false;
-                };
-                let Some(method) = expr.member else {
-                    return false;
-                };
-                receiver.is_none_or(|receiver| expr.ir.is_this(receiver))
-                    && program
-                        .method_facts(method)
-                        .ready_field(
-                            expr.ir,
-                            &crate::ir::failures::FieldAccess {
-                                field,
-                                receiver: *receiver,
-                                write: false,
-                            },
-                            (head, block.statements.len()),
-                            &expr.field_resolution,
-                        )
-                        .is_some_and(|field| program.field(field).access_flags & VOLATILE == 0)
-            })
-    })
+    predicate
+        .heads()
+        .into_iter()
+        .all(|head| expr.effects.discardable_test(head))
 }

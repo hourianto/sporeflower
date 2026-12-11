@@ -51,7 +51,7 @@ impl Recovery {
     pub fn lower(
         self,
         source: Option<SourceHandlers<'_>>,
-        leaf_budget: usize,
+        leaf_budget: super::JoinBudget<'_>,
     ) -> crate::Result<StructuredMethod> {
         let mut result = self.regions.lower(source, leaf_budget)?;
         result.suppressed_monitors = self.suppressed_monitors;
@@ -77,7 +77,7 @@ pub(super) fn recover(
     let ir = analysis.ir;
     let mut monitor_facts = CleanupFacts::default();
     if has_monitor_entry(ir)
-        && let Some(proof) = super::synchronized::validate_monitor_stacks(analysis)
+        && let Ok(proof) = super::synchronized::validate_monitor_stacks(analysis)
     {
         monitor_facts = proof.cleanups(ir);
         if let Some(mut recovered) = super::synchronized::recover(analysis, proof, source) {

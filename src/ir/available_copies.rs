@@ -91,7 +91,7 @@ impl AssignmentContents {
 
 impl AvailableCopies {
     pub(crate) fn analyze(ir: &MethodIr) -> Self {
-        analyze(ir, true)
+        analyze(ir, Paths::Feasible)
     }
 
     /// `before == statements.len()` queries the state before the terminator.
@@ -229,7 +229,22 @@ fn assignment_rhs(ir: &MethodIr, statement: &Statement) -> Option<AssignmentRhs>
     Some(AssignmentRhs::Literal(literal))
 }
 
-fn analyze(ir: &MethodIr, refine_null_edges: bool) -> AvailableCopies {
+/// A copy needed on a scheduled path supplies a reaching definition for
+/// allocation. Read-equivalence proofs and final store removal may also use
+/// branch predicates and the normal completion of successful operations.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Paths {
+    Scheduled,
+    Feasible,
+}
+
+impl Paths {
+    fn assume<T>(self, fact: Option<T>) -> Option<T> {
+        fact.filter(|_| self == Self::Feasible)
+    }
+}
+
+fn analyze(ir: &MethodIr, paths: Paths) -> AvailableCopies {
     let mut literals = HashMap::default();
     let inline_writes = ir
         .values
@@ -258,7 +273,9 @@ fn analyze(ir: &MethodIr, refine_null_edges: bool) -> AvailableCopies {
                         ActionKind::Literal(*literals.entry(literal).or_insert(identity)),
                     ))
                 } else {
-                    acquired_local(ir, statement).map(|local| (local, ActionKind::Acquired))
+                    paths
+                        .assume(acquired_local(ir, statement))
+                        .map(|local| (local, ActionKind::Acquired))
                 };
                 if let Some((local, kind)) = assigned {
                     actions.push(Action {
@@ -310,14 +327,12 @@ fn analyze(ir: &MethodIr, refine_null_edges: bool) -> AvailableCopies {
     let mut seeds: IdVec<BlockId, _> = vec![false; count].into();
     seeds[ir.entry] = true;
     for (source, block) in ir.blocks.iter_enumerated() {
-        let null_test = non_null_edge(ir, &block.terminator);
+        let null_test = paths.assume(non_null_edge(ir, &block.terminator));
         for target in block.terminator.successors() {
             predecessors[target].push(Predecessor {
                 block: source,
                 exceptional: false,
-                null_test: null_test
-                    .filter(|(non_null, _)| refine_null_edges || target == *non_null)
-                    .map(|(non_null, local)| (local, target == non_null)),
+                null_test: null_test.map(|(non_null, local)| (local, target == non_null)),
             });
         }
         for handler in crate::cfg::dispatch::effective(&block.handlers) {
@@ -440,17 +455,9 @@ fn analyze(ir: &MethodIr, refine_null_edges: bool) -> AvailableCopies {
     }
 }
 
-pub(super) fn eliminate(raw: &mut super::lift::RawIr) {
-    eliminate_repeated(raw, false);
-}
-
-pub(super) fn eliminate_after_coalescing(raw: &mut super::lift::RawIr) {
-    eliminate_repeated(raw, true);
-}
-
-fn eliminate_repeated(raw: &mut super::lift::RawIr, after_coalescing: bool) {
+pub(super) fn eliminate(raw: &mut super::lift::RawIr, paths: Paths) {
     let removable = |ir: &MethodIr, statement: &Statement| {
-        if after_coalescing {
+        if paths == Paths::Feasible {
             has_assignment_contents(ir, statement)
         } else {
             copy(ir, statement, false).is_some()
@@ -464,9 +471,7 @@ fn eliminate_repeated(raw: &mut super::lift::RawIr, after_coalescing: bool) {
     }) {
         return;
     }
-    // A null edge temporarily equates otherwise distinct locals. Preserve
-    // those copies as evidence for coalescing before eliminating their stores.
-    let analysis = analyze(&raw.ir, after_coalescing);
+    let analysis = analyze(&raw.ir, paths);
     for (block, actions) in analysis.actions.iter_enumerated() {
         let Some(mut facts) = analysis.entries[block].clone() else {
             continue;

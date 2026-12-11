@@ -7,7 +7,7 @@ use super::attempt::{
     self, RecoveryAttempt, RecoveryRejection, RecoveryResult, RecoveryStrategy, RejectionReason,
 };
 use super::installation::expand;
-use super::{Catch, FlowBlock, FlowEnd, FlowGraph, Stmt};
+use super::{Catch, FlowBlock, FlowEnd, FlowGraph, JoinBudget, Stmt};
 use crate::cfg::HandlerEdge;
 use crate::cfg::dispatch::{effective, same_dispatch as signature, same_handler as same};
 use crate::index::{BlockId, IdVec};
@@ -23,6 +23,7 @@ fn recover(graph: &FlowGraph) -> Option<Vec<Stmt>> {
     recover_with_eligibility(
         graph,
         &super::eligibility::Eligibility::default(),
+        JoinBudget::NONE,
         &mut Vec::new(),
     )
 }
@@ -30,9 +31,15 @@ fn recover(graph: &FlowGraph) -> Option<Vec<Stmt>> {
 pub(super) fn recover_with_eligibility(
     graph: &FlowGraph,
     eligibility: &super::eligibility::Eligibility<'_>,
+    leaf_budget: JoinBudget<'_>,
     attempts: &mut Vec<RecoveryAttempt>,
 ) -> Option<Vec<Stmt>> {
-    match recover_inner(graph.clone(), 0, true, eligibility.clone(), attempts) {
+    match recover_inner(
+        graph.clone(),
+        Scope::Method { leaf_budget },
+        eligibility.clone(),
+        attempts,
+    ) {
         Ok(body) => Some(body),
         Err(rejection) => attempt::record(
             attempts,
@@ -44,13 +51,23 @@ pub(super) fn recover_with_eligibility(
     }
 }
 
+enum Scope<'a> {
+    Method { leaf_budget: JoinBudget<'a> },
+    Candidate { depth: usize },
+}
+
 fn recover_inner(
     mut graph: FlowGraph,
-    depth: usize,
-    allow_dispatch: bool,
+    scope: Scope<'_>,
     mut eligibility: super::eligibility::Eligibility<'_>,
     attempts: &mut Vec<RecoveryAttempt>,
 ) -> RecoveryResult<Vec<Stmt>> {
+    // Installing a catch makes its body opaque. The remaining method still
+    // owns its original layout budget; candidate subgraphs have no budget.
+    let (depth, leaf_budget) = match scope {
+        Scope::Method { leaf_budget } => (0, leaf_budget),
+        Scope::Candidate { depth } => (depth, JoinBudget::NONE),
+    };
     if depth > 48 {
         return Err(RecoveryRejection::at(
             graph.entry,
@@ -79,11 +96,19 @@ fn recover_inner(
             .map(|node| (node, node))
             .collect();
         if candidates.is_empty() {
-            let rejection = match super::recover_normal_flow(&graph, attempts, 0) {
+            // Only the complete method owns all exception regions. A candidate
+            // still has enclosing scopes beyond its provisional exits.
+            if matches!(scope, Scope::Method { .. }) {
+                for block in &mut graph.blocks {
+                    // Keep handler entries also reachable by normal flow.
+                    block.handlers.retain(|handler| live[handler.target]);
+                }
+            }
+            let rejection = match super::recover_normal_flow(&graph, attempts, leaf_budget) {
                 Ok(body) => return Ok(expand(body, &macros)),
                 Err(rejection) => rejection,
             };
-            if allow_dispatch {
+            if matches!(scope, Scope::Method { .. }) {
                 attempts.push(RecoveryAttempt {
                     entry: graph.entry,
                     strategy: RecoveryStrategy::Dispatch,
@@ -184,7 +209,7 @@ fn recover_inner(
         }
         if !progress {
             let rejection = RecoveryRejection::at(unresolved, RejectionReason::ProtectedBlock);
-            if allow_dispatch {
+            if matches!(scope, Scope::Method { .. }) {
                 attempts.push(RecoveryAttempt {
                     entry: graph.entry,
                     strategy: RecoveryStrategy::ExceptionRegions,
@@ -285,6 +310,23 @@ struct Ownership {
     predecessors: IdVec<BlockId, Vec<BlockId>>,
 }
 
+impl Ownership {
+    /// Nodes with a normal path to one of the targets inside this region.
+    fn reaching(
+        &self,
+        mut targets: Vec<BlockId>,
+        inside: impl Fn(BlockId) -> bool,
+    ) -> IdVec<BlockId, bool> {
+        let mut reaches: IdVec<BlockId, _> = vec![false; self.predecessors.len()].into();
+        while let Some(node) = targets.pop() {
+            if inside(node) && !std::mem::replace(&mut reaches[node], true) {
+                targets.extend(&self.predecessors[node]);
+            }
+        }
+        reaches
+    }
+}
+
 fn region_ownership(graph: &FlowGraph, live: &IdVec<BlockId, bool>) -> Ownership {
     let root = graph.blocks.next_id();
     let mut successors: IdVec<BlockId, _> = graph
@@ -367,7 +409,7 @@ fn candidate_with_eligibility(
         return None;
     }
     let recover = |admits: &mut Admit<'_>| {
-        let common = catch_outer_coverage(graph, ownership, first_handler.target, handlers, admits);
+        let common = catch_outer_coverage(graph, ownership, handlers, admits);
         let split = handlers.len() - common;
         if split == 0 {
             return None;
@@ -409,10 +451,10 @@ fn candidate_with_eligibility(
 fn catch_outer_coverage(
     graph: &FlowGraph,
     ownership: &Ownership,
-    entry: BlockId,
     handlers: &[HandlerEdge],
     admits: &mut Admit<'_>,
 ) -> usize {
+    let entry = handlers[0].target;
     let mut seen: IdVec<BlockId, _> = vec![false; graph.blocks.len()].into();
     let mut pending = vec![entry];
     let mut frontiers = Vec::new();
@@ -453,37 +495,56 @@ fn catch_outer_coverage(
     if witnessed.is_some_and(|width| width >= common) {
         return common;
     }
-    let at_entry = shared_suffix(&graph.blocks[entry].handlers);
-    let mut frontier_suffix = None;
-    // Empty catches often contain only an exception binding and a goto. Their
-    // source outer range has no throwing instruction from which to retain a
-    // handler edge, but the shared continuation still identifies that range.
+    // Past the catch's owned body, only throwing operations witness coverage.
+    // Record the first such operations and any loop headers the catch rejoins.
+    let mut effects = Vec::new();
+    let mut headers = Vec::new();
     seen.fill(false);
     while let Some(node) = frontiers.pop() {
         if std::mem::replace(&mut seen[node], true) {
             continue;
         }
         let block = &graph.blocks[node];
-        let suffix = shared_suffix(&block.handlers);
-        // A pure loop header can still carry the catch's enclosing table.
-        // Following its exits first would also count work past the outer try.
-        if block.may_throw
-            || witnessed.is_none()
-                && suffix != 0
-                && suffix == at_entry
-                && ownership.predecessors[node]
-                    .iter()
-                    .any(|&pred| ownership.dom.dominates(node, pred))
-        {
-            frontier_suffix = Some(frontier_suffix.unwrap_or(handlers.len()).min(suffix));
+        if block.may_throw {
+            effects.push((node, shared_suffix(&block.handlers)));
         } else {
+            if ownership.predecessors[node]
+                .iter()
+                .any(|&pred| ownership.dom.dominates(node, pred))
+            {
+                headers.push(node);
+            }
             frontiers.extend(block.end.successors());
         }
     }
-    // The first handler belongs to this catch even if the continuation retries
-    // the same protected range. At least that one layer must be consumed.
-    let evidence = witnessed.max(frontier_suffix).unwrap_or(at_entry);
-    common.min(evidence).min(handlers.len().saturating_sub(1))
+    let frontier_suffix = effects.iter().map(|&(_, suffix)| suffix).min();
+    // A loop can retry the protected operation or do separate work after the
+    // catch. In either case, its backedges delimit the iteration; a throwing
+    // instruction after its exit may already be outside the enclosing try.
+    let iteration = if witnessed.is_none()
+        && effects
+            .iter()
+            .any(|&(_, suffix)| Some(suffix) != frontier_suffix)
+    {
+        headers
+            .into_iter()
+            .filter_map(|header| {
+                let body =
+                    ownership.reaching(vec![header], |node| ownership.dom.dominates(header, node));
+                effects
+                    .iter()
+                    .filter_map(|&(node, suffix)| body[node].then_some(suffix))
+                    .min()
+            })
+            .min()
+    } else {
+        None
+    };
+    // A catch never encloses itself, even if normal flow retries the full table.
+    let evidence = witnessed
+        .max(iteration.or(frontier_suffix))
+        .unwrap_or_else(|| shared_suffix(&graph.blocks[entry].handlers));
+    common.min(evidence).min(handlers.len() - 1)
 }
 
 fn candidate_split(
@@ -532,17 +593,12 @@ fn candidate_split(
         // A remaining inner handler already puts this effect inside the try.
         // A completely uncovered effect must lead back to such an anchor;
         // trailing stores with no table of their own stay outside.
-        let mut anchors: Vec<_> = graph
+        let anchors = graph
             .blocks
             .iter_enumerated()
             .filter_map(|(node, b)| (selected[node] && anchored(b)).then_some(node))
             .collect();
-        let mut reaches: IdVec<BlockId, _> = vec![false; graph.blocks.len()].into();
-        while let Some(node) = anchors.pop() {
-            if selected[node] && !std::mem::replace(&mut reaches[node], true) {
-                anchors.extend(&ownership.predecessors[node]);
-            }
-        }
+        let reaches = ownership.reaching(anchors, |node| selected[node]);
         boundary.extend(gaps.into_iter().filter(|&node| !reaches[node]));
     }
     // A lexical try has one normal entry. External exceptional entries are
@@ -599,38 +655,48 @@ fn candidate_split(
     if caught.iter().any(|handler| selected[handler.target]) {
         return None;
     }
-    // Catch paths may continue an enclosing loop or leave through a different
-    // arm than normal execution. Their first meeting with ordinary method flow
-    // is an exit from this lexical try, not part of the catch body.
-    let mut normal: crate::index::IdVec<BlockId, _> = vec![false; graph.blocks.len()].into();
-    let mut pending = vec![graph.entry];
-    while let Some(node) = pending.pop() {
-        if std::mem::replace(&mut normal[node], true) {
-            continue;
-        }
-        pending.extend(graph.blocks[node].end.successors());
-    }
     let mut shared = BTreeSet::new();
     for handler in &caught {
-        let mut seen: IdVec<BlockId, _> = vec![false; graph.blocks.len()].into();
-        let mut owned: crate::index::IdVec<BlockId, _> = vec![false; graph.blocks.len()].into();
+        // A catch ends at its first join with normal flow or another catch.
+        // Even when the try returns, siblings can share a continuation without
+        // sharing the code leading to it. Several types can name one handler.
+        let mut outside: IdVec<BlockId, _> = vec![false; graph.blocks.len()].into();
+        let mut pending = vec![graph.entry];
+        pending.extend(
+            caught
+                .iter()
+                .map(|edge| edge.target)
+                .filter(|&target| target != handler.target),
+        );
+        while let Some(node) = pending.pop() {
+            if !std::mem::replace(&mut outside[node], true) {
+                pending.extend(graph.blocks[node].end.successors());
+            }
+        }
+        let mut owned: IdVec<BlockId, _> = vec![false; graph.blocks.len()].into();
         let mut handler_exits = BTreeSet::new();
         let mut inline = true;
         let mut pending = vec![handler.target];
         while let Some(node) = pending.pop() {
-            if std::mem::replace(&mut seen[node], true) {
-                continue;
-            }
-            if normal[node] || selected[node] {
+            if outside[node] || selected[node] {
                 handler_exits.insert(node);
                 continue;
             }
-            owned[node] = true;
+            if std::mem::replace(&mut owned[node], true) {
+                continue;
+            }
             if graph.blocks[node].may_throw {
                 let Some(inner) = inner_handlers(node, &graph.blocks[node], &outer, admits) else {
                     inline = false;
                     break;
                 };
+                // Only normal transfers can become exits of an inline catch.
+                // A nested throw reaching a sibling handler needs that
+                // handler's exception binding and enclosing protection.
+                if effective(inner).any(|edge| outside[edge.target]) {
+                    inline = false;
+                    break;
+                }
                 pending.extend(effective(inner).map(|handler| handler.target));
             }
             pending.extend(graph.blocks[node].end.successors());
@@ -832,7 +898,13 @@ pub(super) fn subgraph_with_exits<'a>(
     }
     // This is a speculative candidate. Only the committed enclosing strategy
     // reports its rejection; rolled-back probes do not enter method history.
-    let mut body = recover_inner(sub, depth, false, eligibility, &mut Vec::new()).ok()?;
+    let mut body = recover_inner(
+        sub,
+        Scope::Candidate { depth },
+        eligibility,
+        &mut Vec::new(),
+    )
+    .ok()?;
     let lexical_boundary = replacements.values().any(Vec::is_empty);
     if lexical_boundary {
         super::renumber_regions_from(&mut body, 1);
@@ -851,35 +923,13 @@ pub(super) fn subgraph_with_exits<'a>(
 }
 
 fn references_any(body: &[Stmt], selected: &IdVec<BlockId, bool>) -> bool {
-    body.iter().any(|stmt| match stmt {
-        Stmt::TryFinally { body, cleanup, .. } => {
-            references_any(body, selected) || references_any(cleanup, selected)
-        }
+    super::tree::walk(body).any(|stmt| match stmt {
         Stmt::Basic(node)
         | Stmt::Statements { block: node, .. }
         | Stmt::Return(node)
         | Stmt::Throw(node)
         | Stmt::Unreachable(node) => selected[*node],
-        Stmt::If {
-            then_body,
-            else_body,
-            ..
-        } => references_any(then_body, selected) || references_any(else_body, selected),
-        Stmt::Loop {
-            body, continuation, ..
-        } => continuation.is_some_and(|node| selected[node]) || references_any(body, selected),
-        Stmt::Label { body, .. } | Stmt::Synchronized { body, .. } => {
-            references_any(body, selected)
-        }
-        Stmt::Switch { cases, .. } => cases
-            .iter()
-            .any(|case| references_any(&case.body, selected)),
-        Stmt::Try { body, catches } => {
-            references_any(body, selected)
-                || catches
-                    .iter()
-                    .any(|catch| references_any(&catch.body, selected))
-        }
+        Stmt::Loop { continuation, .. } => continuation.is_some_and(|node| selected[node]),
         _ => false,
     })
 }

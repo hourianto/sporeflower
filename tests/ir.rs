@@ -39,6 +39,57 @@ fn lift(class: &ClassFile) -> MethodIr {
     ir::decompile_method(class, &class.methods[0]).unwrap()
 }
 
+#[test]
+fn stack_results_survive_narrow_stores_and_swapped_constructor_arguments() {
+    use crate::common::{checked, compile, execute, sources};
+    use std::{fs, process::Command};
+
+    let work = tempfile::tempdir().unwrap();
+    let original = work.path().join("original");
+    compile(
+        &["tests/fixtures/java/StackOperands.java".into()],
+        &original,
+        None,
+    );
+    let path = original.join("StackOperands.class");
+    let mut bytes = fs::read(&path).unwrap();
+    for (name, descriptor, from, to) in [
+        // Only the store narrows. DUP or DUP_X2 leaves a full int on the stack.
+        ("bumpByte", "()I", 0x91, 0x00),
+        ("dropShort", "()I", 0x93, 0x00),
+        ("bumpChar", "()I", 0x92, 0x00),
+        ("bumpElement", "()I", 0x91, 0x00),
+        // Replace INEG with SWAP. Both calls still happen after NEW, but
+        // their results reach the constructor in reverse order.
+        ("allocate", "()V", 0x74, 0x5f),
+    ] {
+        crate::common::classfile::replace_opcode(&mut bytes, name, descriptor, from, to);
+    }
+    fs::write(path, bytes).unwrap();
+    let trace = |path: &std::path::Path| String::from_utf8(execute(path, "StackOperands")).unwrap();
+    let expected = trace(&original);
+    assert_eq!(
+        expected,
+        "128\n-32769\n65536\n128\n-128\n-127\n32767\n0\n-128\n-127\ninit\nside\nother\n2\n1\n"
+    );
+    let source = work.path().join("source");
+    let rebuilt = work.path().join("rebuilt");
+    for preserve in [false, true] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_sporeflower"));
+        if preserve {
+            command.arg("--preserve-bytecode");
+        }
+        checked(command.arg("--no-api").arg(&original).arg(&source));
+        let text = fs::read_to_string(source.join("StackOperands.java")).unwrap();
+        if !preserve {
+            assert!(text.contains("return ++b;"), "{text}");
+            assert!(text.contains("sum += a[0]++;"), "{text}");
+        }
+        compile(&sources(&source), &rebuilt, None);
+        assert_eq!(trace(&rebuilt), expected, "{text}");
+    }
+}
+
 // This interpreter executes the scheduled, register-based output. It has no JVM
 // operand stack or local slots; wrong SSA joins and expression copies therefore
 // fail independently of the bytecode interpreter inside the lifter.

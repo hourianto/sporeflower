@@ -540,7 +540,17 @@ impl Boundaries<'_, '_> {
                     return false;
                 };
                 let name = &self.fields[target.class][target.index];
-                if source_field_resolves(self.program, self.fields, actual, name, target) {
+                let resolves = |owner| {
+                    source_field_resolves(
+                        self.program,
+                        self.names,
+                        self.fields,
+                        owner,
+                        name,
+                        target,
+                    )
+                };
+                if resolves(actual) {
                     return true;
                 }
                 // Emission can select an inherited hidden field with `super`
@@ -551,19 +561,13 @@ impl Boundaries<'_, '_> {
                     .super_name
                     .as_deref()
                     .and_then(|name| self.program.id(name));
-                if this
-                    && super_class.is_some_and(|owner| {
-                        source_field_resolves(self.program, self.fields, owner, name, target)
-                    })
-                {
+                if this && super_class.is_some_and(resolves) {
                     return true;
                 }
                 let cast_owner = self
                     .program
                     .id(&member.owner)
-                    .filter(|&owner| {
-                        source_field_resolves(self.program, self.fields, owner, name, target)
-                    })
+                    .filter(|&owner| resolves(owner))
                     .unwrap_or(target.class);
                 self.program.is_subtype(
                     &self.program.class(cast_owner).name,
@@ -629,10 +633,46 @@ impl Boundaries<'_, '_> {
     }
 }
 
+/// Package access must survive every step of the Java superclass chain.
+/// A subclass in the original package cannot inherit a member lost in between.
+pub(super) fn inherits_member(
+    program: &Program<'_>,
+    classes: &[String],
+    mut owner: ClassId,
+    declaring: ClassId,
+    flags: u16,
+) -> bool {
+    if owner == declaring {
+        return true;
+    }
+    if flags & PRIVATE != 0 {
+        return false;
+    }
+    if flags & (PUBLIC | PROTECTED) != 0 {
+        return program.ancestors(owner).contains(&declaring);
+    }
+    while package(&classes[owner]) == package(&classes[declaring]) {
+        let Some(parent) = program
+            .class(owner)
+            .super_name
+            .as_deref()
+            .and_then(|name| program.id(name))
+        else {
+            return false;
+        };
+        if parent == declaring {
+            return true;
+        }
+        owner = parent;
+    }
+    false
+}
+
 /// Source field selection shared with rendering: declarations hide ancestors,
 /// and an inherited interface field can make a superclass field ambiguous.
 pub(super) fn source_field_resolves(
     program: &Program<'_>,
+    classes: &[String],
     fields: &[Vec<String>],
     owner: ClassId,
     name: &str,
@@ -641,7 +681,14 @@ pub(super) fn source_field_resolves(
     let mut current = Some(owner);
     while let Some(class) = current {
         if let Some(index) = fields[class].iter().position(|field| field == name) {
-            return target == MemberId { class, index };
+            return target == MemberId { class, index }
+                && inherits_member(
+                    program,
+                    classes,
+                    owner,
+                    class,
+                    program.field(target).access_flags,
+                );
         }
         if program
             .class(class)

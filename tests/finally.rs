@@ -96,16 +96,7 @@ fn shared_cleanup_return(mut bytes: Vec<u8>) -> Vec<u8> {
         }
     }
     attribute.extend(0u16.to_be_bytes()); // no stale frame/debug attributes
-    let positions: Vec<_> = bytes
-        .windows(original.bytes.len())
-        .enumerate()
-        .filter_map(|(index, value)| (value == original.bytes).then_some(index))
-        .collect();
-    assert_eq!(positions.len(), 1);
-    let start = positions[0] - 8;
-    let size = u32::from_be_bytes(bytes[start - 4..start].try_into().unwrap()) as usize;
-    bytes[start - 4..start].copy_from_slice(&(attribute.len() as u32).to_be_bytes());
-    bytes.splice(start..start + size, attribute);
+    crate::common::classfile::replace_code_attribute(&mut bytes, "load", "()V", attribute);
     bytes[4..8].copy_from_slice(&[0, 3, 0, 45]); // inferred verifier frames
     bytes
 }
@@ -263,19 +254,10 @@ fn threaded_finally_returns_do_not_fall_through_a_distinct_cleanup() {
     javac(&original, &[source]);
     let class_path = original.join("FinallyContinuation.class");
     let mut bytes = fs::read(&class_path).unwrap();
-    let parsed = ClassFile::parse(&bytes).unwrap();
-    let original_code = &parsed
-        .methods
-        .iter()
-        .find(|method| method.name == "run")
-        .unwrap()
-        .code
-        .as_ref()
-        .unwrap()
-        .bytes;
-    let mut threaded = original_code.clone();
+    let threaded = crate::common::classfile::code(&mut bytes, "run", "(I)V");
+    let original_code = threaded.to_vec();
     let mut changed = 0;
-    for instruction in sporeflower::bytecode::decode(original_code).unwrap() {
+    for instruction in sporeflower::bytecode::decode(&original_code).unwrap() {
         if instruction.opcode == 0xa7
             && let sporeflower::bytecode::Operand::Branch(target) = instruction.operand
             && original_code[target as usize] == 0xb1
@@ -288,13 +270,6 @@ fn threaded_finally_returns_do_not_fall_through_a_distinct_cleanup() {
         }
     }
     assert!(changed >= 2);
-    let positions: Vec<_> = bytes
-        .windows(original_code.len())
-        .enumerate()
-        .filter_map(|(index, value)| (value == original_code).then_some(index))
-        .collect();
-    assert_eq!(positions.len(), 1);
-    bytes[positions[0]..positions[0] + threaded.len()].copy_from_slice(&threaded);
     // This fixture uses only legacy constants/opcodes. Version45 verification
     // infers frames, so the javac StackMapTable cannot mask the transformed CFG.
     bytes[4..8].copy_from_slice(&[0, 3, 0, 45]);

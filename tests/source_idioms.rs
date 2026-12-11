@@ -444,7 +444,7 @@ fn unicode_literals_are_readable_and_preserve_utf16_units() {
         ("surrogates", r#""\ud800x\udc00\udbff𐀀\udfff""#),
         (
             "escapeText",
-            r#""\"'\\u000a|\\\\u0041|\\uuuu000d|\ud800\\u005c|\\\ud800""#,
+            r#""\"'\\u000a|\\\\u0041|\\uuuu000d|\ud800\134u005c|\\\ud800""#,
         ),
     ] {
         assert!(method(&text, name).contains(spelling), "{name}:\n{text}");

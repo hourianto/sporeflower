@@ -36,7 +36,7 @@ pub(in crate::java) fn lower(
         generated_names: None,
         labels: collect_labels(&tree.body),
         active: Vec::new(),
-        handled_throws: options.declared_throws.to_vec(),
+        enclosing_catches: Vec::new(),
         suppressed_monitors: tree.suppressed_monitors.iter().copied().collect(),
         options,
     };
@@ -50,8 +50,7 @@ struct Lowerer<'a, 'b, 'c> {
     generated_names: Option<crate::java::local_names::Allocator<'a>>,
     labels: HashSet<RegionId>,
     active: Vec<Binder>,
-    /// Source declarations and catches enclosing the current emitted body.
-    handled_throws: Vec<String>,
+    enclosing_catches: Vec<String>,
     suppressed_monitors: HashSet<(BlockId, usize)>,
     options: Options<'c>,
 }
@@ -300,15 +299,15 @@ impl Lowerer<'_, '_, '_> {
                         body,
                     });
                 }
-                let outer_throws = self.handled_throws.len();
-                self.handled_throws.extend(catches.iter().map(|catch| {
+                let outer_throws = self.enclosing_catches.len();
+                self.enclosing_catches.extend(catches.iter().map(|catch| {
                     catch
                         .catch_type
                         .clone()
                         .unwrap_or_else(|| "java/lang/Throwable".into())
                 }));
                 source_body.extend(self.body(body, None, returns_void)?);
-                self.handled_throws.truncate(outer_throws);
+                self.enclosing_catches.truncate(outer_throws);
                 Source::Try {
                     body: source_body,
                     catches: source_catches,
@@ -386,7 +385,10 @@ impl Lowerer<'_, '_, '_> {
                 return Ok(None);
             }
             Statement::Monitor { .. } => {
-                bail!("unstructured monitor operation in block {}", site.0)
+                return Err(crate::structure::monitor_failure(
+                    &self.expr.effects,
+                    site.0,
+                ));
             }
             statement => self.binder.scheduled(statement)?,
         };
@@ -415,7 +417,8 @@ impl Lowerer<'_, '_, '_> {
             Terminator::Throw { value, pc } => Ok(Source::Throw(self.binder.throw(
                 *value,
                 *pc,
-                &self.handled_throws,
+                self.options.declared_throws,
+                &self.enclosing_catches,
             )?)),
             _ => bail!("structured terminal points to a nonterminal block {block}"),
         }
@@ -466,7 +469,12 @@ impl Lowerer<'_, '_, '_> {
         for catch in earlier {
             effects.remove_caught(program, catch.catch_type.as_deref());
         }
-        for ty in &self.handled_throws {
+        for ty in self
+            .options
+            .declared_throws
+            .iter()
+            .chain(&self.enclosing_catches)
+        {
             effects.remove_caught(program, Some(ty));
         }
         if effects.source_unknown
@@ -494,8 +502,8 @@ impl Lowerer<'_, '_, '_> {
         let mut cases = Vec::new();
         for case in input {
             let block = case.head;
-            let outer_throws = self.handled_throws.len();
-            self.handled_throws
+            let outer_throws = self.enclosing_catches.len();
+            self.enclosing_catches
                 .extend(case.handlers.iter().map(|handler| {
                     handler
                         .catch_type
@@ -570,7 +578,7 @@ impl Lowerer<'_, '_, '_> {
                     "multi-exit region has an unbound fallthrough"
                 ),
             }
-            self.handled_throws.truncate(outer_throws);
+            self.enclosing_catches.truncate(outer_throws);
             if !case.handlers.is_empty() {
                 let name = self.generated_name("e");
                 let mut catches = Vec::new();

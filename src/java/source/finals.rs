@@ -4,12 +4,12 @@
 use super::{
     Body, LoopHeader, Statement,
     bound::Simple,
-    evaluation::{self, Evaluation, visit_simples},
+    evaluation::{self, Effects, Evaluation, visit_simples},
 };
 use crate::{
     java::{
         expr::ExprPlanner,
-        syntax::{Expr, InitializerAccess},
+        syntax::{Expr, Expression, InitializerAccess},
     },
     program::MemberId,
 };
@@ -50,6 +50,81 @@ impl Flow {
     fn take(&mut self, exit: Exit) -> u8 {
         self.abrupt.remove(&exit).unwrap_or(0)
     }
+}
+
+/// Legacy javac can reject a blank final written in two sibling catches
+/// when one breaks past the normal store. Let that path supply the result
+/// of the try instead. The throwing path still publishes before rethrowing.
+pub(super) fn share_publications(binder: &super::bind::Binder<'_, '_, '_>, body: &mut Body) {
+    let mut uses = Effects::default();
+    evaluation::walk_body(body, &mut uses);
+    share_in_body(binder, body, &uses);
+}
+
+fn share_in_body(binder: &super::bind::Binder<'_, '_, '_>, body: &mut Body, uses: &Effects) {
+    for index in (0..body.len()).rev() {
+        evaluation::children(&mut body[index], |child| share_in_body(binder, child, uses));
+        let Statement::Block {
+            label: label @ Some(_),
+            body: nested,
+        } = &mut body[index]
+        else {
+            continue;
+        };
+        let [
+            ..,
+            Statement::Try {
+                catches,
+                cleanup: None,
+                ..
+            },
+            Statement::Simple(store),
+        ] = nested.as_mut_slice()
+        else {
+            continue;
+        };
+        let Some((field, [target, result])) = publication(store) else {
+            continue;
+        };
+        let Expression::Local { id, ty, .. } = &result.kind else {
+            continue;
+        };
+        // A second use could observe the new value through a later exit or
+        // an outer handler. A different type could add an assignment conversion.
+        if uses.reads.get(id) != Some(&1) || target.source_type() != Some(ty) {
+            continue;
+        }
+        let mut changed = false;
+        for catch in catches {
+            if let [.., Statement::Simple(other), Statement::Break(exit)] =
+                catch.body.as_mut_slice()
+                && exit == label
+                && let Some((other_field, [receiver, value])) = publication(other)
+                && other_field == field
+                && receiver == target
+            {
+                *other = binder.assignment(*id, value.clone(), false);
+                catch.body.pop();
+                changed = true;
+            }
+        }
+        if changed && !super::completion::transfers_to(nested, label, false, false) {
+            let contents = std::mem::take(nested);
+            body.splice(index..=index, contents);
+        }
+    }
+}
+
+fn publication(simple: &Simple) -> Option<(MemberId, &[Expr; 2])> {
+    let Simple::Expression(value) = simple else {
+        return None;
+    };
+    let InitializerAccess::Publication(field, true) =
+        value.facts.details.as_ref()?.initializer_access?
+    else {
+        return None;
+    };
+    Some((field, value.plain_assignment()?))
 }
 
 pub(super) fn check(

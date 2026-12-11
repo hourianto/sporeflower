@@ -3,7 +3,9 @@
 
 use super::analysis::Analysis;
 use super::attempt::{RecoveryRejection, RecoveryResult, RejectionReason};
-use super::{BlockId, FlowEnd, FlowGraph, RegionId, Stmt, SwitchCase};
+use super::{
+    BlockId, FlowEnd, FlowGraph, JoinBudget, JoinCost, JoinCosts, RegionId, Stmt, SwitchCase,
+};
 use crate::index::IdVec;
 use crate::ir::{MethodIr, Statement, Terminator, local_effects};
 use std::collections::{BTreeMap, BTreeSet};
@@ -52,19 +54,19 @@ struct Builder<'a> {
     graph: &'a FlowGraph,
     analysis: &'a Analysis,
     next_region: usize,
-    remaining_leaf_cost: usize,
+    leaf_budget: JoinBudget<'a>,
     scopes: Vec<LoopScope>,
     labels: BTreeMap<BlockId, RegionId>,
 }
 
 pub(super) fn stackify(graph: &FlowGraph, analysis: &Analysis) -> RecoveryResult<Vec<Stmt>> {
-    stackify_with_budget(graph, analysis, 0)
+    stackify_with_budget(graph, analysis, JoinBudget::NONE)
 }
 
 pub(super) fn stackify_with_budget(
     graph: &FlowGraph,
     analysis: &Analysis,
-    leaf_budget: usize,
+    leaf_budget: JoinBudget<'_>,
 ) -> RecoveryResult<Vec<Stmt>> {
     if let Some((id, _)) = graph.blocks.iter_enumerated().find(|&(id, block)| {
         analysis.reachable[id] && block.may_throw && !block.handlers.is_empty()
@@ -75,7 +77,7 @@ pub(super) fn stackify_with_budget(
         graph,
         analysis,
         next_region: 0,
-        remaining_leaf_cost: leaf_budget,
+        leaf_budget,
         scopes: Vec::new(),
         labels: BTreeMap::new(),
     };
@@ -225,7 +227,7 @@ impl Builder<'_> {
                     && matches!(self.graph.blocks[b].end, FlowEnd::Return))
         };
         for owner in 0..count {
-            if self.remaining_leaf_cost == 0 {
+            if self.leaf_budget.remaining == 0 {
                 break;
             }
             let Item::Block(owner_block) = items[owner] else {
@@ -276,7 +278,7 @@ impl Builder<'_> {
                 }) {
                     continue;
                 }
-                let Some(cost) = data.duplication_cost.filter(|&cost| cost <= 24) else {
+                let Some(cost) = data.duplication_cost else {
                     continue;
                 };
                 let FlowEnd::Goto(target) = data.end else {
@@ -293,9 +295,7 @@ impl Builder<'_> {
                     .iter()
                     .filter(|&&pred| self.analysis.reachable[pred])
                     .count();
-                let extra = usize::from(cost) * copies.saturating_sub(1);
-                if extra <= self.remaining_leaf_cost {
-                    self.remaining_leaf_cost -= extra;
+                if self.leaf_budget.spend(block, cost, copies) {
                     inline[child] = true;
                     duplicated[child] = true;
                     keep[index] = false;
@@ -607,7 +607,7 @@ pub(super) fn simplify_label(region: RegionId, body: Vec<Stmt>) -> Vec<Stmt> {
 pub(super) fn simplify_label_with_ir(
     region: RegionId,
     mut body: Vec<Stmt>,
-    ir: Option<&MethodIr>,
+    costs: Option<&JoinCosts>,
 ) -> Vec<Stmt> {
     // A different arm may still need the label. Falling off a terminal
     // catch or conditional arm already reaches it, even in that case.
@@ -625,7 +625,7 @@ pub(super) fn simplify_label_with_ir(
     if !super::contains_break(&body, region) {
         return body;
     }
-    if let Some(threaded) = thread_tail(&body, region, Vec::new(), ir, 0) {
+    if let Some(threaded) = thread_tail(&body, region, Vec::new(), costs, 0) {
         return threaded;
     }
     vec![Stmt::Label { region, body }]
@@ -638,7 +638,7 @@ fn thread_tail(
     body: &[Stmt],
     region: RegionId,
     mut tail: Vec<Stmt>,
-    ir: Option<&MethodIr>,
+    costs: Option<&JoinCosts>,
     depth: usize,
 ) -> Option<Vec<Stmt>> {
     if depth > 128 {
@@ -663,11 +663,18 @@ fn thread_tail(
                 if !tail.is_empty()
                     && super::can_complete(then_body)
                     && super::can_complete(else_body)
+                    && bounded_tail_calls(costs?, &tail, 2)? > 1
                 {
-                    small_tail_cost(ir?, &tail)?;
+                    return None;
                 }
-                let yes = thread_tail(then_body, region, tail.clone(), ir, depth + 1)?;
-                let no = thread_tail(else_body, region, std::mem::take(&mut tail), ir, depth + 1)?;
+                let yes = thread_tail(then_body, region, tail.clone(), costs, depth + 1)?;
+                let no = thread_tail(
+                    else_body,
+                    region,
+                    std::mem::take(&mut tail),
+                    costs,
+                    depth + 1,
+                )?;
                 statement = super::predicates::fold_if(condition.clone(), yes, no);
             }
             Stmt::Switch {
@@ -690,16 +697,29 @@ fn thread_tail(
                         .collect();
                     let split = owners.len() > 1
                         && cases.iter().all(|case| !super::can_complete(&case.body))
-                        && ir
-                            .and_then(|ir| small_tail_cost(ir, &tail))
-                            .is_some_and(|cost| cost * (owners.len() - 1) <= 32);
+                        && costs.and_then(|costs| bounded_tail_calls(costs, &tail, owners.len()))
+                            .is_some_and(|calls| {
+                                if calls <= 1 {
+                                    return true;
+                                }
+                                // These direct exits become ordinary switch breaks.
+                                let labeled_exits = cases.iter().filter(|case| {
+                                    matches!(case.body.last(), Some(Stmt::Break { target }) if *target == region)
+                                }).count();
+                                calls * (owners.len() - 1) < labeled_exits
+                            });
                     if split {
                         // Every case ends abruptly, so these copies are mutually
                         // exclusive. Append after the case's protected scopes;
                         // their handlers must never acquire the shared effects.
                         for &index in &owners {
-                            let body =
-                                thread_tail(&cases[index].body, *owner, Vec::new(), ir, depth + 1)?;
+                            let body = thread_tail(
+                                &cases[index].body,
+                                *owner,
+                                Vec::new(),
+                                costs,
+                                depth + 1,
+                            )?;
                             if !super::can_complete(&body) {
                                 return None;
                             }
@@ -734,10 +754,11 @@ fn thread_tail(
                         }
                         let index = owner_case?;
                         for case in &mut cases[..index] {
-                            case.body = thread_tail(&case.body, *owner, Vec::new(), ir, depth + 1)?;
+                            case.body =
+                                thread_tail(&case.body, *owner, Vec::new(), costs, depth + 1)?;
                         }
                         cases[index].body =
-                            thread_tail(&cases[index].body, *owner, Vec::new(), ir, depth + 1)?;
+                            thread_tail(&cases[index].body, *owner, Vec::new(), costs, depth + 1)?;
                         cases[index].body.append(&mut tail);
                         if super::can_complete(&cases[index].body) {
                             cases[index].body.push(Stmt::Break { target: *owner });
@@ -757,13 +778,13 @@ fn thread_tail(
                 if tail.is_empty() =>
             {
                 for body in statement.bodies_mut() {
-                    *body = thread_tail(body, region, Vec::new(), ir, depth + 1)?;
+                    *body = thread_tail(body, region, Vec::new(), costs, depth + 1)?;
                 }
             }
             Stmt::TryFinally { body, cleanup, .. }
                 if tail.is_empty() && !super::contains_break(cleanup, region) =>
             {
-                *body = thread_tail(body, region, Vec::new(), ir, depth + 1)?;
+                *body = thread_tail(body, region, Vec::new(), costs, depth + 1)?;
             }
             _ => return None,
         }
@@ -800,19 +821,30 @@ fn rebind(body: &mut [Stmt], from: RegionId, to: RegionId) -> Option<()> {
     Some(())
 }
 
-fn small_tail_cost(ir: &MethodIr, tail: &[Stmt]) -> Option<usize> {
-    tail.iter().try_fold(0usize, |cost, statement| {
-        let extra = match statement {
+fn bounded_tail_calls(costs: &JoinCosts, tail: &[Stmt], copies: usize) -> Option<usize> {
+    let ir = costs.ir;
+    let mut source = JoinCost::default();
+    let mut cost = 0;
+    for statement in tail {
+        cost += match statement {
             Stmt::Break { .. } | Stmt::Continue { .. } => 1,
             Stmt::Basic(block) | Stmt::Statements { block, .. }
                 if ir.blocks.contains_id(*block) =>
             {
-                usize::from(super::duplication::linear_cost(ir, *block)?)
+                let scheduled = statement.scheduled(ir)?;
+                let linear = super::duplication::linear_cost(ir, *block)?;
+                costs.add(&mut source, *block, scheduled.statements, copies);
+                usize::from(linear)
             }
             _ => return None,
         };
-        (cost + extra <= 12).then_some(cost + extra)
-    })
+        if cost > super::duplication::BLOCK_COST_LIMIT {
+            return None;
+        }
+    }
+    let extra = cost * (copies - 1);
+    (source.growth(cost * copies) <= 12 * copies && extra <= 512 && source.growth(extra) <= 32)
+        .then_some(source.independent_calls)
 }
 
 /// A shared call can cost more argument spills than repeating the call at the

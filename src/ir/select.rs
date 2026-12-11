@@ -19,8 +19,7 @@ struct ChoiceUses {
 
 impl ChoiceUses {
     fn new(raw: &RawIr) -> Self {
-        let mut reads: IdVec<ValueId, _> = vec![0; raw.ir.values.len()].into();
-        let live = super::schedule::visit_live_reads(raw, |id| reads[id] += 1);
+        let (live, reads) = super::schedule::live_reads(raw);
         let mut phis: IdVec<BlockId, _> = vec![Vec::new(); raw.ir.blocks.len()].into();
         let mut catch_phis = Vec::new();
         for (id, value) in raw.ir.values.iter_enumerated() {

@@ -17,7 +17,8 @@ public class Binding extends BindingMiddle {
     }
 
     int fields(Binding other) {
-        return this.value + super.value + ((BindingBase) this).value + ((BindingBase) other).value;
+        return this.value + super.value + ((BindingBase) this).value + ((BindingBase) other).value
+            + ((BindingBase) this).ambiguous;
     }
 
     public static void main(String[] args) {
@@ -25,6 +26,11 @@ public class Binding extends BindingMiddle {
         System.out.println(object.overloads((byte) 3));
         System.out.println(object.overloads((byte) 5));
         System.out.println(object.fields(object));
+        char[] chars = { 'x' };
+        System.out.println(choose((Object) chars.clone()));
+        System.out.println(choose(chars.clone()));
+        System.out.println(((String[]) args.clone()).length);
+        chars.clone();
         System.out.println(BindingBase.privateThroughSubclass(object));
         System.out.println(BindingBase.privateFieldThroughSubclass(object));
         System.out.println(BindingBase.privateFieldThroughSubclass(object));
@@ -33,6 +39,7 @@ public class Binding extends BindingMiddle {
 
 class BindingBase {
     public int value = 10;
+    public int ambiguous = 11;
     private int secret = 41;
     private int privateValue() { return value; }
     static int privateThroughSubclass(Binding value) { return ((BindingBase)value).privateValue(); }
@@ -42,6 +49,10 @@ class BindingBase {
     }
 }
 
-class BindingMiddle extends BindingBase {
+interface BindingConflict {
+    int ambiguous = 12;
+}
+
+class BindingMiddle extends BindingBase implements BindingConflict {
     public int value = 20;
 }

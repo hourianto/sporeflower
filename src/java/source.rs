@@ -30,6 +30,7 @@ pub(super) use constructor::ConstructorEntry;
 pub(super) use facts::{discardable, same_local_predicate};
 pub(super) use lower::Options;
 pub(super) use normalize::normalize_test;
+pub(super) use simplify::handler_inputs;
 
 pub(super) fn plan(
     expr: &ExprPlanner<'_, '_>,
@@ -54,6 +55,9 @@ pub(super) fn plan(
         entry.append(&mut body);
         body = entry;
     }
+    if initializes_fields && !initializer {
+        finals::share_publications(&binder, &mut body);
+    }
     finals::check(expr, &mut body, delegates, initializes_fields);
     let declarations = binder.finish(&mut body, caught, initialize, initializer);
     if expr.cx.passes().simplify_bindings {
@@ -62,9 +66,17 @@ pub(super) fn plan(
             name: expr.cx.types.ty(&expr.ir.return_type),
         };
         simplify::simplify(&mut body, &result);
+        evaluation::visit_expressions(&mut body, |value| {
+            if let Some(parts) = super::string_concat::inlined_parts(value) {
+                *value = expr.join_strings(parts);
+            }
+        });
     }
     effects::narrow(expr.cx.program, &mut body);
     super::source_locals::place(&mut body, declarations, expr.cx.passes().simplify_bindings);
+    if expr.cx.passes().simplify_bindings && expr.cx.semantic_local_names {
+        super::local_names::compact(expr, &mut body, caught);
+    }
     let thrown = effects::finalize(expr.cx.program, &mut body);
     let initializers = if initializer {
         initializers::extract(expr, &mut body)

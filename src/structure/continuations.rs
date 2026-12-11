@@ -35,6 +35,23 @@ impl ImmediateExit {
     }
 }
 
+/// A pending return can move before cleanup only when evaluating it cannot
+/// throw or change state. Local dependencies are checked at each boundary.
+pub(super) fn pure_operation(value: &crate::ir::Value) -> bool {
+    !value.may_throw()
+        && matches!(
+            value.kind,
+            ValueKind::Literal(_)
+                | ValueKind::Parameter { .. }
+                | ValueKind::Alias(_)
+                | ValueKind::Unary { .. }
+                | ValueKind::Binary { .. }
+                | ValueKind::Compare { .. }
+                | ValueKind::Cast { .. }
+                | ValueKind::Select { .. }
+        )
+}
+
 /// These small source expressions commute with control and exception dispatch.
 /// The budget bounds expanded source, so repeated operands count separately.
 pub(super) fn pure_expression(ir: &MethodIr, usage: ValueUse, constant: bool) -> bool {
@@ -58,18 +75,7 @@ pub(super) fn pure_expression(ir: &MethodIr, usage: ValueUse, constant: bool) ->
                 return false;
             }
         }
-        if value.may_throw()
-            || !matches!(
-                value.kind,
-                ValueKind::Literal(_)
-                    | ValueKind::Alias(_)
-                    | ValueKind::Unary { .. }
-                    | ValueKind::Binary { .. }
-                    | ValueKind::Compare { .. }
-                    | ValueKind::Cast { .. }
-                    | ValueKind::Select { .. }
-            )
-        {
+        if !pure_operation(value) || constant && matches!(value.kind, ValueKind::Parameter { .. }) {
             return false;
         }
         usage.for_each_child(ir, |child| pending.push(child));
@@ -253,18 +259,11 @@ struct CleanupWrites {
 
 impl CleanupWrites {
     fn of(ir: &MethodIr, body: &[Stmt]) -> Self {
-        let mut result = Self::default();
-        for statement in tree::walk(body) {
-            statement.operations(ir, &mut |operation| {
-                operation.local_effect(ir).writes(&mut |local| {
-                    result.writes.insert(local);
-                });
-            });
-            if matches!(statement, Stmt::Dispatch { .. } | Stmt::BoundRegion { .. }) {
-                result.opaque = true;
-            }
+        Self {
+            writes: tree::written_locals(ir, body),
+            opaque: tree::walk(body)
+                .any(|s| matches!(s, Stmt::Dispatch { .. } | Stmt::BoundRegion { .. })),
         }
-        result
     }
 }
 

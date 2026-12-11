@@ -1,5 +1,5 @@
 use super::{
-    conversions::SourceType,
+    conversions::{SourceType, int_constant},
     literals,
     syntax::{Expr, InitializerAccess, Operator, Prefix},
     types::TypeNames,
@@ -16,7 +16,6 @@ use crate::{
     program::{MemberId, Program},
 };
 use anyhow::{bail, ensure};
-use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Helper {
@@ -65,7 +64,7 @@ pub struct ExprPlanner<'a, 'b> {
     pub cx: &'a super::context::EmissionContext<'a, 'b>,
     pub ir: &'a MethodIr,
     pub member: Option<MemberId>,
-    pub(super) field_resolution: crate::program::FieldResolution,
+    pub(super) effects: crate::program::MethodEffects<'a>,
     pub(super) booleans: std::cell::OnceCell<crate::ir::type_facts::CanonicalBooleans>,
     pub(super) semantics: std::cell::OnceCell<Option<crate::semantics::Analysis>>,
     pub(super) shared_semantics:
@@ -354,6 +353,10 @@ impl ExprPlanner<'_, '_> {
                 return Ok(Expr::boolean(bit));
             }
             if !self.canonical_boolean(usage) {
+                self.boolean_diagnostic(
+                    id,
+                    format_args!("integer narrowed to its low bit for boolean storage (legacy VMs can retain the original bits)"),
+                );
                 let bits = self.expression(id, root, depth + 1)?;
                 return Ok(Expr::binary(
                     Operator::NotEqual,
@@ -583,41 +586,6 @@ impl ExprPlanner<'_, '_> {
         Ok(self.typed_expression(id, root, depth)?.0)
     }
 
-    fn conditional_constant(&self, value: ValueId) -> super::conversions::IntConstant {
-        use super::conversions::IntConstant;
-        let constant = super::conversions::int_constant(self.cx.program, self.ir, value);
-        if !matches!(constant, IntConstant::Known(_)) {
-            return constant;
-        }
-        // ConstantValue metadata does not make access through a typed-null
-        // receiver a Java constant expression. Inspect the actual bound field
-        // syntax, including an own field's possible unqualified spelling, so
-        // conditional narrowing and overload planning follow rendered Java.
-        let mut pending = vec![value];
-        let mut seen = BTreeSet::new();
-        while let Some(value) = pending.pop() {
-            if !seen.insert(value) || self.ir.values[value].local.is_some() {
-                continue;
-            }
-            let kind = &self.ir.values[value].kind;
-            if let ValueKind::Field {
-                field,
-                receiver: None,
-            } = kind
-            {
-                match self.field(field, None) {
-                    Ok(reference) if !reference.is_named_reference() => {
-                        return IntConstant::NotConstant;
-                    }
-                    Ok(_) => {}
-                    Err(_) => return IntConstant::Unknown,
-                }
-            }
-            pending.extend(kind.operands());
-        }
-        constant
-    }
-
     fn typed_expression(
         &self,
         id: ValueId,
@@ -675,9 +643,9 @@ impl ExprPlanner<'_, '_> {
                 let mut else_text = else_expression;
                 if let Some(ty) = super::conversions::conditional_source_type(
                     then_type,
-                    self.conditional_constant(*then_value),
+                    int_constant(&then_text),
                     else_type,
-                    self.conditional_constant(*else_value),
+                    int_constant(&else_text),
                 ) {
                     actual = ty;
                 }
@@ -817,11 +785,9 @@ impl ExprPlanner<'_, '_> {
                 )?
             }
             ValueKind::Alias(value) => return self.typed_expression(*value, false, depth + 1),
-            ValueKind::Parameter { slot, index } => Expr::atom(if index.is_none() {
-                "this".to_owned()
-            } else {
-                format!("p{slot}")
-            }),
+            ValueKind::Parameter { index, .. } => {
+                Expr::atom(index.map_or_else(|| "this".to_owned(), |index| format!("p{index}")))
+            }
             ValueKind::Literal(Literal::Class(ty)) => Expr::class_literal(self.cx.types.ty(ty)),
             ValueKind::Literal(literal) => {
                 actual.null = matches!(literal, Literal::Null);
@@ -840,6 +806,7 @@ impl ExprPlanner<'_, '_> {
                     }
                 } else {
                     literals::standard_constant(self.cx.types, literal, actual.ty)
+                        .or_else(|| literals::nan_payload(self.cx.types, literal))
                         .unwrap_or_else(|| literal_expression(literal))
                 }
             }
@@ -908,7 +875,10 @@ impl ExprPlanner<'_, '_> {
                 ])
             }
             ValueKind::Cast { value, ty } => {
-                let value = if self.ir.values[*value].ty == JvmType::Boolean
+                let value = if super::conversions::narrows_parameter(self.ir, *value, ty) {
+                    // Give javac an int operand so it emits the original i2b/s/c.
+                    Expr::cast("int", recurse(*value)?)
+                } else if self.ir.values[*value].ty == JvmType::Boolean
                     && !ty.is_reference()
                     && *ty != JvmType::Boolean
                 {
@@ -990,20 +960,28 @@ impl ExprPlanner<'_, '_> {
                 {
                     self.concatenation(&concatenation, depth + 1)?
                 } else {
-                    self.call(
-                        *kind,
-                        method,
-                        *receiver,
-                        args,
-                        self.ir.values[id].pc,
-                        depth + 1,
-                    )?
-                    .with_throws(super::exceptions::intrinsic_effects(
-                        self.cx,
-                        self.member,
-                        self.ir,
-                        id,
-                    ))
+                    let call =
+                        self.call(
+                            *kind,
+                            method,
+                            *receiver,
+                            args,
+                            self.ir.values[id].pc,
+                            depth + 1,
+                        )?
+                        .with_throws(
+                            super::exceptions::intrinsic_effects(self.cx, self.member, self.ir, id),
+                        );
+                    // Modern Java types an array clone as the receiver array.
+                    // Preserve the JVM result type for enclosing overloads.
+                    if method.owner.starts_with('[')
+                        && method.name == "clone"
+                        && method.descriptor == "()Ljava/lang/Object;"
+                    {
+                        Expr::cast(self.cx.types.class("java/lang/Object"), call)
+                    } else {
+                        call
+                    }
                 }
             }
             ValueKind::New {
@@ -1074,6 +1052,10 @@ impl ExprPlanner<'_, '_> {
                 bail!("unscheduled phi value {id} reached Java expression planning")
             }
         };
+        let mut expression = expression;
+        if self.cx.passes().simplify_bindings {
+            super::string_concat::mark(self.cx.program, self.ir, id, &mut expression);
+        }
         let expression = expression.with_canonical_boolean(
             actual.ty == &JvmType::Boolean && self.canonical_boolean(ValueUse::Definition(id)),
         );
@@ -1092,14 +1074,11 @@ impl ExprPlanner<'_, '_> {
 
     fn concatenation(
         &self,
-        concatenation: &super::string_concat::Concatenation,
+        concatenation: &[super::string_concat::Part],
         depth: usize,
     ) -> Result<Expr> {
-        let mut parts = Vec::with_capacity(concatenation.parts.len() + 1);
-        if concatenation.empty_prefix {
-            parts.push(Expr::atom("\"\""));
-        }
-        for part in &concatenation.parts {
+        let mut parts = Vec::with_capacity(concatenation.len() + 1);
+        for part in concatenation {
             let (mut expression, actual) =
                 self.coerced_with_type(part.value, &part.ty, false, depth + 1)?;
             // An int append of a char prints its numeric code.
@@ -1122,13 +1101,35 @@ impl ExprPlanner<'_, '_> {
             }
             parts.push(expression);
         }
+        Ok(self.join_strings(parts))
+    }
+
+    pub(super) fn join_strings(&self, mut parts: Vec<Expr>) -> Expr {
+        // A String descriptor can bind to untyped null. Choose '+' from the
+        // emitted operands, forcing Object conversion before the next operand.
+        let string = |part: &Expr| matches!(part.source_type(), Some(JvmType::Object(name)) if name == "java/lang/String");
+        if !matches!(parts.as_slice(), [first, second, ..] if string(first)
+            || first.source_type().is_some_and(|ty| !ty.is_reference()) && string(second))
+        {
+            parts.insert(0, Expr::atom("\"\""));
+        }
+        let float_conversion = parts
+            .iter()
+            .any(|part| matches!(part.source_type(), Some(JvmType::Float | JvmType::Double)))
+            .then(|| {
+                self.cx
+                    .types
+                    .qualifier("java/lang/String")
+                    .member("valueOf")
+            });
         // Keep the append sequence visible as a sequence of source operands.
         // Long chains are flat even when their bytecode receiver spine is deep.
-        Ok(Expr::concatenation(
+        Expr::concatenation(
             parts,
-            self.cx.types.class(concatenation.constant_wrapper),
-            concatenation.constant_wrapper != "java/lang/String",
-        ))
+            self.cx.types.class("java/lang/String"),
+            float_conversion,
+        )
+        .with_type(Some(&JvmType::Object("java/lang/String".into())))
     }
 
     fn array_initializer(
@@ -1383,26 +1384,14 @@ impl ExprPlanner<'_, '_> {
         {
             return Ok(bind(Expr::atom(name)));
         }
+        let names = self.cx.types.names;
         let owner = declaration
             .filter(|member| {
-                let declaring = self.cx.program.class(member.class);
-                declaring.access_flags & 0x0001 != 0
-                    || self
-                        .cx
-                        .types
-                        .names
-                        .class_name(member.class)
-                        .rsplit_once('/')
-                        .map(|(p, _)| p)
-                        == self
-                            .cx
-                            .types
-                            .names
-                            .class_name(self.cx.types.owner)
-                            .rsplit_once('/')
-                            .map(|(p, _)| p)
+                program.class(member.class).access_flags & crate::classfile::PUBLIC != 0
+                    || crate::classfile::package(names.class_name(member.class))
+                        == crate::classfile::package(names.class_name(self.cx.types.owner))
             })
-            .map(|member| self.cx.program.class(member.class).name.as_str())
+            .map(|member| program.class(member.class).name.as_str())
             .unwrap_or(&field.owner);
         let qualifier = match receiver {
             Some(value) => {
@@ -1417,37 +1406,6 @@ impl ExprPlanner<'_, '_> {
                     }
                     _ => false,
                 };
-                let super_resolves = declaration.is_some_and(|target| {
-                    let mut current = self
-                        .cx
-                        .program
-                        .class(self.cx.types.owner)
-                        .super_name
-                        .as_deref()
-                        .and_then(|name| self.cx.program.id(name));
-                    while let Some(class) = current {
-                        if let Some((index, _)) =
-                            self.cx.program.class(class).fields.iter().enumerate().find(
-                                |(index, _)| {
-                                    self.cx.types.names.field_name(crate::program::MemberId {
-                                        class,
-                                        index: *index,
-                                    }) == name
-                                },
-                            )
-                        {
-                            return target == crate::program::MemberId { class, index };
-                        }
-                        current = self
-                            .cx
-                            .program
-                            .class(class)
-                            .super_name
-                            .as_deref()
-                            .and_then(|name| self.cx.program.id(name));
-                    }
-                    false
-                });
                 if let Some(target) = declaration.filter(|&target| {
                     self.cx.program.field(target).access_flags & 0x0002 != 0
                         && actual
@@ -1462,7 +1420,16 @@ impl ExprPlanner<'_, '_> {
                             .class(&self.cx.program.class(target.class).name),
                         self.expression(value, false, 0)?,
                     )
-                } else if shadowed && self.ir.aliases_this(value) && super_resolves {
+                } else if shadowed
+                    && self.ir.aliases_this(value)
+                    && let Some(target) = declaration
+                    && let Some(parent) = program
+                        .class(self.cx.types.owner)
+                        .super_name
+                        .as_deref()
+                        .and_then(|name| program.id(name))
+                    && self.source_field_resolves(parent, name, target)
+                {
                     Expr::atom("super")
                 } else if shadowed {
                     let owner = declaration
@@ -1647,12 +1614,10 @@ impl ExprPlanner<'_, '_> {
             arguments.insert(0, receiver);
             return Ok(Expr::atom(name).invoke(arguments));
         }
+        let program = self.cx.program;
+        let declaration = program.resolve_method(&method.owner, &method.name, &method.descriptor);
         if kind == InvokeKind::Special
-            && let Some(helper) = self
-                .cx
-                .program
-                .resolve_method(&method.owner, &method.name, &method.descriptor)
-                .and_then(|target| self.cx.special.helper(target))
+            && let Some(helper) = declaration.and_then(|target| self.cx.special.helper(target))
         {
             return Ok(self
                 .receiver(receiver, &JvmType::Object(method.owner.clone()), depth + 1)?
@@ -1660,10 +1625,6 @@ impl ExprPlanner<'_, '_> {
                 .invoke(arguments));
         }
         if kind == InvokeKind::Special && self.ir.aliases_this(receiver) {
-            let declaration =
-                self.cx
-                    .program
-                    .resolve_method(&method.owner, &method.name, &method.descriptor);
             let current = self.cx.program.class(self.cx.types.owner);
             let superclass = declaration.map_or(method.owner != current.name, |target| {
                 target.class != self.cx.types.owner
@@ -1672,42 +1633,39 @@ impl ExprPlanner<'_, '_> {
                 return Ok(Expr::atom("super").member(name).invoke(arguments));
             }
         }
-        let declaration =
-            self.cx
-                .program
-                .resolve_method(&method.owner, &method.name, &method.descriptor);
-        let source_target = match self.value_type(receiver) {
-            JvmType::Object(owner) => {
-                self.cx
-                    .program
-                    .resolve_method(owner, &method.name, &method.descriptor)
-            }
-            _ => None,
-        };
-        let private_owner =
-            declaration.filter(|&target| self.cx.program.method(target).access_flags & 0x0002 != 0);
-        let qualifier = if let Some(target) = private_owner.filter(|target| {
-            self.value_type(receiver)
-                != &JvmType::Object(self.cx.program.class(target.class).name.clone())
-        }) {
+        let (expression, actual) = self.typed_expression(receiver, false, depth + 1)?;
+        let qualifier = if let Some(target) = declaration
+            && let JvmType::Object(owner) = actual.ty
+            && !actual.null
+            && program.method(target).access_flags
+                & (crate::classfile::PUBLIC | crate::classfile::PROTECTED)
+                == 0
+            && program.id(owner).is_none_or(|id| {
+                !self.cx.types.names.inherits_member(
+                    program,
+                    id,
+                    target.class,
+                    program.method(target).access_flags,
+                )
+            }) {
+            // A same-signature method beyond a package boundary can be
+            // unrelated to the package-private method selected by bytecode.
             Expr::cast(
-                self.cx
-                    .types
-                    .class(&self.cx.program.class(target.class).name),
-                self.expression(receiver, false, depth + 1)?,
+                self.cx.types.class(&program.class(target.class).name),
+                expression,
             )
-        } else if declaration
-            .zip(source_target)
-            .is_some_and(|(declared, actual)| {
-                self.cx.program.method_throws(declared) != self.cx.program.method_throws(actual)
-            })
+        } else if let Some(target) = declaration
+            && let JvmType::Object(owner) = actual.ty
+            && let Some(source) = program.resolve_method(owner, &method.name, &method.descriptor)
+            && program.method_throws(target) != program.method_throws(source)
         {
-            Expr::cast(
-                self.cx.types.class(&method.owner),
-                self.expression(receiver, false, depth + 1)?,
-            )
+            Expr::cast(self.cx.types.class(&method.owner), expression)
         } else {
-            self.receiver(receiver, &JvmType::Object(method.owner.clone()), depth + 1)?
+            self.receiver_expression(
+                expression,
+                actual,
+                &JvmType::from_class_name(&method.owner)?,
+            )
         };
         Ok(qualifier.member(name).invoke(arguments))
     }

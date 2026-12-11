@@ -265,10 +265,38 @@ public final class QualityLocalUpdates {
         }
     }
 
+    static int advance(int start) {
+        int cursor = start + 5;
+        mark(cursor);
+        cursor += 4;
+        mark(cursor);
+        cursor += 4;
+        mark(cursor);
+        cursor += 4;
+        return cursor;
+    }
+
+    static int writeFields(int value, int[] fields) {
+        int cursor = value + 1 + 1 + 1;
+        for (int i = 0; i < fields.length; i++) {
+            cursor = pair(fields[i], cursor);
+            cursor = pair(fields[i] + 1, cursor + fields[i]);
+            cursor = pair(fields[i] + 2, cursor);
+        }
+        return cursor;
+    }
+
+    static long adjust(long value) {
+        return value - 9223372036854775806L - 2L;
+    }
+
     public static void main(String[] args) {
         int[] starts = new int[] { -3, 0, 1, 4, Integer.MIN_VALUE, Integer.MAX_VALUE };
         for (int index = 0; index < starts.length; index++) {
             int value = starts[index];
+            mark(advance(value));
+            mark(writeFields(value, starts));
+            mark((int) (adjust(value) >>> 32));
             mark(callOld(value));
             mark(repeatedOld(value));
             mark(oldAfterNew(value));

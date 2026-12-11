@@ -1,12 +1,33 @@
 //! Numeric contracts shared by bytecode update recovery and local source assignments.
 use super::type_facts::{numeric, promoted, widening};
-use super::{BinaryOp, JvmType, MethodIr, ValueId, ValueKind};
+use super::{BinaryOp, JvmType, Literal, MethodIr, ValueId, ValueKind};
 
 pub(crate) struct Computation<'a> {
     pub op: BinaryOp,
     pub read: ValueId,
     pub right: ValueId,
     pub ty: &'a JvmType,
+}
+
+impl Computation<'_> {
+    /// Java ++ and -- use the target's own promoted width.
+    pub(crate) fn unit_step(&self, ir: &MethodIr, target: &JvmType) -> Option<bool> {
+        let right = &ir.values[self.right];
+        if !matches!(self.op, BinaryOp::Add | BinaryOp::Sub)
+            || promoted(target, target).as_ref() != Some(self.ty)
+            || right.local.is_some()
+        {
+            return None;
+        }
+        let positive = match right.kind {
+            ValueKind::Literal(Literal::Int(1) | Literal::Long(1)) => true,
+            ValueKind::Literal(Literal::Int(-1) | Literal::Long(-1)) => false,
+            ValueKind::Literal(Literal::Float(n)) if n.abs() == 1.0 => n > 0.0,
+            ValueKind::Literal(Literal::Double(n)) if n.abs() == 1.0 => n > 0.0,
+            _ => return None,
+        };
+        Some(positive == (self.op == BinaryOp::Add))
+    }
 }
 
 pub(crate) fn computation<'a>(

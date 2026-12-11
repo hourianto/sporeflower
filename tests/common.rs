@@ -1,6 +1,7 @@
 //! Java test plumbing. Every test owns its output directories; only tool paths
 //! are cached. Use JDK 17 (Java 7 source/target support is required).
 //! Missing tools and invalid explicit overrides fail tests.
+pub mod classfile;
 pub mod source;
 
 use std::{

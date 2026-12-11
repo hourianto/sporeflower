@@ -8,6 +8,81 @@ use sporeflower::{
 use std::{fs, process::Command};
 
 #[test]
+fn typed_catch_sharing_a_cleanup_target_does_not_run_on_other_exceptions() {
+    use crate::common::{compile, execute};
+
+    let work = tempfile::tempdir().unwrap();
+    let file = work.path().join("SharedHandler.java");
+    fs::write(
+        &file,
+        r#"class SharedHandler {
+        static int count;
+        static void op(int mode) {
+            if (mode == 1) throw new ArithmeticException();
+            if (mode == 2) throw new NullPointerException();
+        }
+        static void clean() { count++; }
+        static void run(int first, int second) {
+            try { op(first); op(second); } finally { clean(); }
+        }
+        public static void main(String[] args) {
+            for (int i = 0; i < 4; i++) {
+                count = 0;
+                try { run(i == 3 ? 2 : 0, i); }
+                catch (RuntimeException caught) {}
+                System.out.println(count);
+            }
+        }
+    }"#,
+    )
+    .unwrap();
+    compile(std::slice::from_ref(&file), work.path(), None);
+    let mut class =
+        ClassFile::parse(&fs::read(work.path().join("SharedHandler.class")).unwrap()).unwrap();
+    let run = class.methods.iter_mut().find(|m| m.name == "run").unwrap();
+    let code = run.code.as_mut().unwrap();
+    // Both calls dispatch to the same cleanup, but only the first has a catch-all.
+    let [first] = code.exception_table.as_mut_slice() else {
+        panic!("expected one finally")
+    };
+    let mut second = first.clone();
+    first.end_pc = sporeflower::bytecode::decode(&code.bytes)
+        .unwrap()
+        .into_iter()
+        .filter(|i| i.opcode == 0xb8)
+        .nth(1)
+        .unwrap()
+        .pc;
+    second.start_pc = first.end_pc;
+    second.catch_type = Some("java/lang/ArithmeticException".into());
+    code.exception_table.push(second);
+
+    let classes = [class];
+    let api = ApiCatalog::bundled()
+        .unwrap()
+        .select(&classes, &ApiOptions::default())
+        .unwrap();
+    let program = Program::new(&classes, &api.classes).unwrap();
+    let names = NamePlan::build(&program, &Default::default()).unwrap();
+    for preserve_bytecode in [false, true] {
+        let opts = sporeflower::java::JavaOptions {
+            preserve_bytecode,
+            ..Default::default()
+        };
+        let output = sporeflower::java::decompile_class(&program, &names, 0, &opts).unwrap();
+        assert_eq!(output.failed_methods, 0, "{:?}", output.diagnostics);
+        fs::write(&file, &output.source).unwrap();
+        compile(std::slice::from_ref(&file), work.path(), None);
+        assert_eq!(
+            execute(work.path(), "SharedHandler"),
+            b"1\n1\n0\n1\n",
+            "{}",
+            output.source
+        );
+    }
+}
+
+#[test]
 fn nested_cleanup_regions_preserve_pending_exits_and_exception_identity() {
     let work = tempfile::tempdir().unwrap();
     let original = work.path().join("original");

@@ -266,7 +266,7 @@ fn logical_and_concatenation_contexts_preserve_operand_boundaries() {
         atom("b"),
     );
     assert_eq!(
-        Expr::concatenation(vec![atom("\"\""), right], "String".into(), false).render(),
+        Expr::concatenation(vec![atom("\"\""), right], "String".into(), None).render(),
         "\"\" + (a + b)"
     );
     let comparison = Expr::binary(Operator::Less, atom("a"), atom("b"));

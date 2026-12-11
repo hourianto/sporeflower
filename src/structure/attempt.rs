@@ -19,8 +19,12 @@ pub enum RejectionReason {
     /// Remaining transfers cannot be put in source order without a cycle.
     CyclicOrder,
     NestingLimit,
-    /// Entry duplication is inapplicable: no eligible shared prefix was found.
+    /// There is no shared linear prefix at the loop entry.
     EntryPrefix,
+    /// Copying the prefix would cross a handler boundary.
+    EntryHandler,
+    /// The prefix has no safe cost within the copy budget.
+    EntryCost,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,7 +92,11 @@ impl fmt::Display for RecoveryRejection {
                 f.write_str("transfers cannot be ordered without a cycle")
             }
             RejectionReason::NestingLimit => f.write_str("recovery nesting limit reached"),
-            RejectionReason::EntryPrefix => f.write_str("no eligible shared entry prefix"),
+            RejectionReason::EntryPrefix => f.write_str("no shared linear entry prefix"),
+            RejectionReason::EntryHandler => f.write_str("entry prefix crosses a handler boundary"),
+            RejectionReason::EntryCost => {
+                f.write_str("entry prefix has no safe copy within the cost limit")
+            }
         }
     }
 }

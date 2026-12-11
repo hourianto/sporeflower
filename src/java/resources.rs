@@ -37,7 +37,7 @@ fn absolute_path(program: &Program<'_>, ir: &MethodIr, value: ValueId, depth: us
                 && absolute_path(program, ir, *else_value, depth + 1)
         }
         _ => string_concat::recognize(program, ir, value).is_some_and(|concat| {
-            let first = &concat.parts[0];
+            let first = &concat[0];
             match &first.ty {
                 JvmType::Object(name) if name == "java/lang/String" => {
                     absolute_path(program, ir, first.value, depth + 1)

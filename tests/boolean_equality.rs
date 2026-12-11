@@ -1,21 +1,9 @@
-use crate::common::checked_stdout as checked;
+use crate::common::{checked_stdout as checked, classfile};
 use std::{fs, path::Path, process::Command};
 
 fn boolean_descriptor(path: &Path) {
     let mut bytes = fs::read(path).unwrap();
-    let matches: Vec<_> = bytes
-        .windows(7)
-        .enumerate()
-        .filter_map(|(i, window)| (window == b"\0\x05(II)I").then_some(i))
-        .collect();
-    assert_eq!(
-        matches.len(),
-        1,
-        "one shared constant-pool descriptor in {path:?}"
-    );
-    let offset = matches[0];
-    bytes[offset + 3] = b'Z';
-    bytes[offset + 4] = b'Z';
+    classfile::replace_utf8(&mut bytes, "(II)I", "(ZZ)I");
     fs::write(path, bytes).unwrap();
 }
 
@@ -104,86 +92,30 @@ fn boolean_equality_preserves_noncanonical_argument_slots() {
 /// Change only the reviewed fixture's descriptor constants and NEWARRAY's
 /// component kind. Its instructions still load and pass arbitrary integer slots.
 fn boolean_projection_descriptors(path: &Path) {
-    fn u2(bytes: &[u8], offset: usize) -> usize {
-        u16::from_be_bytes(bytes[offset..offset + 2].try_into().unwrap()) as usize
-    }
-    fn u4(bytes: &[u8], offset: usize) -> usize {
-        u32::from_be_bytes(bytes[offset..offset + 4].try_into().unwrap()) as usize
-    }
     let mut bytes = fs::read(path).unwrap();
-    let mut offset = 10;
-    let count = u2(&bytes, 8);
-    let mut index = 1;
-    let mut code_name = None;
-    while index < count {
-        let tag = bytes[offset];
-        offset += 1;
-        match tag {
-            1 => {
-                let length = u2(&bytes, offset);
-                offset += 2;
-                let text = &bytes[offset..offset + length];
-                if text == b"Code" {
-                    code_name = Some(index);
-                }
-                let replacement: Option<&[u8]> = match text {
-                    b"I" => Some(b"Z"),
-                    b"[B" => Some(b"[Z"),
-                    b"(II)I" => Some(b"(ZI)Z"),
-                    b"(II)V" => Some(b"(ZI)V"),
-                    b"(I)I" => Some(b"(I)Z"),
-                    b"([BI)I" => Some(b"([ZI)Z"),
-                    b"(II)Ljava/lang/String;" => Some(b"(ZI)Ljava/lang/String;"),
-                    b"([BI)Ljava/lang/String;" => Some(b"([ZI)Ljava/lang/String;"),
-                    _ => None,
-                };
-                if let Some(replacement) = replacement {
-                    assert_eq!(replacement.len(), length);
-                    bytes[offset..offset + length].copy_from_slice(replacement);
-                }
-                offset += length;
-            }
-            3 | 4 | 9 | 10 | 11 | 12 | 18 => offset += 4,
-            5 | 6 => {
-                offset += 8;
-                index += 1;
-            }
-            7 | 8 | 16 => offset += 2,
-            15 => offset += 3,
-            _ => panic!("unexpected authored constant-pool tag {tag}"),
-        }
-        index += 1;
-    }
-    offset += 6; // flags, this class, superclass
-    let interfaces = u2(&bytes, offset);
-    offset += 2 + interfaces * 2;
-    for methods in [false, true] {
-        let members = u2(&bytes, offset);
-        offset += 2;
-        for _ in 0..members {
-            let attributes = u2(&bytes, offset + 6);
-            offset += 8;
-            for _ in 0..attributes {
-                let name = u2(&bytes, offset);
-                let length = u4(&bytes, offset + 2);
-                offset += 6;
-                if methods && Some(name) == code_name {
-                    let code_length = u4(&bytes, offset + 4);
-                    let start = offset + 8;
-                    let instructions =
-                        sporeflower::bytecode::decode(&bytes[start..start + code_length]).unwrap();
-                    for instruction in instructions {
-                        if instruction.opcode == 0xbc
-                            && bytes[start + instruction.pc as usize + 1] == 8
-                        {
-                            bytes[start + instruction.pc as usize + 1] = 4;
-                        }
-                    }
-                }
-                offset += length;
+    let class = sporeflower::classfile::ClassFile::parse(&bytes).unwrap();
+    for method in class.methods.iter().filter(|m| m.code.is_some()) {
+        let code = classfile::code(&mut bytes, &method.name, &method.descriptor);
+        for instruction in sporeflower::bytecode::decode(code).unwrap() {
+            if instruction.opcode == 0xbc && code[instruction.pc as usize + 1] == 8 {
+                code[instruction.pc as usize + 1] = 4;
             }
         }
     }
+    let bytes = classfile::replace_class_utf8(&bytes, |text| {
+        match text {
+            "I" => "Z",
+            "[B" => "[Z",
+            "(II)I" => "(ZI)Z",
+            "(II)V" => "(ZI)V",
+            "(I)I" => "(I)Z",
+            "([BI)I" => "([ZI)Z",
+            "(II)Ljava/lang/String;" => "(ZI)Ljava/lang/String;",
+            "([BI)Ljava/lang/String;" => "([ZI)Ljava/lang/String;",
+            _ => text,
+        }
+        .into()
+    });
     fs::write(path, bytes).unwrap();
 }
 
@@ -426,13 +358,7 @@ fn partial_input_keeps_public_boolean_normalization_with_an_internal_caller() {
     for name in ["Boundary", "Driver"] {
         let path = original.join(format!("{name}.class"));
         let mut bytes = fs::read(&path).unwrap();
-        let offsets: Vec<_> = bytes
-            .windows(6)
-            .enumerate()
-            .filter_map(|(offset, window)| (window == b"\0\x04(I)I").then_some(offset + 2))
-            .collect();
-        assert_eq!(offsets.len(), 1, "one method descriptor in {name}");
-        bytes[offsets[0]..offsets[0] + 4].copy_from_slice(b"(Z)Z");
+        classfile::replace_utf8(&mut bytes, "(I)I", "(Z)Z");
         fs::write(path, bytes).unwrap();
     }
     // The external raw caller is deliberately omitted from decompiler input.
@@ -474,7 +400,7 @@ fn partial_input_keeps_public_boolean_normalization_with_an_internal_caller() {
 }
 
 #[test]
-fn integer_boolean_storage_narrows_and_only_call_arguments_warn() {
+fn integer_boolean_storage_warns_for_unproven_low_bit_conversions() {
     use crate::common::{compile, execute, sources};
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
@@ -523,10 +449,20 @@ public class Bits {
         .filter_map(|v| v.as_str())
         .filter(|s| s.contains("boolean"))
         .collect::<Vec<_>>();
-    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(warnings.len(), 4, "{warnings:?}");
+    assert_eq!(
+        warnings
+            .iter()
+            .filter(|s| s.contains("legacy VMs can retain the original bits"))
+            .count(),
+        3,
+        "{warnings:?}"
+    );
     assert!(
-        warnings[0].contains("Bits.main([Ljava/lang/String;)V at bytecode")
-            && warnings[0].contains("raw boolean integer 2"),
+        warnings.iter().any(
+            |s| s.contains("Bits.main([Ljava/lang/String;)V at bytecode")
+                && s.contains("raw boolean integer 2")
+        ),
         "{warnings:?}"
     );
     assert!(
@@ -678,13 +614,8 @@ public class Mixed {
     compile(&[source], &input, None);
     let class = input.join("Mixed.class");
     let mut bytes = fs::read(&class).unwrap();
-    for (from, to) in [
-        (b"\x00\x05(II)V".as_slice(), b"\x00\x05(ZZ)V".as_slice()),
-        (b"\x00\x01I", b"\x00\x01Z"),
-    ] {
-        let start = bytes.windows(from.len()).position(|v| v == from).unwrap();
-        bytes[start..start + from.len()].copy_from_slice(to);
-    }
+    classfile::replace_utf8(&mut bytes, "(II)V", "(ZZ)V");
+    classfile::replace_utf8(&mut bytes, "I", "Z");
     fs::write(class, bytes).unwrap();
     fs::create_dir(input.join("META-INF")).unwrap();
     fs::write(

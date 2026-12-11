@@ -244,12 +244,16 @@ fn unsupported_or_expensive_prefixes_keep_the_original_dispatcher() {
             catch_type: None,
             table_index: 0,
         });
-    assert_eq!(
-        structure::structure_graph(&handler_entry)
-            .unwrap()
-            .statistics
-            .dispatch_regions,
-        1
+    let tree = structure::structure_graph(&handler_entry).unwrap();
+    assert_eq!(tree.statistics.dispatch_regions, 1);
+    assert!(
+        tree.recovery_attempts.iter().any(|attempt| {
+            attempt.rejection.is_some_and(|r| {
+                r.block == B1 && r.reason == structure::RejectionReason::EntryHandler
+            })
+        }),
+        "{:?}",
+        tree.recovery_attempts
     );
 }
 
@@ -288,14 +292,10 @@ fn recovery_history_explains_the_original_cycle_and_selected_fallback() {
                 tree.recovery_attempts[1].rejection,
                 Some(RecoveryRejection {
                     block: B1,
-                    reason: RejectionReason::EntryPrefix,
+                    reason: RejectionReason::EntryCost,
                 })
             );
-            assert!(
-                tree.recovery_attempts[1]
-                    .to_string()
-                    .contains("not applicable")
-            );
+            assert!(tree.recovery_attempts[1].to_string().contains("cost limit"));
         }
     }
 }

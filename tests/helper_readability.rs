@@ -72,42 +72,11 @@ fn subtype_array_arguments_remain_expressions_without_moving_constructor_effects
 }
 
 fn relocate(bytes: &[u8]) -> Vec<u8> {
-    let count = u16::from_be_bytes([bytes[8], bytes[9]]) as usize;
-    let mut result = bytes[..10].to_vec();
-    let mut at = 10;
-    let mut index = 1;
-    while index < count {
-        let tag = bytes[at];
-        at += 1;
-        result.push(tag);
-        if tag == 1 {
-            let size = u16::from_be_bytes([bytes[at], bytes[at + 1]]) as usize;
-            at += 2;
-            let value = std::str::from_utf8(&bytes[at..at + size])
-                .unwrap()
-                .replace("orig/ResourceNames", "ResourceNames")
-                .replace("orig.ResourceNames", "ResourceNames");
-            result.extend_from_slice(&(value.len() as u16).to_be_bytes());
-            result.extend_from_slice(value.as_bytes());
-            at += size;
-        } else {
-            let size = match tag {
-                3 | 4 | 9 | 10 | 11 | 12 | 17 | 18 => 4,
-                5 | 6 => {
-                    index += 1;
-                    8
-                }
-                7 | 8 | 16 | 19 | 20 => 2,
-                15 => 3,
-                _ => panic!("constant tag {tag}"),
-            };
-            result.extend_from_slice(&bytes[at..at + size]);
-            at += size;
-        }
-        index += 1;
-    }
-    result.extend_from_slice(&bytes[at..]);
-    result
+    crate::common::classfile::replace_class_utf8(bytes, |value| {
+        value
+            .replace("orig/ResourceNames", "ResourceNames")
+            .replace("orig.ResourceNames", "ResourceNames")
+    })
 }
 
 fn add_resources(classes: &Path) {
@@ -208,20 +177,11 @@ fn displaced_optional_allocation_fails_before_its_arguments_on_cldc_10() {
     compile(&[input], &original, Some(&sdk));
     let path = original.join("Probe.class");
     let mut bytes = fs::read(&path).unwrap();
-    let class = sporeflower::classfile::ClassFile::parse(&bytes).unwrap();
-    for method in class
-        .methods
-        .iter()
-        .filter(|m| matches!(m.name.as_str(), "run" | "empty"))
-    {
-        let code = &method.code.as_ref().unwrap().bytes;
+    for name in ["run", "empty"] {
+        let code = crate::common::classfile::code(&mut bytes, name, "()V");
         // Move NEW/DUP before the call without changing stacks at the remaining PCs.
         assert_eq!((code[0], code[3], code[6]), (0xb8, 0xbb, 0x59));
-        let start = bytes
-            .windows(code.len())
-            .position(|slice| slice == code)
-            .unwrap();
-        bytes[start..start + 7].rotate_left(3);
+        code[..7].rotate_left(3);
     }
     fs::write(path, bytes).unwrap();
     fs::create_dir(original.join("META-INF")).unwrap();

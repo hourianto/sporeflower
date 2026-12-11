@@ -22,6 +22,10 @@ fn discarded_reads_keep_first_access_effects_and_release_source_expressions() {
         guards.contains("signal") && guards.contains("[0]"),
         "{guards}"
     );
+    let guarded = source::method(&emitted, "guardedReads");
+    assert!(!guarded.contains("instanceof"), "{guarded}");
+    assert_eq!(guarded.matches(".number").count(), 1, "{guarded}");
+    assert_eq!(guarded.matches(".observed").count(), 1, "{guarded}");
     let joined = source::method(&emitted, "joined");
     assert!(!joined.contains("StringBuffer"), "{joined}");
     assert_eq!(joined.matches("ReadHolder.VALUE").count(), 2, "{joined}");
@@ -34,6 +38,21 @@ fn discarded_reads_keep_first_access_effects_and_release_source_expressions() {
         2,
         "{volatile}"
     );
+    compile(&sources(&output), &rebuilt, None);
+    assert_eq!(expected, execute(&rebuilt, "DiscardedReads"));
+
+    crate::common::checked(
+        std::process::Command::new(env!("CARGO_BIN_EXE_sporeflower"))
+            .arg(&original)
+            .arg(&output)
+            .args(["--no-api", "--preserve-bytecode"]),
+    );
+    let emitted = fs::read_to_string(output.join("DiscardedReads.java")).unwrap();
+    let guarded = source::method(&emitted, "guardedReads");
+    assert!(guarded.contains("instanceof String[][]"), "{guarded}");
+    assert!(guarded.contains("instanceof int[][]"), "{guarded}");
+    assert_eq!(guarded.matches(".number").count(), 2, "{guarded}");
+    assert_eq!(guarded.matches(".observed").count(), 1, "{guarded}");
     compile(&sources(&output), &rebuilt, None);
     assert_eq!(expected, execute(&rebuilt, "DiscardedReads"));
 }

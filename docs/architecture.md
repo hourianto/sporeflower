@@ -88,9 +88,15 @@ Transforms and helper extraction must preserve it.
 Lifting first produces a mutable `RawIr`. Its edit methods keep statement origins
 aligned when statements are emitted, removed or split. Scheduling introduces
 storage boundaries and copies, and reconciles storage types and lifetimes.
+Before allocation, a redundant move must be redundant on every scheduled path.
+Once bindings are fixed, cleanup matching and store elimination can also use
+facts established by a branch or by successful monitor acquisition.
 Coalescing keeps a loop counter separate from a literal-default result in a
 different JVM slot, preserving bounded search loops after storage is simplified.
-Sibling exception snapshots use the same interference proof as direct copies.
+Sibling exception snapshots and updates written back to their input slot
+use the same interference proof as direct copies. When a calculation must
+stay before a later effect, the scheduler can save the completed arithmetic
+in a local instead of saving each field read separately.
 An explicit literal store carried across blocks or into an exception snapshot
 keeps its original binding when the incoming values agree on the phi type.
 Coalescing can then preserve the initializer at its original store.
@@ -129,7 +135,9 @@ Discovery and native analysis do not insert those source triggers.
 Exception handling has three views, with different consumers:
 
 - `IrBlock::handlers` retains ordered lexical protection, including shadowed
-  entries that can establish an enclosing scope.
+  entries that can establish an enclosing scope. JSR expansion sees the original
+  exception-table rows. The prepared graph identifies each catch by target and
+  type, so splitting a range with the same ordered catches adds no block boundary.
 - `cfg::dispatch` projects executable edges using first-matching-handler rules.
   Dataflow uses this view.
 - Java catch eligibility depends on the final protected body and its checked
@@ -139,9 +147,11 @@ Exception handling has three views, with different consumers:
 The exception region builder can span a gap in a protected range when normal
 flow places it in the try and its operations keep their first matching handlers.
 Actual protected effects establish the scope, including on separate switch arms.
-This decision uses graph ownership and applies to the current candidate only.
-Catch and monitor recovery share the scheduled operation, receiver and field
-initialization facts. The original throwing blocks still anchor cleanup proofs.
+For an empty catch that rejoins a loop, throwing operations on paths back to
+the loop header establish its enclosing scope. This keeps the scope stable
+when the exception table includes or omits a harmless jump at the header.
+Recovery and Java predicate lowering query the same `MethodEffects` for a
+scheduled operation's receiver, field initialization and type resolution.
 
 Bound calls and allocations carry their intrinsic checked effects; explicit
 throws carry theirs separately from the operand. Final source effect collection
@@ -160,9 +170,11 @@ local joins and exception-edge state for both source recovery and exception anal
 `finally` and `synchronized` require proofs of cleanup and ownership. Equivalent
 cleanup must cover every outward path before it becomes `finally`. Monitor
 recovery must account for acquisitions and releases; it cannot invent a release
-to make malformed bytecode look lexical. Cleanup comparison rebinds operands and
-internal locals before comparing IR operations; instruction origins do not affect
-operation identity, while literal identity retains exact floating-point bits.
+to make malformed bytecode look lexical. Cleanup comparison pairs operations
+along each path. A shared tail in one copy can match separate identical tails
+in another. It compares guards directly when present, and can project a missing
+guard when its input stays stable. Operand and local identities are rebound
+within the match, and literal comparisons retain exact floating-point bits.
 Cleanup ownership settles before final
 source continuations are projected. A cleanup witness still used by other
 protected paths remains in the graph with its rethrow. A complete scope may own
@@ -192,8 +204,8 @@ After source simplification, a local used only for truth tests can also omit
 conversion to `0` or `1`. Exact-one comparisons and bitwise operations retain
 the distinction for unverified values.
 Integer writes to Boolean fields, array elements and return slots use the JVM's
-low-bit conversion. A diagnostic identifies raw literals whose bits a legacy
-VM could retain, or a call argument that Java must normalize to a Boolean.
+low-bit conversion. A diagnostic identifies values whose high bits a legacy
+VM could retain, including computed values and call arguments.
 The text writer has no program-analysis context and must not make these decisions.
 
 Lowering constructs bound source directly, retaining local identities, apparent
@@ -212,6 +224,9 @@ value conversion; the consumer determines which explicit casts remain. Calls
 retain types that select overloads, while assignments can use implicit conversions.
 Calls, fields, arrays, returns and monitor expressions use the same substitution
 rules; shared snapshots and named source bindings can retain their storage.
+After declaration placement the emitter numbers surviving unnamed locals
+in source order. Expression layout accounts for the surrounding indentation
+and statement prefix when it breaks a line.
 Structured backward liveness (`source/simplify.rs`) tracks live locals across
 continuations, loops, handlers and cleanup blocks. A binding can be substituted
 when it is read once in the target statement, dead after that statement (or
@@ -307,8 +322,16 @@ original filename.
 Control-flow recovery collapses natural loops, assigns forward joins to their
 immediate dominators, emits unique-entry branch and switch arms directly, and
 can inline a small handler-free leaf merge when a later join would otherwise
-force an outer label. Only the outer lexical graph of a method with known
-bytecode headroom may spend this duplication budget.
+force an outer label. When the method has bytecode headroom, the outer graph
+charges a shared budget for all extra copies, including those in separate
+switch arms. Layout accounts for temporary assignments needed by a shared
+tail. It can credit a single-use stack operand or an unnamed JVM slot supplied
+by a constant at the end of an incoming branch. Independent calls stay
+together when distributing them would only remove a label. For a switch,
+the cost also includes how many cases would need a labeled break to bypass
+the shared calls.
+Installed try and finally bodies keep one occurrence and leave the budget
+available to independent, handler-free joins.
 Loop ownership includes dominated exit corridors and whole subsequent natural
 loops belonging to a terminal branch. Their certified backedges remain inside
 the admitted region; partial ownership is rejected. Handler and opaque-region

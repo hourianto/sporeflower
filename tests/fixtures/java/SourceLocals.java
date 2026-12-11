@@ -166,6 +166,21 @@ public class SourceLocals {
         return result;
     }
 
+    static int rethrowSnapshot(int input) {
+        int saved = 10;
+        try {
+            try {
+                return 20 / step(input);
+            } finally {
+                saved++;
+            }
+        } catch (IllegalArgumentException failure) {
+            return saved + 1;
+        } catch (ArithmeticException failure) {
+            return saved + 2;
+        }
+    }
+
     static long guardedLong(int input, boolean assign) {
         long result = 0L;
         step(12);
@@ -339,6 +354,7 @@ public class SourceLocals {
         for (int i = -2; i < 7; i++) {
             System.out.println(loop(i));
             System.out.println(guarded(i));
+            System.out.println(rethrowSnapshot(i));
             System.out.println(guardedLong(i, false));
             System.out.println(guardedLong(i, true));
             System.out.println(guardedReference(i));

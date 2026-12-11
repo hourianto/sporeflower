@@ -551,7 +551,8 @@ fn emit_field(
         declaration.push_str(default);
     } else if let Some(value) = initializer {
         declaration.push_str(" = ");
-        declaration.push_str(&value.render());
+        declaration
+            .push_str(&value.render_from(layout::Line::new(out.indent * 4).after(&declaration)));
     } else if let Some(plan) = interface_fields {
         declaration.push_str(" = ");
         declaration.push_str(
@@ -627,7 +628,7 @@ fn emit_method(
         })
         .map(|artifact| cx.commit(artifact)),
     };
-    let mut header = method_header(cx, index, &parameter_names)?;
+    let mut header = method_header(cx, index, &parameter_names, out.indent * 4)?;
     rename_comment(cx, out, &method.name, types.names.method_name(member));
     let failure = body.as_ref().err().map(|error| {
         result.failed_methods += 1;
@@ -751,6 +752,7 @@ fn method_header(
     cx: &EmissionContext<'_, '_>,
     index: usize,
     parameter_names: &[String],
+    indent: usize,
 ) -> Result<String> {
     let program = cx.program;
     let types = cx.types;
@@ -790,19 +792,18 @@ fn method_header(
     }
     header.push('(');
     let hidden = usize::from(method.name == "<init>" && types.units.capture(owner).is_some());
-    for (index, parameter) in descriptor.parameters.iter().enumerate().skip(hidden) {
-        if index > hidden {
-            header.push_str(", ");
-        }
-        header.push_str(&types.ty(parameter));
-        header.push(' ');
-        header.push_str(&parameter_names[index]);
-    }
+    let parameters = descriptor
+        .parameters
+        .iter()
+        .zip(parameter_names)
+        .skip(hidden)
+        .map(|(ty, name)| format!("{} {name}", types.ty(ty)))
+        .collect();
+    let throws = generated::throws_clause(program.method_throws(member), types);
+    let line = layout::Line::new(indent).after(&header);
+    header.push_str(&line.arguments(parameters, 3 + throws.len()));
     header.push(')');
-    header.push_str(&generated::throws_clause(
-        program.method_throws(member),
-        types,
-    ));
+    header.push_str(&throws);
     Ok(header)
 }
 

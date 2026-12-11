@@ -2,11 +2,17 @@
 //! Allocate one collision-free namespace before emitting headers and helper
 //! bodies. Method-wide uniqueness is deliberately conservative: reconstructed
 //! switches, elided try blocks, and constructor splits can widen Java scopes.
-use super::types::TypeNames;
+use super::{
+    expr::ExprPlanner,
+    source::{Body, bound::Simple, evaluation},
+    syntax::Expression,
+    types::TypeNames,
+};
 use crate::Result;
 use crate::classfile::{Method, MethodDescriptor};
 use crate::hash::HashSet;
-use crate::ir::MethodIr;
+use crate::index::IdVec;
+use crate::ir::{Local, LocalId, MethodIr, ValueKind};
 use crate::{
     naming::is_source_parameter,
     program::{MemberId, Program},
@@ -27,7 +33,9 @@ pub(super) fn parameters(
     }
     let mut names = Allocator::new(types);
     let mut slot = u16::from(method.access_flags & 0x0008 == 0);
-    Ok(descriptor
+    // Slot positions identify debug entries. Keep every usable hint ahead
+    // of fallbacks, including a later parameter literally named p0.
+    let parameters: Vec<_> = descriptor
         .parameters
         .iter()
         .map(|ty| {
@@ -39,18 +47,21 @@ pub(super) fn parameters(
             let first = hints.next();
             let hint = first.filter(|first| {
                 first.descriptor == ty.descriptor()
-                    && usable_hint(&first.name)
+                    && is_source_parameter(&first.name)
                     && hints.all(|other| {
                         other.name == first.name
                             && other.descriptor == first.descriptor
                             && other.length == first.length
                     })
             });
-            let fallback = format!("p{slot}");
-            let name = names.allocate(hint.map_or(&fallback, |hint| &hint.name));
             slot += ty.slots();
-            name
+            hint.map(|hint| names.allocate(&hint.name))
         })
+        .collect();
+    Ok(parameters
+        .into_iter()
+        .enumerate()
+        .map(|(index, hint)| hint.unwrap_or_else(|| names.numbered("p", index..)))
         .collect())
 }
 
@@ -59,12 +70,10 @@ pub(super) fn apply(ir: &mut MethodIr, parameters: &[String], types: &TypeNames<
     allocator.used.extend(parameters.iter().cloned());
     // Synthesized carrier bindings are also named in generated declarations.
     // Keep those identities and reserve them against advisory debug names.
-    for local in &ir.locals {
-        if local.name.starts_with('$') {
-            allocator.used.insert(local.name.clone());
-        }
-    }
     for local in &mut ir.locals {
+        if local.name.starts_with('$') {
+            allocator.reserve(&local.name);
+        }
         if let Some(index) = local.parameter
             && let Some(name) = parameters.get(index)
         {
@@ -79,48 +88,35 @@ pub(super) fn apply(ir: &mut MethodIr, parameters: &[String], types: &TypeNames<
         .collect();
     let mut active = super::local_flow::active_locals(ir);
     active.extend(&caught);
-    let candidates: Vec<_> = ir
-        .locals
-        .iter_enumerated()
-        .filter_map(|(index, local)| {
-            (!local.is_this
-                && local.parameter.is_none()
-                && !local.name.starts_with('$')
-                && active.contains(&index))
-            .then_some(index)
-        })
-        .collect();
-    // Meaningful hints take precedence over synthetic vN/eN spellings. A
-    // fallback never steals the debug name of a later local in arena order.
-    for &index in &candidates {
-        if let Some(hint) = ir.locals[index]
-            .name_hint
-            .as_ref()
-            .filter(|hint| usable_hint(&hint.name))
-        {
-            ir.locals[index].name = allocator.allocate(&hint.name);
+    // A fallback never steals the debug name of a later local in arena order.
+    let mut pending = Vec::new();
+    for (id, local) in ir.locals.iter_enumerated_mut() {
+        if !renameable(local) || !active.contains(&id) {
+            continue;
+        }
+        if let Some(hint) = debug_name(local) {
+            local.name = allocator.allocate(hint);
+        } else {
+            pending.push((id, local));
         }
     }
-    for index in candidates {
-        if ir.locals[index]
-            .name_hint
-            .as_ref()
-            .is_none_or(|hint| !usable_hint(&hint.name))
-        {
-            let stem = if caught.contains(&index) {
-                "e"
-            } else {
-                &ir.locals[index].name
-            };
-            ir.locals[index].name = allocator.allocate(stem);
-        }
+    for (id, local) in pending {
+        let stem = if caught.contains(&id) {
+            "e"
+        } else {
+            &local.name
+        };
+        local.name = allocator.allocate(stem);
     }
 }
 
-fn usable_hint(name: &str) -> bool {
-    // The bundled Java 1.3 compiler reserves these inner-class support names
-    // even in otherwise ordinary parameter/local declarations.
-    is_source_parameter(name)
+fn renameable(local: &Local) -> bool {
+    !local.is_this && local.parameter.is_none() && !local.name.starts_with('$')
+}
+
+fn debug_name(local: &Local) -> Option<&str> {
+    let name = &local.name_hint.as_ref()?.name;
+    is_source_parameter(name).then_some(name)
 }
 
 /// Semantic names are a source binding overlay. The frozen scheduled graph and
@@ -131,21 +127,16 @@ pub(super) fn semantic(
     program: &Program<'_>,
     types: &TypeNames<'_>,
     analysis: &crate::semantics::Analysis,
-) -> Option<crate::index::IdVec<crate::ir::LocalId, String>> {
-    let mut names: Option<crate::index::IdVec<crate::ir::LocalId, String>> = None;
+) -> Option<IdVec<LocalId, String>> {
+    let mut names: Option<IdVec<LocalId, String>> = None;
     let mut allocator = None;
     for (id, local) in ir.locals.iter_enumerated() {
-        if local.is_this
-            || local.parameter.is_some()
-            || local.name.starts_with('$')
-            || local
-                .name_hint
-                .as_ref()
-                .is_some_and(|hint| usable_hint(&hint.name))
-        {
+        if !renameable(local) || debug_name(local).is_some() {
             continue;
         }
-        if let Some(hint) = analysis.local_name(id).filter(|hint| usable_hint(hint))
+        if let Some(hint) = analysis
+            .local_name(id)
+            .filter(|hint| is_source_parameter(hint))
             && hint != local.name
         {
             let names = names.get_or_insert_with(|| {
@@ -179,15 +170,8 @@ impl<'a> Allocator<'a> {
     /// Renderer-only bindings share the source local namespace. Reserve own
     /// fields too, because their accesses may have been safely unqualified
     /// before this synthetic catch parameter enters scope.
-    pub(super) fn generated(
-        ir: &MethodIr,
-        program: &Program<'_>,
-        types: &'a TypeNames<'_>,
-    ) -> Self {
+    fn source(program: &Program<'_>, types: &'a TypeNames<'_>) -> Self {
         let mut allocator = Self::new(types);
-        allocator
-            .used
-            .extend(ir.locals.iter().map(|local| local.name.clone()));
         for index in 0..program.class(types.owner).fields.len() {
             let field = MemberId {
                 class: types.owner,
@@ -200,14 +184,35 @@ impl<'a> Allocator<'a> {
         allocator
     }
 
+    pub(super) fn generated(
+        ir: &MethodIr,
+        program: &Program<'_>,
+        types: &'a TypeNames<'_>,
+    ) -> Self {
+        let mut allocator = Self::source(program, types);
+        allocator
+            .used
+            .extend(ir.locals.iter().map(|local| local.name.clone()));
+        allocator
+    }
+
+    fn claim(&mut self, name: &str) -> bool {
+        !self.reserved.contains(name) && self.used.insert(name.to_owned())
+    }
+
+    fn numbered(&mut self, prefix: &str, indices: impl Iterator<Item = usize>) -> String {
+        indices
+            .map(|index| format!("{prefix}{index}"))
+            .find(|name| self.claim(name))
+            .unwrap()
+    }
+
     pub(super) fn allocate(&mut self, stem: &str) -> String {
-        let mut name = stem.to_owned();
-        let mut suffix = 2;
-        while self.reserved.contains(&name) || !self.used.insert(name.clone()) {
-            name = format!("{stem}{suffix}");
-            suffix += 1;
+        if self.claim(stem) {
+            stem.to_owned()
+        } else {
+            self.numbered(stem, 2..)
         }
-        name
     }
 
     pub(super) fn reserve(&mut self, name: &str) {
@@ -217,4 +222,55 @@ impl<'a> Allocator<'a> {
     pub(super) fn release(&mut self, allocated: &str) {
         self.used.remove(allocated);
     }
+}
+
+/// Number only surviving temporaries, in declaration order. The scheduled
+/// identities stay intact through every read, assignment and loop update.
+pub(super) fn compact(expr: &ExprPlanner<'_, '_>, body: &mut Body, caught: &HashSet<LocalId>) {
+    let mut allocator = Allocator::source(expr.cx.program, expr.cx.types);
+    // A constructor split can turn a named parameter into a private helper local.
+    let mut fixed = caught.clone();
+    fixed.extend(expr.ir.values.iter().filter_map(|value| {
+        matches!(value.kind, ValueKind::Parameter { .. })
+            .then_some(value.local)
+            .flatten()
+    }));
+    for (id, local) in expr.ir.locals.iter_enumerated() {
+        let name = expr.local_name(id);
+        if !renameable(local)
+            || debug_name(local).is_some()
+            || name != local.name
+            || fixed.contains(&id)
+        {
+            fixed.insert(id);
+            allocator.reserve(name);
+        }
+    }
+    let mut names: IdVec<LocalId, Option<String>> = vec![None; expr.ir.locals.len()].into();
+    let mut counters = ["i", "j", "k"].into_iter();
+    let mut numbers = 0..;
+    evaluation::visit_simple_sites(body, &mut |simple, counter| {
+        let (Simple::Declare { binding, .. } | Simple::Assign { binding, .. }) = simple else {
+            return;
+        };
+        if fixed.contains(&binding.local) {
+            return;
+        }
+        let name = names[binding.local].get_or_insert_with(|| {
+            if counter {
+                return counters
+                    .find(|name| allocator.claim(name))
+                    .map_or_else(|| allocator.allocate("index"), str::to_owned);
+            }
+            allocator.numbered("v", &mut numbers)
+        });
+        binding.name.clone_from(name);
+    });
+    evaluation::visit_expressions(body, |expr| {
+        if let Expression::Local { id, name, .. } = &mut expr.kind
+            && let Some(replacement) = &names[*id]
+        {
+            name.clone_from(replacement);
+        }
+    });
 }

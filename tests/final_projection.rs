@@ -1,5 +1,5 @@
 //! JVM instance ConstantValue metadata, final updates, and write receivers.
-use crate::common::checked;
+use crate::common::{checked, classfile};
 use sporeflower::classfile::{ClassFile, Constant};
 use std::{
     fs,
@@ -17,83 +17,78 @@ fn compile(sources: &[PathBuf], target: &Path) {
     );
 }
 
-fn u16_at(bytes: &[u8], at: usize) -> usize {
-    u16::from_be_bytes([bytes[at], bytes[at + 1]]) as usize
-}
-
 fn patch_final(path: &Path, add_constant: bool) {
     patch_final_value(path, add_constant.then_some(4));
 }
 
 fn patch_final_value(path: &Path, constant_value: Option<i32>) {
     let mut bytes = fs::read(path).unwrap();
-    let class = ClassFile::parse(&bytes).unwrap();
-    let mut at = 10;
-    let mut index = 1;
-    while index < u16_at(&bytes, 8) {
-        let tag = bytes[at];
-        at += 1;
-        at += match tag {
-            1 => 2 + u16_at(&bytes, at),
-            3 | 4 | 9 | 10 | 11 | 12 => 4,
-            5 | 6 => {
-                index += 1;
-                8
-            }
-            7 | 8 | 16 => 2,
-            15 => 3,
-            _ => panic!("unexpected constant {tag}"),
-        };
-        index += 1;
-    }
-    at += 6;
-    at += 2 + 2 * u16_at(&bytes, at);
-    let count = u16_at(&bytes, at);
-    at += 2;
-    for _ in 0..count {
-        let start = at;
-        let name = class
-            .constant_pool
-            .utf8(u16_at(&bytes, at + 2) as u16)
-            .unwrap();
-        let attributes = u16_at(&bytes, at + 6);
-        at += 8;
-        for _ in 0..attributes {
-            at += 6 + u32::from_be_bytes(bytes[at + 2..at + 6].try_into().unwrap()) as usize;
-        }
-        if name.eq_ignore_ascii_case("value") {
-            let flags = u16_at(&bytes, start) as u16;
-            bytes[start..start + 2].copy_from_slice(&(flags | 0x10).to_be_bytes());
-            if let Some(number) = constant_value {
-                let constant = class
-                    .constant_pool
-                    .entries
-                    .iter()
-                    .position(|value| matches!(value, Constant::Integer(value) if *value == number))
-                    .unwrap() as u16;
-                let attribute = class
-                    .constant_pool
-                    .entries
-                    .iter()
-                    .position(
-                        |value| matches!(value, Constant::Utf8(name) if name == "ConstantValue"),
-                    )
-                    .unwrap() as u16;
-                bytes[start + 6..start + 8]
-                    .copy_from_slice(&((attributes + 1) as u16).to_be_bytes());
-                let added: Vec<_> = attribute
-                    .to_be_bytes()
-                    .into_iter()
-                    .chain(2u32.to_be_bytes())
-                    .chain(constant.to_be_bytes())
-                    .collect();
-                bytes.splice(at..at, added);
-                at += 8;
-            }
-        }
-    }
+    classfile::make_final(
+        &mut bytes,
+        |field| field.name.eq_ignore_ascii_case("value") && field.descriptor == "I",
+        constant_value.map(Constant::Integer),
+    );
     bytes[4..8].copy_from_slice(&[0, 3, 0, 45]);
     fs::write(path, bytes).unwrap();
+}
+
+#[test]
+fn sibling_catches_share_the_successful_final_store() {
+    use crate::common::{execute, legacy_compile, sources};
+    let work = tempfile::tempdir().unwrap();
+    let input = work.path().join("TwinFinal.java");
+    fs::write(
+        &input,
+        r#"
+import java.io.IOException;
+class TwinFinal {
+    final String text;
+    static String load(int mode) throws IOException {
+        if (mode == 1) throw new IOException();
+        if (mode == 2) throw new RuntimeException();
+        return "ok";
+    }
+    TwinFinal(int mode) {
+        done: {
+            String loaded;
+            try { loaded = load(mode); }
+            catch (IOException e) { text = null; break done; }
+            catch (RuntimeException e) { text = null; throw e; }
+            text = loaded;
+        }
+        System.out.println(text);
+    }
+    public static void main(String[] args) {
+        new TwinFinal(0);
+        new TwinFinal(1);
+        try { new TwinFinal(2); } catch (RuntimeException e) { System.out.println("failed"); }
+    }
+}
+"#,
+    )
+    .unwrap();
+    let original = work.path().join("original");
+    let source = work.path().join("source");
+    let rebuilt = work.path().join("rebuilt");
+    let api = work.path().join("api.jar");
+    compile(&[input], &original);
+    let expected = execute(&original, "TwinFinal");
+    for preserve in [false, true] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_sporeflower"));
+        if preserve {
+            command.arg("--preserve-bytecode");
+        }
+        checked(command.arg(&original).arg(&source).arg("--stubs").arg(&api));
+        let text = fs::read_to_string(source.join("TwinFinal.java")).unwrap();
+        assert!(text.contains("final String text;"), "{text}");
+        assert_eq!(text.matches("this.text = ").count(), 2, "{text}");
+        assert!(!text.contains("break "), "{text}");
+        let files = sources(&source);
+        if !legacy_compile(&files, &rebuilt, &api) {
+            compile(&files, &rebuilt);
+        }
+        assert_eq!(execute(&rebuilt, "TwinFinal"), expected);
+    }
 }
 
 #[test]
@@ -225,24 +220,12 @@ fn final_publication_inside_exception_dispatch_keeps_its_original_timing() {
     let path = original.join("HelperRecovery.class");
     patch_final(&path, false);
     let mut bytes = fs::read(&path).unwrap();
-    let class = ClassFile::parse(&bytes).unwrap();
-    let code = class
-        .methods
-        .iter()
-        .find(|method| method.name == "<clinit>")
-        .unwrap()
-        .code
-        .as_ref()
-        .unwrap();
-    let offset = bytes
-        .windows(code.bytes.len())
-        .position(|window| window == code.bytes)
-        .unwrap();
-    assert_eq!(code.exception_table.len(), 1);
+    let code = classfile::code_range(&bytes, "<clinit>", "()V");
+    assert_eq!(&bytes[code.end..code.end + 2], &1u16.to_be_bytes());
     // Cover the handler itself and the final publication. JVM execution still
     // publishes once, but Java's dispatch loop cannot prove definite assignment.
-    let end = (code.bytes.len() - 1) as u16;
-    let end_offset = offset + code.bytes.len() + 4;
+    let end = (code.len() - 1) as u16;
+    let end_offset = code.end + 4;
     bytes[end_offset..end_offset + 2].copy_from_slice(&end.to_be_bytes());
     fs::write(&path, &bytes).unwrap();
     let expected = crate::common::execute(&original, "HelperRecoveryDriver");
@@ -299,27 +282,8 @@ fn relaxed_constantvalue_fields_keep_conditional_narrowing_and_string_freshness(
     ] {
         let path = original.join(format!("{name}.class"));
         let mut bytes = fs::read(&path).unwrap();
-        let class = ClassFile::parse(&bytes).unwrap();
-        let code = class
-            .methods
-            .iter()
-            .find(|method| method.name == "read")
-            .unwrap()
-            .code
-            .as_ref()
-            .unwrap();
-        let offset = bytes
-            .windows(code.bytes.len())
-            .position(|window| window == code.bytes)
-            .unwrap();
-        // IRETURN itself narrows to the declared byte return type. Removing
-        // javac's redundant I2B requires the source consumer to supply its cast.
-        let narrow = sporeflower::bytecode::decode(&code.bytes)
-            .unwrap()
-            .into_iter()
-            .find(|instruction| instruction.opcode == 0x91)
-            .unwrap();
-        bytes[offset + narrow.pc as usize] = 0x00;
+        // IRETURN narrows to byte. Removing I2B requires the source consumer to supply its cast.
+        classfile::replace_opcode(&mut bytes, "read", "(ZB)B", 0x91, 0x00);
         fs::write(path, bytes).unwrap();
     }
     let expected = crate::common::execute(&original, "FinalConstants");

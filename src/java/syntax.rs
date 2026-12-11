@@ -5,6 +5,7 @@
 //! and their precedence is derived from their form rather than supplied by callers.
 //! There is deliberately no `Display`: interpolation cannot silently render a
 //! child while semantic planning is still in progress.
+use super::layout::Line;
 use crate::{classfile::JvmType, ir::LocalId};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -25,6 +26,7 @@ pub(super) struct ExpressionFacts {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct ExpressionDetails {
+    pub builder: Option<super::string_concat::BuilderStep>,
     pub initializer_access: Option<InitializerAccess>,
     /// Intrinsic contract only; descendants retain their own effects.
     pub throws: super::exceptions::Thrown,
@@ -104,7 +106,7 @@ pub(super) enum Expression {
     Concatenation {
         parts: Vec<Expr>,
         wrapper: String,
-        builder: bool,
+        float_conversion: Option<Box<Expr>>,
     },
     ArrayInitializer {
         head: String,
@@ -208,6 +210,12 @@ impl Expr {
                 Some(JvmType::Boolean)
             }
             Expression::Local { ty, .. } | Expression::Integer { ty, .. } => Some(ty.clone()),
+            // AASTORE accepts Object, but the Java assignment expression has
+            // the component type of the array view actually used at the site.
+            Expression::Index(operands) => match operands[0].source_type() {
+                Some(JvmType::Array(component)) => Some(*component.clone()),
+                _ => None,
+            },
             Expression::Binary(op, _) if op.comparison() => Some(JvmType::Boolean),
             Expression::Prefix(Prefix::Not, _) => Some(JvmType::Boolean),
             Expression::Conditional(parts) if parts[1].facts.ty == parts[2].facts.ty => {
@@ -595,6 +603,16 @@ impl Expr {
         })
     }
 
+    pub fn plain_assignment(&self) -> Option<&[Expr; 2]> {
+        match &self.kind {
+            Expression::Assignment {
+                operands,
+                compound: None,
+            } => Some(operands),
+            _ => None,
+        }
+    }
+
     pub fn conditional(condition: Self, yes: Self, no: Self) -> Self {
         // Genuine choices read naturally with a positive selector. Bind each
         // arm before swapping so its contextual type and symbolic names remain
@@ -644,11 +662,15 @@ impl Expr {
         }
     }
 
-    pub fn concatenation(parts: Vec<Self>, wrapper: String, builder: bool) -> Self {
+    pub fn concatenation(
+        parts: Vec<Self>,
+        wrapper: String,
+        float_conversion: Option<Self>,
+    ) -> Self {
         Self::node(Expression::Concatenation {
             parts,
             wrapper,
-            builder,
+            float_conversion: float_conversion.map(Box::new),
         })
     }
 
@@ -683,7 +705,11 @@ impl Expr {
     }
 
     pub fn render(&self) -> String {
-        self.render_at(0)
+        self.render_from(Line::default())
+    }
+
+    pub fn render_from(&self, line: Line) -> String {
+        self.render_at(0, line)
     }
 
     fn signed_leaf(&self) -> bool {
@@ -696,13 +722,13 @@ impl Expr {
         }
     }
 
-    fn render_at(&self, parent: u8) -> String {
-        let mut output = String::new();
+    fn render_at(&self, parent: u8, line: Line) -> String {
+        let mut output = Render::new(line);
         self.write_at(&mut output, parent);
-        output
+        output.text
     }
 
-    fn write_at(&self, output: &mut String, parent: u8) {
+    fn write_at(&self, output: &mut Render, parent: u8) {
         let grouped = self.precedence() < parent;
         if grouped {
             output.push('(');
@@ -713,7 +739,7 @@ impl Expr {
         }
     }
 
-    fn write_operand(&self, output: &mut String, operator: Operator, parent: u8) {
+    fn write_operand(&self, output: &mut Render, operator: Operator, parent: u8) {
         // Hexadecimal exposes a mask's bits without changing the Java literal
         // width. Named constants and character spellings retain their names.
         if operator.bitwise()
@@ -723,11 +749,11 @@ impl Expr {
             use std::fmt::Write;
             match ty {
                 JvmType::Int => {
-                    write!(output, "0x{:x}", *value as u32).unwrap();
+                    write!(output.text, "0x{:x}", *value as u32).unwrap();
                     return;
                 }
                 JvmType::Long => {
-                    write!(output, "0x{:x}L", *value as u64).unwrap();
+                    write!(output.text, "0x{:x}L", *value as u64).unwrap();
                     return;
                 }
                 _ => {}
@@ -741,7 +767,7 @@ impl Expr {
         self.write_at(output, if explicit { 14 } else { parent });
     }
 
-    fn write(&self, output: &mut String) {
+    fn write(&self, output: &mut Render) {
         match &self.kind {
             Expression::Atom(text) | Expression::Integer { text, .. } => output.push_str(text),
             Expression::Local { name, .. } => output.push_str(name),
@@ -799,18 +825,29 @@ impl Expr {
                     *op,
                     if op.comparison() { 11 } else { precedence },
                 );
-                output.push(' ');
-                output.push_str(op.text());
-                output.push(' ');
+                // Break before the operator so a short call at the end of
+                // a long expression can keep its arguments together.
+                let at = output.position();
+                let mut right = Render::new(at.nested(4).after(op.text()).after(" "));
                 operands[1].write_operand(
-                    output,
+                    &mut right,
                     *op,
                     if op.comparison() { 11 } else { precedence + 1 },
                 );
+                let flat = at.fits(&right.text, op.text().len() + 4);
+                output.push_str(if flat { " " } else { "\n    " });
+                output.push_str(op.text());
+                output.push(' ');
+                if flat {
+                    output.push_str(&right.text);
+                } else {
+                    output.push_str(&right.text.replace('\n', "\n    "));
+                }
             }
             Expression::Logical { and, parts } => {
                 // One short-circuit chain has one continuation indent, however
                 // its source decisions happened to associate the operands.
+                let line = output.position();
                 let mut pending: Vec<_> = parts.iter().rev().collect();
                 let mut rendered = Vec::new();
                 while let Some(part) = pending.pop() {
@@ -820,16 +857,24 @@ impl Expr {
                         pending.extend(parts.iter().rev());
                     } else {
                         let mixed = matches!(&part.kind, Expression::Logical { and: inner, .. } if inner != and);
-                        rendered.push(part.render_at(if mixed {
-                            5
-                        } else if *and {
-                            4
+                        let at = if rendered.is_empty() {
+                            line
                         } else {
-                            3
-                        }));
+                            line.nested(8).after("&& ")
+                        };
+                        rendered.push(part.render_at(
+                            if mixed {
+                                5
+                            } else if *and {
+                                4
+                            } else {
+                                3
+                            },
+                            at,
+                        ));
                     }
                 }
-                output.push_str(&super::layout::logical(rendered, *and));
+                output.push_str(&line.chain(rendered, if *and { "&&" } else { "||" }, 8));
             }
             Expression::Cast {
                 ty,
@@ -876,7 +921,14 @@ impl Expr {
             Expression::Index(operands) => {
                 operands[0].write_at(output, 15);
                 output.push('[');
-                operands[1].write(output);
+                let at = output.position();
+                let index = operands[1].render_from(at.nested(4));
+                if at.fits(&index, 2) || index.len() <= 8 {
+                    output.push_str(&index);
+                } else {
+                    output.indented(&index);
+                    output.push('\n');
+                }
                 output.push(']');
             }
             Expression::Invocation { target, arguments } => {
@@ -918,47 +970,66 @@ impl Expr {
                 if let Some(op) = compound {
                     output.push_str(op.text());
                 }
-                output.push_str("= ");
+                output.push('=');
+                let at = output.position();
+                let mut rhs = Render::new(at.nested(4));
                 if let Some(operator) = compound {
-                    operands[1].write_operand(output, *operator, 1);
+                    operands[1].write_operand(&mut rhs, *operator, 1);
                 } else {
-                    operands[1].write_at(output, 1);
+                    operands[1].write_at(&mut rhs, 1);
+                }
+                if at.fits(rhs.text.lines().next().unwrap_or_default(), 2) {
+                    output.push(' ');
+                    output.push_str(&rhs.text);
+                } else {
+                    output.indented(&rhs.text);
                 }
             }
-            Expression::Conditional(arms) => output.push_str(&super::layout::conditional(
-                arms[0].render_at(3),
-                arms[1].render_at(1),
-                arms[2].render_at(2),
-            )),
+            Expression::Conditional(arms) => {
+                let line = output.position();
+                let arm = line.nested(4).after("? ");
+                output.push_str(&line.conditional(
+                    arms[0].render_at(3, line),
+                    arms[1].render_at(1, arm),
+                    arms[2].render_at(2, arm),
+                ));
+            }
             Expression::Concatenation {
                 parts,
                 wrapper,
-                builder,
+                float_conversion,
             } => {
                 // Test the final operands: folding a choice or substituting a
                 // local can turn this into an interned Java constant.
-                let wrap = parts.iter().all(Self::may_be_constant);
+                let wrap = float_conversion.is_none() && parts.iter().all(Self::may_be_constant);
                 if wrap {
                     output.push_str("new ");
                     output.push_str(wrapper);
                     output.push('(');
                 }
+                let line = output.position();
                 let parts = parts
                     .iter()
                     .enumerate()
-                    .map(|(index, part)| part.render_at(if index == 0 { 12 } else { 13 }))
+                    .map(|(index, part)| {
+                        // Keep formatting on the runtime JDK even when only a
+                        // prefix of a dynamic concatenation can be folded.
+                        if let Some(target) = float_conversion
+                            && matches!(part.source_type(), Some(JvmType::Float | JvmType::Double))
+                            && part.may_be_constant()
+                        {
+                            return format!("{}({})", target.render(), part.render());
+                        }
+                        if index == 0 {
+                            part.render_at(12, line)
+                        } else {
+                            part.render_at(13, line.nested(4).after("+ "))
+                        }
+                    })
                     .collect::<Vec<_>>();
-                let separator = if parts.iter().map(String::len).sum::<usize>()
-                    + parts.len().saturating_sub(1) * 3
-                    > 100
-                {
-                    "\n    + "
-                } else {
-                    " + "
-                };
-                output.push_str(&parts.join(separator));
+                output.push_str(&line.chain(parts, "+", 4));
                 if wrap {
-                    output.push_str(if *builder { ").toString()" } else { ")" });
+                    output.push(')');
                 }
             }
             Expression::ArrayInitializer {
@@ -966,21 +1037,66 @@ impl Expr {
                 elements,
                 nested,
             } => {
+                let line = output.position();
                 output.push_str(&super::array_literals::layout(
+                    line,
                     head,
-                    &elements.iter().map(Self::render).collect::<Vec<_>>(),
+                    &elements
+                        .iter()
+                        .map(|value| value.render_from(line.nested(4)))
+                        .collect::<Vec<_>>(),
                     *nested,
                 ));
             }
         }
     }
 
-    fn write_arguments(arguments: &[Self], output: &mut String) {
+    fn write_arguments(arguments: &[Self], output: &mut Render) {
         output.push('(');
-        output.push_str(&super::layout::arguments(
-            arguments.iter().map(Self::render).collect(),
-        ));
+        let line = output.position();
+        output.push_str(
+            &line.arguments(
+                arguments
+                    .iter()
+                    .map(|value| value.render_from(line.nested(4)))
+                    .collect(),
+                2,
+            ),
+        );
         output.push(')');
+    }
+}
+
+/// A relative expression buffer. Nested expressions written inline share
+/// the accumulated prefix. Layout groups render their children independently.
+struct Render {
+    line: Line,
+    text: String,
+}
+
+impl Render {
+    fn new(line: Line) -> Self {
+        Self {
+            line,
+            text: String::new(),
+        }
+    }
+
+    fn position(&self) -> Line {
+        self.line.after(&self.text)
+    }
+
+    fn push(&mut self, c: char) {
+        self.text.push(c);
+    }
+
+    fn push_str(&mut self, text: &str) {
+        self.text.push_str(text);
+    }
+
+    fn indented(&mut self, text: &str) {
+        self.push_str("\n    ");
+        self.push_str(&text.replace('\n', "\n    "));
     }
 }
 

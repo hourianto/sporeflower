@@ -3,7 +3,7 @@ use std::path::Path;
 
 #[test]
 fn initialization_triggers_replay_original_blocks_after_select_recovery() {
-    use sporeflower::{bytecode, classfile::ClassFile};
+    use sporeflower::bytecode;
     use std::fs;
     let work = tempfile::tempdir().unwrap();
     let original = work.path().join("original");
@@ -16,20 +16,9 @@ fn initialization_triggers_replay_original_blocks_after_select_recovery() {
     );
     let path = original.join("InitializationPlacement.class");
     let mut bytes = fs::read(&path).unwrap();
-    let class = ClassFile::parse(&bytes).unwrap();
-    let code = &class
-        .methods
-        .iter()
-        .find(|method| method.name == "run")
-        .unwrap()
-        .code
-        .as_ref()
-        .unwrap()
-        .bytes;
-    let offset = bytes
-        .windows(code.len())
-        .position(|window| window == code)
-        .unwrap();
+    let range = crate::common::classfile::code_range(&bytes, "run", "(Z)V");
+    let offset = range.start;
+    let code = &mut bytes[range];
     let instructions = bytecode::decode(code).unwrap();
     let allocation = instructions
         .iter()
@@ -44,12 +33,7 @@ fn initialization_triggers_replay_original_blocks_after_select_recovery() {
     // Keep the preceding ternary intact, but make NEW initialize the target
     // before touch(). Select recovery merges this join into an earlier block;
     // trigger replay must still identify NEW in the original bytecode block.
-    let reordered: Vec<_> = code[new_pc..end]
-        .iter()
-        .chain(&code[start..new_pc])
-        .copied()
-        .collect();
-    bytes[offset + start..offset + end].copy_from_slice(&reordered);
+    code[start..end].rotate_left(new_pc - start);
     bytes[offset - 8..offset - 6].copy_from_slice(&3u16.to_be_bytes());
     bytes[6..8].copy_from_slice(&49u16.to_be_bytes());
     fs::write(path, bytes).unwrap();

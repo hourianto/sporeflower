@@ -2,6 +2,7 @@
 //! while lexical structure and local identity remain available to rewrites.
 use crate::java::{
     body::{CodeWriter, default_value},
+    layout::Line,
     syntax::{Expr, Operator},
 };
 use crate::{classfile::JvmType, ir::LocalId};
@@ -206,14 +207,23 @@ impl CodeWriter {
             first = false;
         }
     }
+    // Bound bodies are emitted inside a class and a method or initializer.
+    fn body_line(&self) -> Line {
+        Line::new(8 + self.indent * 4)
+    }
+
     fn statement(&mut self, statement: Statement) {
+        let line = self.body_line();
         match statement {
-            Statement::Simple(value) => self.line(format!("{};", simple(value))),
+            Statement::Simple(value) => self.line(format!("{};", simple(value, line))),
             Statement::Return(value) => self.line(match value {
-                Some(value) => format!("return {};", value.render()),
+                Some(value) => format!("return {};", value.render_from(line.after("return "))),
                 None => "return;".into(),
             }),
-            Statement::Throw(value) => self.line(format!("throw {};", value.value.render())),
+            Statement::Throw(value) => self.line(format!(
+                "throw {};",
+                value.value.render_from(line.after("throw "))
+            )),
             Statement::Break(label) => self.line(transfer("break", &label)),
             Statement::Continue(label) => self.line(transfer("continue", &label)),
             Statement::Block { label, body } => {
@@ -227,29 +237,38 @@ impl CodeWriter {
                 header,
                 body,
             } => {
+                let label = prefix(&label);
+                let line = line.after(&label);
                 let (opening, closing) = match header {
-                    LoopHeader::While(condition) => {
-                        (format!("while ({})", condition.render()), String::from("}"))
-                    }
+                    LoopHeader::While(condition) => (
+                        format!("while ({})", condition.render_from(line.after("while ("))),
+                        String::from("}"),
+                    ),
                     LoopHeader::DoWhile(condition) => (
                         String::from("do"),
-                        format!("}} while ({});", condition.render()),
+                        format!(
+                            "}} while ({});",
+                            condition.render_from(line.after("} while ("))
+                        ),
                     ),
                     LoopHeader::For {
                         initializer,
                         condition,
                         update,
-                    } => (
-                        format!(
-                            "for ({}; {}; {})",
-                            initializer.map(|value| simple(*value)).unwrap_or_default(),
-                            condition.render(),
-                            simple(*update)
-                        ),
-                        String::from("}"),
-                    ),
+                    } => {
+                        let mut opening = String::from("for (");
+                        if let Some(value) = initializer {
+                            opening.push_str(&simple(*value, line.after(&opening)));
+                        }
+                        opening.push_str("; ");
+                        opening.push_str(&condition.render_from(line.after(&opening)));
+                        opening.push_str("; ");
+                        opening.push_str(&simple(*update, line.after(&opening)));
+                        opening.push(')');
+                        (opening, String::from("}"))
+                    }
                 };
-                self.open(format!("{}{opening} {{", prefix(&label)));
+                self.open(format!("{label}{opening} {{"));
                 self.source_body(body);
                 self.close(closing);
             }
@@ -261,7 +280,9 @@ impl CodeWriter {
                 self.open(format!(
                     "{}switch ({}) {{",
                     prefix(&label),
-                    value.value.render()
+                    value
+                        .value
+                        .render_from(line.after(&prefix(&label)).after("switch ("))
                 ));
                 let mut keys = value.keys;
                 for case in cases {
@@ -313,27 +334,41 @@ impl CodeWriter {
                 } else {
                     monitor
                 };
-                self.open(format!("synchronized ({}) {{", monitor.render()));
+                self.open(format!(
+                    "synchronized ({}) {{",
+                    monitor.render_from(line.after("synchronized ("))
+                ));
                 self.source_body(body);
                 self.close("}");
             }
         }
     }
-    fn conditional(&mut self, condition: Expr, mut yes: Body, mut no: Body) {
-        self.open(format!("if ({}) {{", condition.render()));
+    fn conditional(&mut self, mut condition: Expr, mut yes: Body, mut no: Body) {
+        let mut keyword = "if";
         loop {
+            // Declarations, stores or dead guards can disappear after the CFG
+            // chose an orientation. Lay out the arms that actually survived.
+            if yes.is_empty() && !no.is_empty() {
+                condition = condition.negated_test();
+                std::mem::swap(&mut yes, &mut no);
+            }
+            self.open(format!(
+                "{keyword} ({}) {{",
+                condition.render_from(self.body_line().after(keyword).after(" ("))
+            ));
             self.source_body(yes);
             if no.len() == 1 && matches!(no.first(), Some(Statement::If { .. })) {
                 let Statement::If {
-                    condition,
+                    condition: next,
                     yes: nested_yes,
                     no: nested_no,
                 } = no.pop().unwrap()
                 else {
                     unreachable!()
                 };
-                self.close(format!("}} else if ({}) {{", condition.render()));
-                self.indent += 1;
+                self.indent -= 1;
+                keyword = "} else if";
+                condition = next;
                 yes = nested_yes;
                 no = nested_no;
             } else {
@@ -397,7 +432,7 @@ pub(super) fn layout(body: Body, thrown: crate::java::exceptions::Thrown) -> Pla
     }
 }
 
-fn simple(value: Simple) -> String {
+fn simple(value: Simple, line: Line) -> String {
     match value {
         Simple::Declare {
             binding,
@@ -415,15 +450,20 @@ fn simple(value: Simple) -> String {
             value,
             declaration,
         } => {
-            let expression = value.into_expression(binding.expression()).render();
-            if declaration {
-                format!("{} {expression}", binding.type_name)
+            let mut prefix = if declaration {
+                format!("{} ", binding.type_name)
             } else {
-                expression
-            }
+                String::new()
+            };
+            let expression = value.into_expression(binding.expression());
+            prefix.push_str(&expression.render_from(line.after(&prefix)));
+            prefix
         }
-        Simple::Expression(value) | Simple::Delegation(value) => value.render(),
-        Simple::Generated { type_name, value } => format!("{type_name} {}", value.render()),
+        Simple::Expression(value) | Simple::Delegation(value) => value.render_from(line),
+        Simple::Generated { type_name, value } => format!(
+            "{type_name} {}",
+            value.render_from(line.after(&type_name).after(" "))
+        ),
     }
 }
 

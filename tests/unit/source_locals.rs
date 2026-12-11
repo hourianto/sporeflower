@@ -145,6 +145,24 @@ fn entry_defaults_stay_outside_repetition_but_dead_entry_values_can_initialize()
 }
 
 #[test]
+fn handlers_need_defaults_only_for_locals_read_before_their_own_writes() {
+    let mut body = vec![Statement::Try {
+        body: vec![assign(L0, value()), assign(L1, value())],
+        catches: vec![crate::java::source::Catch {
+            local: None,
+            catch_type: "java/lang/Exception".into(),
+            ty: "Exception".into(),
+            name: "e".into(),
+            body: vec![assign(L1, binding(L0).expression()), returned(L1)],
+        }],
+        cleanup: None,
+    }];
+    place(&mut body, inputs());
+    assert!(standalone(&body[0], L0, true));
+    assert!(standalone(&body[1], L1, false));
+}
+
+#[test]
 fn constructor_entry_declarations_follow_explicit_delegation() {
     let mut declarations = inputs();
     let local = declarations[L0].as_mut().unwrap();

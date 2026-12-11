@@ -121,7 +121,109 @@ impl MethodIr {
     }
 }
 
+// Rewriters select an operand by its position during a read-only walk. Match
+// borrowed fields once so visiting &ValueId and rewriting &mut ValueId always
+// agree on order, including repeated uses of the same value.
+macro_rules! target_operands {
+    ($target:expr, $visit:ident) => {
+        match $target {
+            UpdateTarget::Field { receiver, .. } => receiver.into_iter().for_each(&mut $visit),
+            UpdateTarget::Array { array, index, .. } => {
+                $visit(array);
+                $visit(index);
+            }
+        }
+    };
+}
+
+impl UpdateTarget {
+    pub(crate) fn for_each_operand(&self, mut visit: impl FnMut(ValueId)) {
+        let mut operand = |value: &ValueId| visit(*value);
+        target_operands!(self, operand);
+    }
+}
+
+macro_rules! value_operands {
+    ($kind:expr, $visit:ident) => {
+        match $kind {
+            Self::Select {
+                condition: Condition { left, right, .. },
+                then_value,
+                else_value,
+            } => {
+                $visit(left);
+                $visit(right);
+                $visit(then_value);
+                $visit(else_value);
+            }
+            Self::Phi { inputs, .. } => {
+                for PhiInput { value, .. } in inputs {
+                    $visit(value);
+                }
+            }
+            Self::Alias(value)
+            | Self::InlineAssign { value, .. }
+            | Self::LocalUpdate { value, .. }
+            | Self::Unary { value, .. }
+            | Self::Cast { value, .. }
+            | Self::InstanceOf { value, .. }
+            | Self::ArrayLength { array: value }
+            | Self::Field {
+                receiver: Some(value),
+                ..
+            } => $visit(value),
+            Self::Binary { left, right, .. }
+            | Self::Compare { left, right, .. }
+            | Self::ArrayLoad {
+                array: left,
+                index: right,
+                ..
+            } => {
+                $visit(left);
+                $visit(right);
+            }
+            Self::Update { target, .. } => target_operands!(target, $visit),
+            Self::CompoundUpdate { target, right, .. } => {
+                target_operands!(target, $visit);
+                $visit(right);
+            }
+            Self::Call { receiver, args, .. } => {
+                if let Some(value) = receiver {
+                    $visit(value);
+                }
+                for arg in args {
+                    $visit(arg);
+                }
+            }
+            Self::New { args, .. }
+            | Self::NewArray {
+                dimensions: args, ..
+            }
+            | Self::ArrayInitializer { values: args, .. } => {
+                for arg in args {
+                    $visit(arg);
+                }
+            }
+            Self::InitializeClass { .. }
+            | Self::Parameter { .. }
+            | Self::Literal(_)
+            | Self::Field { receiver: None, .. }
+            | Self::Allocation { .. }
+            | Self::CaughtException { .. } => {}
+        }
+    };
+}
+
 impl ValueKind {
+    /// Keep a removed SSA definition's arena index without retaining its
+    /// operands or effects. An empty phi contributes no incoming edges.
+    pub(super) fn retired() -> Self {
+        Self::Phi {
+            inputs: vec![],
+            slot: None,
+        }
+    }
+
     /// A literal that can be emitted at a use without scheduling its evaluation.
     pub(super) fn is_plain_literal(&self) -> bool {
         matches!(self, Self::Literal(_)) && !self.is_observable()
@@ -153,139 +255,13 @@ impl ValueKind {
     }
 
     pub fn for_each_operand(&self, mut visit: impl FnMut(ValueId)) {
-        match self {
-            Self::Select {
-                condition,
-                then_value,
-                else_value,
-            } => {
-                visit(condition.left);
-                visit(condition.right);
-                visit(*then_value);
-                visit(*else_value);
-            }
-            Self::Phi { inputs, .. } => {
-                for input in inputs {
-                    visit(input.value);
-                }
-            }
-            Self::Alias(value)
-            | Self::InlineAssign { value, .. }
-            | Self::LocalUpdate { value, .. }
-            | Self::Unary { value, .. }
-            | Self::Cast { value, .. }
-            | Self::InstanceOf { value, .. } => visit(*value),
-            Self::Binary { left, right, .. } | Self::Compare { left, right, .. } => {
-                visit(*left);
-                visit(*right);
-            }
-            Self::Field {
-                receiver: Some(value),
-                ..
-            } => visit(*value),
-            Self::Update { target, .. } => target.for_each_operand(&mut visit),
-            Self::CompoundUpdate { target, right, .. } => {
-                target.for_each_operand(&mut visit);
-                visit(*right);
-            }
-            Self::ArrayLoad { array, index, .. } => {
-                visit(*array);
-                visit(*index);
-            }
-            Self::ArrayLength { array } => visit(*array),
-            Self::Call { receiver, args, .. } => {
-                if let Some(value) = receiver {
-                    visit(*value);
-                }
-                for value in args {
-                    visit(*value);
-                }
-            }
-            Self::New { args, .. } => {
-                for value in args {
-                    visit(*value);
-                }
-            }
-            Self::NewArray { dimensions, .. } => {
-                for value in dimensions {
-                    visit(*value);
-                }
-            }
-            Self::ArrayInitializer { values, .. } => {
-                for value in values {
-                    visit(*value);
-                }
-            }
-            _ => {}
-        }
+        let mut operand = |value: &ValueId| visit(*value);
+        value_operands!(self, operand);
     }
 
     pub(crate) fn map_operands(&mut self, mut map: impl FnMut(ValueId) -> ValueId) {
-        match self {
-            Self::Select {
-                condition,
-                then_value,
-                else_value,
-            } => {
-                condition.left = map(condition.left);
-                condition.right = map(condition.right);
-                *then_value = map(*then_value);
-                *else_value = map(*else_value);
-            }
-            Self::Phi { inputs, .. } => {
-                for input in inputs {
-                    input.value = map(input.value);
-                }
-            }
-            Self::Alias(value)
-            | Self::InlineAssign { value, .. }
-            | Self::LocalUpdate { value, .. }
-            | Self::Unary { value, .. }
-            | Self::Cast { value, .. }
-            | Self::InstanceOf { value, .. } => *value = map(*value),
-            Self::Binary { left, right, .. } | Self::Compare { left, right, .. } => {
-                *left = map(*left);
-                *right = map(*right);
-            }
-            Self::Field {
-                receiver: Some(value),
-                ..
-            } => *value = map(*value),
-            Self::Update { target, .. } => target.map_operands(&mut map),
-            Self::CompoundUpdate { target, right, .. } => {
-                target.map_operands(&mut map);
-                *right = map(*right);
-            }
-            Self::ArrayLoad { array, index, .. } => {
-                *array = map(*array);
-                *index = map(*index);
-            }
-            Self::ArrayLength { array } => *array = map(*array),
-            Self::Call { receiver, args, .. } => {
-                if let Some(value) = receiver {
-                    *value = map(*value);
-                }
-                for value in args {
-                    *value = map(*value);
-                }
-            }
-            Self::New { args, .. } => {
-                for value in args {
-                    *value = map(*value);
-                }
-            }
-            Self::NewArray { dimensions, .. } => {
-                for value in dimensions {
-                    *value = map(*value);
-                }
-            }
-            Self::ArrayInitializer { values, .. } => {
-                for value in values {
-                    *value = map(*value);
-                }
-            }
-            _ => {}
-        }
+        let mut operand = |value: &mut ValueId| *value = map(*value);
+        value_operands!(self, operand);
     }
 
     /// Operations whose evaluation can observe or change runtime state. Reads
@@ -454,26 +430,4 @@ pub(crate) fn is_integral(ty: &JvmType) -> bool {
         ty,
         JvmType::Boolean | JvmType::Byte | JvmType::Char | JvmType::Short | JvmType::Int
     )
-}
-
-impl UpdateTarget {
-    pub(crate) fn for_each_operand(&self, mut visit: impl FnMut(ValueId)) {
-        match self {
-            Self::Field { receiver, .. } => receiver.iter().copied().for_each(visit),
-            Self::Array { array, index, .. } => {
-                visit(*array);
-                visit(*index);
-            }
-        }
-    }
-
-    pub(crate) fn map_operands(&mut self, mut map: impl FnMut(ValueId) -> ValueId) {
-        match self {
-            Self::Field { receiver, .. } => *receiver = receiver.map(map),
-            Self::Array { array, index, .. } => {
-                *array = map(*array);
-                *index = map(*index);
-            }
-        }
-    }
 }

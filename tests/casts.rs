@@ -4,6 +4,54 @@ use crate::common::{checked, sources as java_sources};
 use std::{fs, path::Path, process::Command};
 
 #[test]
+fn narrow_parameters_keep_explicit_conversions_from_raw_slots() {
+    use crate::common::{classfile::replace_utf8, compile, execute};
+    let work = tempfile::tempdir().unwrap();
+    let source = work.path().join("Slots.java");
+    let original = work.path().join("original");
+    fs::write(
+        &source,
+        r#"
+class Slots {
+    static void report(int b, int s, int c) {
+        System.out.println(b);
+        System.out.println(s);
+        System.out.println(c);
+        System.out.println((byte)b);
+        System.out.println((short)s);
+        System.out.println((int)(char)c);
+    }
+}
+class Caller {
+    public static void main(String[] args) { Slots.report(128, 32768, -1); }
+}
+"#,
+    )
+    .unwrap();
+    compile(&[source], &original, None);
+    let slots = original.join("Slots.class");
+    let caller = original.join("Caller.class");
+    for path in [&slots, &caller] {
+        let mut bytes = fs::read(path).unwrap();
+        replace_utf8(&mut bytes, "(III)V", "(BSC)V");
+        fs::write(path, bytes).unwrap();
+    }
+    let expected = execute(&original, "Caller");
+    for preserve in [false, true] {
+        let generated = work.path().join(format!("source-{preserve}"));
+        let rebuilt = work.path().join(format!("rebuilt-{preserve}"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_sporeflower"));
+        if preserve {
+            command.arg("--preserve-bytecode");
+        }
+        checked(command.arg(&slots).arg(&generated).arg("--no-api"));
+        compile(&java_sources(&generated), &rebuilt, None);
+        fs::copy(&caller, rebuilt.join("Caller.class")).unwrap();
+        assert_eq!(expected, execute(&rebuilt, "Caller"));
+    }
+}
+
+#[test]
 fn unknown_hierarchy_conversions_compile_with_stubs_and_run_with_real_subtypes() {
     use sporeflower::{api::ApiCatalog, input::Input, naming::NamePlan, program::Program};
 
@@ -451,12 +499,6 @@ fn constant_choice_bytecode(mut bytes: Vec<u8>) -> Vec<u8> {
         bytecode::{Operand, decode},
         classfile::{ClassFile, Constant},
     };
-    fn u2(bytes: &[u8], at: usize) -> usize {
-        u16::from_be_bytes(bytes[at..at + 2].try_into().unwrap()) as usize
-    }
-    fn u4(bytes: &[u8], at: usize) -> usize {
-        u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap()) as usize
-    }
     let class = ClassFile::parse(&bytes).unwrap();
     let string = class
         .constant_pool
@@ -471,54 +513,13 @@ fn constant_choice_bytecode(mut bytes: Vec<u8>) -> Vec<u8> {
                 .map(|_| index as u16)
         })
         .unwrap();
-    let attribute_name = class
-        .constant_pool
-        .entries
-        .iter()
-        .position(|entry| matches!(entry, Constant::Utf8(name) if name == "ConstantValue"))
-        .unwrap() as u16;
-    let mut at = 10;
-    let mut index = 1;
-    while index < u2(&bytes, 8) {
-        let tag = bytes[at];
-        at += 1;
-        at += match tag {
-            1 => 2 + u2(&bytes, at),
-            3 | 4 | 9 | 10 | 11 | 12 => 4,
-            5 | 6 => {
-                index += 1;
-                8
-            }
-            7 | 8 | 16 => 2,
-            15 => 3,
-            _ => panic!("unexpected fixture constant {tag}"),
-        };
-        index += 1;
-    }
-    at += 6;
-    at += 2 + 2 * u2(&bytes, at);
-    let fields = u2(&bytes, at);
-    at += 2;
-    for _ in 0..fields {
-        let start = at;
-        let name = class.constant_pool.utf8(u2(&bytes, at + 2) as u16).unwrap();
-        let attributes = u2(&bytes, at + 6);
-        at += 8;
-        for _ in 0..attributes {
-            at += 6 + u4(&bytes, at + 2);
-        }
-        if matches!(name, "c" | "d") {
-            let flags = u2(&bytes, start) as u16 | 0x10;
-            bytes[start..start + 2].copy_from_slice(&flags.to_be_bytes());
-            bytes[start + 6..start + 8].copy_from_slice(&((attributes + 1) as u16).to_be_bytes());
-            let mut attribute = Vec::new();
-            attribute.extend(attribute_name.to_be_bytes());
-            attribute.extend(2u32.to_be_bytes());
-            attribute.extend(string.to_be_bytes());
-            bytes.splice(at..at, attribute);
-            at += 8;
-        }
-    }
+    crate::common::classfile::make_final(
+        &mut bytes,
+        |field| {
+            matches!(field.name.as_str(), "c" | "d") && field.descriptor == "Ljava/lang/String;"
+        },
+        Some(class.constant_pool.get(string).unwrap().clone()),
+    );
     for name in ["literal", "finalFields", "concatenation", "noOverload"] {
         let class = ClassFile::parse(&bytes).unwrap();
         let original = class
@@ -557,22 +558,13 @@ fn constant_choice_bytecode(mut bytes: Vec<u8>) -> Vec<u8> {
         let outer = outer.pc as usize;
         code[outer + 1..outer + 3].copy_from_slice(&((call + 3 - outer) as i16).to_be_bytes());
         code.splice(call..call, [0xa7, 0, 3]);
-        let positions: Vec<_> = bytes
-            .windows(original.bytes.len())
-            .enumerate()
-            .filter_map(|(at, window)| (window == original.bytes).then_some(at))
-            .collect();
-        assert_eq!(positions.len(), 1);
-        let start = positions[0] - 8;
-        let length = u4(&bytes, start - 4);
         let mut attribute = Vec::new();
         attribute.extend(original.max_stack.to_be_bytes());
         attribute.extend(original.max_locals.to_be_bytes());
         attribute.extend((code.len() as u32).to_be_bytes());
         attribute.extend(code);
         attribute.extend([0, 0, 0, 0]); // no exception handlers or stale frame/debug attributes
-        bytes[start - 4..start].copy_from_slice(&(attribute.len() as u32).to_be_bytes());
-        bytes.splice(start..start + length, attribute);
+        crate::common::classfile::replace_code_attribute(&mut bytes, name, "(Z)I", attribute);
     }
     bytes[4..8].copy_from_slice(&[0, 0, 0, 49]);
     bytes
@@ -608,18 +600,9 @@ fn interface_constant_bytecode(mut bytes: Vec<u8>) -> Vec<u8> {
                 .map(|_| index as u16)
         })
         .unwrap();
-    let original = &class
-        .methods
-        .iter()
-        .find(|method| method.name == "<clinit>")
-        .unwrap()
-        .code
-        .as_ref()
-        .unwrap()
-        .bytes;
-    let mut code = original.clone();
+    let code = crate::common::classfile::code(&mut bytes, "<clinit>", "()V");
     let mut replacements = 0;
-    for instruction in decode(original).unwrap() {
+    for instruction in decode(code).unwrap() {
         if instruction.opcode == 0xb2 {
             let Operand::Constant(index) = instruction.operand else {
                 unreachable!()
@@ -633,14 +616,6 @@ fn interface_constant_bytecode(mut bytes: Vec<u8>) -> Vec<u8> {
         }
     }
     assert_eq!(replacements, 2);
-    let positions: Vec<_> = bytes
-        .windows(original.len())
-        .enumerate()
-        .filter_map(|(at, window)| (window == original).then_some(at))
-        .collect();
-    assert_eq!(positions.len(), 1);
-    let start = positions[0];
-    bytes[start..start + code.len()].copy_from_slice(&code);
     bytes[4..8].copy_from_slice(&[0, 0, 0, 49]);
     bytes
 }

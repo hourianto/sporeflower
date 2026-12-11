@@ -27,6 +27,7 @@ mod regions;
 mod scopes;
 mod stackify;
 mod synchronized;
+pub(crate) use synchronized::monitor_failure;
 pub(crate) mod tree;
 
 use crate::cfg::HandlerEdge;
@@ -466,7 +467,7 @@ pub struct Catch {
 }
 
 pub fn structure(prepared: &PreparedIr) -> crate::Result<StructuredMethod> {
-    structure_with_filter(prepared, None, None)
+    structure_with_filter(&analysis::MethodAnalysis::new(prepared.ir(), None), None)
 }
 
 /// Source-language eligibility is a view over the proved regions. The ordered
@@ -474,33 +475,41 @@ pub fn structure(prepared: &PreparedIr) -> crate::Result<StructuredMethod> {
 pub(crate) type HandlerFilter<'a> =
     dyn Fn(BlockId, Option<&[Stmt]>, &[HandlerEdge]) -> Vec<HandlerEdge> + 'a;
 
+use duplication::{JoinBudget, JoinCost, JoinCosts};
 use eligibility::SourceHandlers;
 
 pub(crate) fn structure_with_filter(
-    prepared: &PreparedIr,
+    analysis: &analysis::MethodAnalysis<'_>,
     filter: Option<&HandlerFilter<'_>>,
-    method: Option<crate::program::MethodFacts<'_>>,
 ) -> crate::Result<StructuredMethod> {
-    let ir = prepared.ir();
+    let ir = analysis.ir;
     if let Some(body) = linear_body(ir) {
         return Ok(StructuredMethod {
             body,
             ..Default::default()
         });
     }
-    let analysis = analysis::MethodAnalysis::new(ir, method);
-    let source = filter.map(|filter| SourceHandlers {
-        analysis: &analysis,
-        filter,
-    });
+    let source = filter.map(|filter| SourceHandlers { analysis, filter });
     // Only the outer lexical graph may spend this method's optional join budget.
     // Subregions and recovery overlays already own separate source occurrences.
-    let leaf_budget = match method.and_then(crate::program::MethodFacts::code_len) {
-        Some(0..=48_000) => 512,
-        _ => 0,
+    let costs = JoinCosts::new(ir);
+    let source_cost = |node, copies| {
+        let mut cost = JoinCost::default();
+        costs.add(&mut cost, node, &ir.blocks.get(node)?.statements, copies);
+        (cost.independent_calls <= 1).then_some(cost)
     };
-    let result = cleanup::recover(&analysis, source).lower(source, leaf_budget)?;
-    finalize_source(analysis.ir, result)
+    let leaf_budget = match analysis
+        .method
+        .and_then(crate::program::MethodFacts::code_len)
+    {
+        Some(0..=48_000) => JoinBudget {
+            remaining: 512,
+            source_cost: &source_cost,
+        },
+        _ => JoinBudget::NONE,
+    };
+    let result = cleanup::recover(analysis, source).lower(source, leaf_budget)?;
+    finalize_source(&costs, result)
 }
 
 /// An unprotected chain has no joins, scopes or transfers to reconstruct.
@@ -536,11 +545,15 @@ fn linear_body(ir: &MethodIr) -> Option<Vec<Stmt>> {
 /// tree. Cleanup ownership is already settled in the graph, so continuation
 /// and predicate projection see the final topology and remove redundant labels
 /// bottom-up without another cleanup proof or structural repair.
-fn finalize_source(ir: &MethodIr, mut result: StructuredMethod) -> crate::Result<StructuredMethod> {
+fn finalize_source(
+    costs: &JoinCosts,
+    mut result: StructuredMethod,
+) -> crate::Result<StructuredMethod> {
+    let ir = costs.ir;
     ensure_lowered(&result.body)?;
     result.body = scopes::normalize(ir, result.body);
     result.body = prefix::normalize(result.body);
-    result.body = predicates::normalize(ir, result.body);
+    result.body = predicates::normalize(costs, result.body);
     renumber_regions(&mut result.body);
     ensure_lowered(&result.body)?;
     result.statistics = statistics(&result.body);
@@ -559,13 +572,13 @@ fn structure_graph_inner(
     graph: &FlowGraph,
     eligibility: &eligibility::Eligibility<'_>,
 ) -> crate::Result<StructuredMethod> {
-    structure_graph_with_budget(graph, eligibility, 0)
+    structure_graph_with_budget(graph, eligibility, JoinBudget::NONE)
 }
 
 fn structure_graph_with_budget(
     graph: &FlowGraph,
     eligibility: &eligibility::Eligibility<'_>,
-    leaf_budget: usize,
+    leaf_budget: JoinBudget<'_>,
 ) -> crate::Result<StructuredMethod> {
     analysis::validate(graph)?;
     let mut recovery_attempts = Vec::new();
@@ -573,8 +586,12 @@ fn structure_graph_with_budget(
         return Ok(StructuredMethod::default());
     }
     if graph.blocks.iter().any(|block| !block.handlers.is_empty())
-        && let Some(body) =
-            exception::recover_with_eligibility(graph, eligibility, &mut recovery_attempts)
+        && let Some(body) = exception::recover_with_eligibility(
+            graph,
+            eligibility,
+            leaf_budget,
+            &mut recovery_attempts,
+        )
     {
         let labeled_regions = count_labels(&body);
         return Ok(StructuredMethod {
@@ -615,7 +632,7 @@ fn structure_graph_with_budget(
 fn recover_normal_flow(
     graph: &FlowGraph,
     attempts: &mut Vec<RecoveryAttempt>,
-    leaf_budget: usize,
+    leaf_budget: JoinBudget<'_>,
 ) -> attempt::RecoveryResult<Vec<Stmt>> {
     let contracted = connectors::contract(graph);
     let graph = contracted.as_ref().unwrap_or(graph);

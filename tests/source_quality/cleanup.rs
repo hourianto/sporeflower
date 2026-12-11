@@ -24,7 +24,7 @@ fn specialize_normal_cleanup(directory: &Path) {
         .unwrap()
         .handler_pc;
     let instructions = bytecode::decode(&code.bytes).unwrap();
-    let mut optimized = code.bytes.clone();
+    let optimized = crate::common::classfile::code(&mut bytes, "load", "()V");
     let mut removed = 0;
     for pair in instructions.windows(2) {
         if pair[1].pc >= handler {
@@ -40,13 +40,6 @@ fn specialize_normal_cleanup(directory: &Path) {
         removed, 2,
         "both successful allocations must specialize their guards"
     );
-    let offsets: Vec<_> = bytes
-        .windows(code.bytes.len())
-        .enumerate()
-        .filter_map(|(offset, candidate)| (candidate == code.bytes).then_some(offset))
-        .collect();
-    assert_eq!(offsets.len(), 1);
-    bytes[offsets[0]..offsets[0] + optimized.len()].copy_from_slice(&optimized);
     fs::write(path, bytes).unwrap();
 }
 

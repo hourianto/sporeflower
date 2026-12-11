@@ -12,7 +12,7 @@ const PREFIX_COST_LIMIT: usize = super::duplication::BLOCK_COST_LIMIT;
 const METHOD_COST_LIMIT: usize = 192;
 
 pub(super) fn recover(graph: &FlowGraph, analysis: &Analysis) -> RecoveryResult<Vec<Stmt>> {
-    let mut rejected_entry = graph.entry;
+    let mut rejection = RecoveryRejection::at(graph.entry, RejectionReason::EntryPrefix);
     let mut splits = Vec::new();
     let mut total_cost = 0;
     for (prefix, data) in graph.blocks.iter_enumerated() {
@@ -38,26 +38,26 @@ pub(super) fn recover(graph: &FlowGraph, analysis: &Analysis) -> RecoveryResult<
         if incoming.is_empty() {
             continue;
         }
-        rejected_entry = prefix;
-        let Some(cost) = data.duplication_cost else {
-            continue;
-        };
-        if cost as usize > PREFIX_COST_LIMIT
-            || total_cost + cost as usize > METHOD_COST_LIMIT
-            || analysis.handler_entries[prefix]
+        if analysis.handler_entries[prefix]
             || analysis.handler_entries[header]
             || !data.handlers.is_empty()
         {
+            rejection = RecoveryRejection::at(prefix, RejectionReason::EntryHandler);
             continue;
         }
+        let Some(cost) = data
+            .duplication_cost
+            .map(usize::from)
+            .filter(|&cost| cost <= PREFIX_COST_LIMIT && total_cost + cost <= METHOD_COST_LIMIT)
+        else {
+            rejection = RecoveryRejection::at(prefix, RejectionReason::EntryCost);
+            continue;
+        };
         splits.push((prefix, incoming));
-        total_cost += cost as usize;
+        total_cost += cost;
     }
     if splits.is_empty() {
-        return Err(RecoveryRejection::at(
-            rejected_entry,
-            RejectionReason::EntryPrefix,
-        ));
+        return Err(rejection);
     }
     let mut overlay = graph.clone();
     let mut originals = BTreeMap::new();

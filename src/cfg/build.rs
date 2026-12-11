@@ -2,10 +2,25 @@ use super::*;
 use crate::bytecode::Operand;
 use crate::index::IdVec;
 use anyhow::{Context, ensure};
+use std::collections::BTreeSet;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Boundaries {
+    TableRows,
+    OrderedCatches,
+}
 
 pub fn build(
     instructions: &[Instruction],
     exceptions: &[ExceptionHandler],
+) -> Result<ControlFlowGraph> {
+    from_table(instructions, exceptions, Boundaries::TableRows)
+}
+
+pub(super) fn from_table(
+    instructions: &[Instruction],
+    exceptions: &[ExceptionHandler],
+    boundaries: Boundaries,
 ) -> Result<ControlFlowGraph> {
     ensure!(
         !instructions.is_empty(),
@@ -52,26 +67,71 @@ pub fn build(
             leaders[index + 1] = true;
         }
     }
-    for handler in exceptions {
+    let mut events = Vec::with_capacity(exceptions.len() * 2);
+    let mut representatives = Vec::with_capacity(exceptions.len());
+    let mut identities = crate::hash::HashMap::default();
+    for (row, handler) in exceptions.iter().enumerate() {
         ensure!(
             handler.start_pc < handler.end_pc,
             "empty or reversed exception range"
         );
-        leaders[index_at(handler.start_pc)?] = true;
+        events.push((index_at(handler.start_pc)?, row, true));
         leaders[index_at(handler.handler_pc)?] = true;
         if handler.end_pc <= last_pc {
-            leaders[index_at(handler.end_pc)?] = true;
+            events.push((index_at(handler.end_pc)?, row, false));
         }
+        // JSR expansion needs each physical row. In the prepared graph every
+        // range of the same catch shares an identity, even across jump targets.
+        representatives.push(if boundaries == Boundaries::TableRows {
+            row
+        } else {
+            *identities
+                .entry((handler.handler_pc, &handler.catch_type))
+                .or_insert(row)
+        });
     }
-    let starts: Vec<usize> = leaders
-        .iter()
-        .enumerate()
-        .filter_map(|(i, leader)| leader.then_some(i))
-        .collect();
+    events.sort_unstable();
+    let mut events = events.into_iter().peekable();
+    let mut active = BTreeSet::new();
+    let identity = |&row: &usize| representatives[row];
+    let mut starts: Vec<(usize, Vec<usize>)> = Vec::new();
+    for (index, leader) in leaders.into_iter().enumerate() {
+        let boundary = events.peek().is_some_and(|event| event.0 == index);
+        while let Some((_, row, enters)) = events.next_if(|event| event.0 == index) {
+            if enters {
+                active.insert(row);
+            } else {
+                active.remove(&row);
+            }
+        }
+        if !leader {
+            if !boundary {
+                continue;
+            }
+            if boundaries == Boundaries::OrderedCatches {
+                // A branch has no exception edge of its own. Keep an
+                // uncovered terminal transfer with its operand producers.
+                if active.is_empty()
+                    && matches!(
+                        instructions[index].operand,
+                        Operand::Branch(_) | Operand::Switch { .. }
+                    )
+                {
+                    continue;
+                }
+                // Every ordered catch matters, including shadowed entries.
+                let previous = &starts.last().unwrap().1;
+                if previous.iter().copied().eq(active.iter().map(identity)) {
+                    continue;
+                }
+            }
+        }
+        starts.push((index, active.iter().map(identity).collect()));
+    }
     let mut instruction_blocks = vec![BlockId::from_index(0); instructions.len()];
     let mut blocks = IdVec::with_capacity(starts.len());
-    for (id, &start) in starts.iter().enumerate() {
-        let end = starts.get(id + 1).copied().unwrap_or(instructions.len());
+    for (id, &(start, _)) in starts.iter().enumerate() {
+        let end = starts.get(id + 1).map_or(instructions.len(), |next| next.0);
         let id = BlockId::from_index(id);
         instruction_blocks[start..end].fill(id);
         blocks.push(BasicBlock {
@@ -84,7 +144,7 @@ pub fn build(
         });
     }
     let block_at = |pc: u32| -> Result<BlockId> { Ok(instruction_blocks[index_at(pc)?]) };
-    for block in &mut blocks {
+    for (block, (_, rows)) in blocks.iter_mut().zip(starts) {
         let last = &instructions[block.end - 1];
         let mut add = |target: BlockId| {
             if !block.successors.contains(&target) {
@@ -104,15 +164,13 @@ pub fn build(
         if last.can_fall_through() && block.end < instructions.len() {
             add(instruction_blocks[block.end]);
         }
-        let start_pc = instructions[block.start].pc;
-        for (table_index, handler) in exceptions.iter().enumerate() {
-            if handler.start_pc <= start_pc && start_pc < handler.end_pc {
-                block.handlers.push(HandlerEdge {
-                    target: block_at(handler.handler_pc).context("exception handler")?,
-                    catch_type: handler.catch_type.clone(),
-                    table_index,
-                });
-            }
+        for table_index in rows {
+            let handler = &exceptions[table_index];
+            block.handlers.push(HandlerEdge {
+                target: block_at(handler.handler_pc).context("exception handler")?,
+                catch_type: handler.catch_type.clone(),
+                table_index,
+            });
         }
     }
     for id in blocks.ids() {

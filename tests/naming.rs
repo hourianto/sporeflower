@@ -475,6 +475,54 @@ fn integer_field(flags: u16) -> Field {
 }
 
 #[test]
+fn field_renaming_cannot_capture_an_executable_missing_reference() {
+    let field = MemberId { class: 0, index: 0 };
+    for used in [false, true] {
+        let mut owner = class("Owner", None, &[], 1, &[]);
+        owner.fields.push(Field {
+            name: "original".into(),
+            ..integer_field(9)
+        });
+        field_read(
+            &mut owner,
+            "Owner",
+            9,
+            if used { "()I" } else { "()V" },
+            if used { &[0xb2, 0, 6, 0xac] } else { &[0xb1] },
+        );
+        let input = [owner];
+        let program = Program::new(&input, &[]).unwrap();
+        let mut overrides = NameOverrides::default();
+        overrides.fields.insert(field, "value".into());
+        let plan = NamePlan::build_with_overrides(&program, &Default::default(), &overrides);
+        if used {
+            let error = plan.unwrap_err().to_string();
+            assert!(
+                error.contains("Owner.value:I") && error.contains("Owner.original"),
+                "{error}"
+            );
+        } else {
+            assert_eq!(plan.unwrap().field_name(field), "value");
+        }
+    }
+}
+
+#[test]
+fn generated_field_names_skip_missing_references() {
+    let mut owner = class("Owner", None, &[], 1, &[]);
+    owner.fields.push(Field {
+        name: "class".into(),
+        ..integer_field(9)
+    });
+    field_read(&mut owner, "Owner", 9, "()I", &[0xb2, 0, 6, 0xac]);
+    owner.constant_pool.entries[3] = sporeflower::classfile::Constant::Utf8("field_0".into());
+    let input = [owner];
+    let program = Program::new(&input, &[]).unwrap();
+    let names = NamePlan::build(&program, &Default::default()).unwrap();
+    assert_eq!(names.field_name(MemberId { class: 0, index: 0 }), "field_1");
+}
+
+#[test]
 fn authored_split_checks_actual_package_member_accesses() {
     for used in [false, true] {
         let mut classes = vec![

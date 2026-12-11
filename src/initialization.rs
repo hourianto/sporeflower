@@ -1,8 +1,8 @@
 //! Original-identity planning for allocation and constant-read initialization.
-//! Only methods whose pending NEW crosses a possible source boundary need the
-//! full SSA analysis. The plan retains sites and owners, never whole method IR.
-use crate::bytecode::{Instruction, Operand};
-use crate::classfile::{Code, FINAL, MethodDescriptor, STATIC};
+//! Scheduling determines whether Java moves a NEW across an effect. The plan
+//! retains sites and owners, never whole method IR.
+use crate::bytecode::Operand;
+use crate::classfile::{FINAL, STATIC};
 use crate::hash::HashMap;
 use crate::ir::InitializationSite;
 use crate::program::{ClassId, MemberId, MethodScans, Program};
@@ -57,7 +57,7 @@ impl InitializationPlan {
         for (member, scan) in scans.map(program.owned_methods(), |member| {
             (member, scan_method(program, member))
         }) {
-            if scan.allocation_candidate {
+            if scan.contains_new {
                 facts.allocations.push(member);
             }
             facts.candidate_methods += usize::from(scan.candidate);
@@ -128,7 +128,7 @@ struct MethodScan {
     written_finals: Vec<MemberId>,
     non_initializer_finals: Vec<MemberId>,
     candidate: bool,
-    allocation_candidate: bool,
+    contains_new: bool,
     constants: Vec<(InitializationSite, ClassId)>,
 }
 
@@ -153,6 +153,10 @@ fn scan_method(program: &Program<'_>, member: MemberId) -> MethodScan {
     };
     let mut constant_reads = HashMap::default();
     for instruction in &instructions {
+        if instruction.opcode == 0xbb {
+            scan.contains_new = true;
+            continue;
+        }
         if !matches!(instruction.opcode, 0xb2 | 0xb3 | 0xb5) {
             continue;
         }
@@ -196,8 +200,7 @@ fn scan_method(program: &Program<'_>, member: MemberId) -> MethodScan {
             scan.non_initializer_finals.push(field);
         }
     }
-    scan.allocation_candidate = candidate(program, owner, code, &instructions).unwrap_or(false);
-    scan.candidate = scan.allocation_candidate || !constant_reads.is_empty();
+    scan.candidate = scan.contains_new || !constant_reads.is_empty();
     if !constant_reads.is_empty()
         && let Ok(prepared) = crate::cfg::PreparedCode::from_decoded(code, instructions)
     {
@@ -328,57 +331,6 @@ fn initialization_is_quiet(program: &Program<'_>, root: ClassId, include_root: b
                             .iter()
                             .any(|m| m.access_flags & (crate::classfile::ABSTRACT | STATIC) == 0)
             })
-}
-
-fn candidate(
-    program: &Program<'_>,
-    owner: ClassId,
-    code: &Code,
-    instructions: &[Instruction],
-) -> crate::Result<bool> {
-    // The raw byte check is only a fast rejection; instructions are already decoded.
-    if !code.bytes.contains(&0xbb) {
-        return Ok(false);
-    }
-    let boundaries: BTreeSet<_> = code
-        .exception_table
-        .iter()
-        .flat_map(|handler| [handler.start_pc, handler.end_pc])
-        .collect();
-    let pool = &program.class(owner).constant_pool;
-    let mut pending = None;
-    for instruction in instructions {
-        if pending.is_some() && boundaries.contains(&instruction.pc) {
-            return Ok(true);
-        }
-        if instruction.opcode == 0xbb {
-            if pending.is_some() {
-                return Ok(true);
-            }
-            pending = Some(pool.class_name(instruction.constant_index()?)?);
-        } else if let Some(allocated) = pending {
-            if matches!(instruction.opcode, 0x36..=0x3a | 0x4f..=0x58 | 0x84 | 0x99..=0xb1 | 0xb3 | 0xb5 | 0xbf | 0xc2 | 0xc3 | 0xc6 | 0xc7)
-            {
-                return Ok(true);
-            }
-            if matches!(instruction.opcode, 0xb6..=0xb9) {
-                let target = pool.member_ref(instruction.constant_index()?)?;
-                if target.name == "<init>" {
-                    if allocated != target.owner
-                        || failed_constructor(program, target.owner, target.descriptor, owner)
-                    {
-                        return Ok(true);
-                    }
-                    pending = None;
-                } else if MethodDescriptor::parse(target.descriptor)?.return_type
-                    == crate::classfile::JvmType::Void
-                {
-                    return Ok(true);
-                }
-            }
-        }
-    }
-    Ok(pending.is_some())
 }
 
 fn failed_constructor_sites(

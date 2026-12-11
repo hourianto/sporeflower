@@ -63,6 +63,37 @@ fn an_empty_guard_keeps_only_an_observable_test() {
 }
 
 #[test]
+fn a_single_live_arm_has_the_same_layout_under_either_branch_polarity() {
+    let output = |reversed: bool| {
+        let test = Expr::binary(
+            Operator::Less,
+            Expr::atom("read")
+                .invoke(vec![])
+                .with_type(Some(&JvmType::Float)),
+            Expr::atom("bound").with_type(Some(&JvmType::Float)),
+        );
+        let mut yes = vec![call("consume")];
+        let mut no = vec![];
+        let condition = if reversed {
+            std::mem::swap(&mut yes, &mut no);
+            test.negated_test()
+        } else {
+            test
+        };
+        render(vec![Statement::If {
+            condition: Expr::atom("first").invoke(vec![]),
+            yes: vec![call("stop")],
+            no: vec![Statement::If { condition, yes, no }],
+        }])
+    };
+    let text = output(false);
+    assert_eq!(output(true), text);
+    assert!(text.contains("} else if (read() < bound) {"), "{text}");
+    assert_eq!(text.matches("consume();").count(), 1);
+    assert_eq!(text.matches("read()").count(), 1);
+}
+
+#[test]
 fn straight_line_setup_precedes_its_label_inside_the_same_monitor() {
     let label = Some("done".to_owned());
     let mut body = vec![Statement::Synchronized {

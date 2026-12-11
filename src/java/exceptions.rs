@@ -75,12 +75,12 @@ impl Thrown {
 /// Recover handler ownership using bytecode effects. Java checker witnesses and
 /// escaping source effects belong to the later finalized source-body plan.
 pub fn structure(
-    cx: &super::context::EmissionContext<'_, '_>,
-    member: Option<MemberId>,
-    prepared: &crate::structure::PreparedIr,
+    expr: &super::expr::ExprPlanner<'_, '_>,
 ) -> crate::Result<crate::structure::StructuredMethod> {
+    let cx = expr.cx;
+    let member = expr.member;
     let program = cx.program;
-    let ir = prepared.ir();
+    let ir = expr.ir;
     let filter = |block, region: Option<&[Stmt]>, handlers: &[crate::cfg::HandlerEdge]| {
         let thrown = if let Some(region) = region {
             effects(cx, member, ir, region)
@@ -91,11 +91,7 @@ pub fn structure(
         };
         select_handlers(program, &thrown, handlers)
     };
-    crate::structure::structure_with_filter(
-        prepared,
-        Some(&filter),
-        member.map(|m| program.method_facts(m)),
-    )
+    crate::structure::structure_with_filter(&expr.effects, Some(&filter))
 }
 
 fn select_handlers(

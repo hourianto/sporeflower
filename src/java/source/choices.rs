@@ -2,7 +2,7 @@
 use super::{bound, evaluation};
 use crate::java::syntax::{Expr, Expression as BoundExpression, Operator, Prefix};
 const MAX_CHOICE_DEPTH: usize = 3;
-const MAX_RETURN_CHOICE_NODES: usize = 24;
+const MAX_STATEMENT_CHOICE_NODES: usize = 24;
 
 /// Present a complete storage decision as an initializer and guarded overrides.
 /// Only local, nonthrowing defaults move; exceptional observers keep the old
@@ -451,6 +451,10 @@ pub(super) fn append_bound(
                     &b.assigned_value(bv),
                     &a.value_type(),
                 ),
+                (
+                    bound::Statement::Simple(bound::Simple::Expression(a)),
+                    bound::Statement::Simple(bound::Simple::Expression(b)),
+                ) => project_store(&condition, a, b),
                 _ => None,
             };
             if let Some(value) = candidate {
@@ -463,6 +467,9 @@ pub(super) fn append_bound(
                             declaration: false,
                         })
                     }
+                    bound::Statement::Simple(bound::Simple::Expression(_)) => {
+                        bound::Statement::Simple(bound::Simple::Expression(value))
+                    }
                     _ => unreachable!(),
                 }
             } else {
@@ -471,6 +478,13 @@ pub(super) fn append_bound(
         }
         statement => statement,
     };
+    if let bound::Statement::Simple(bound::Simple::Expression(outer)) = &mut statement
+        && let Some(bound::Statement::Simple(bound::Simple::Expression(inner))) = body.last()
+        && let Some(chain) = chain_stores(inner, outer)
+    {
+        *outer = chain;
+        body.pop();
+    }
     if let bound::Statement::If { condition, yes, no } = &mut statement
         && !yes.is_empty()
         && !no.is_empty()
@@ -560,16 +574,102 @@ fn choose_return(
     // should make a compact choice, not combine two substantial call trees.
     // Stack-join assignments still use the larger expression budget below.
     if result.ty != crate::classfile::JvmType::Boolean
-        && evaluation::cost(&mut value).nodes > MAX_RETURN_CHOICE_NODES
+        && evaluation::cost(&mut value).nodes > MAX_STATEMENT_CHOICE_NODES
     {
         return None;
     }
     Some(value)
 }
 
+/// Complementary boolean arms materialize the truth of the test, including
+/// when the input boolean slot may contain a noncanonical value.
+fn projection(condition: &Expr, yes: &Expr, no: &Expr) -> Option<Expr> {
+    let yes = yes.boolean_constant()?;
+    (yes != no.boolean_constant()?).then(|| {
+        if yes {
+            condition.clone()
+        } else {
+            condition.clone().negated_test()
+        }
+        .truth_value()
+    })
+}
+
+// In a simple Java assignment the address is computed before the RHS, but
+// the store (including any null or bounds failure) still comes after it.
+fn can_move_address(target: &Expr, across: &Expr) -> bool {
+    let address = evaluation::address_effects(&mut target.clone());
+    address.discardable() && address.commutes(&evaluation::effects(&mut across.clone()))
+}
+
+fn chain_stores(inner: &Expr, outer: &Expr) -> Option<Expr> {
+    let [target, value] = outer.plain_assignment()?;
+    let mut previous = inner.plain_assignment()?;
+    // Keep chains short. A repeated literal is useful for array fills, but
+    // independent field defaults are clearer on their own lines.
+    if let Some(first) = previous[1].plain_assignment() {
+        previous = first;
+    }
+    match &value.kind {
+        BoundExpression::Local { .. } => {}
+        BoundExpression::Integer { .. } | BoundExpression::Boolean(_) | BoundExpression::Null
+            if matches!(target.kind, BoundExpression::Index(_))
+                && matches!(previous[0].kind, BoundExpression::Index(_)) => {}
+        _ => return None,
+    }
+    if value != &previous[1]
+        || target.source_type()? != inner.source_type()?
+        || inner.facts.details.is_some()
+        || outer.facts.details.is_some()
+        || !can_move_address(target, inner)
+    {
+        return None;
+    }
+    let mut chain = Expr::assignment(target.clone(), inner.clone(), None);
+    (evaluation::cost(&mut chain).nodes <= MAX_STATEMENT_CHOICE_NODES).then_some(chain)
+}
+
+fn project_store(condition: &Expr, yes: &Expr, no: &Expr) -> Option<Expr> {
+    let (a, b) = (yes.plain_assignment()?, no.plain_assignment()?);
+    if a[0] != b[0] || yes.facts != no.facts {
+        return None;
+    }
+    let rhs = if let Some(value) = projection(condition, &a[1], &b[1]) {
+        value
+    } else {
+        // Keep both assignment conversions intact. Different operand types
+        // could trigger numeric promotion or require a new reference cast.
+        let ty = a[0].source_type()?;
+        if a[1].source_type() != Some(ty)
+            || b[1].source_type() != Some(ty)
+            || [condition, &a[1], &b[1]]
+                .into_iter()
+                .any(|value| evaluation::expression_mutates(&mut value.clone()))
+        {
+            return None;
+        }
+        let mut value = Expr::conditional(condition.clone(), a[1].clone(), b[1].clone());
+        let cost = evaluation::cost(&mut value);
+        if cost.nodes > MAX_STATEMENT_CHOICE_NODES || cost.conditional_depth > 2 {
+            return None;
+        }
+        value
+    };
+    if !can_move_address(&a[0], condition) {
+        return None;
+    }
+    Some(Expr {
+        facts: yes.facts.clone(),
+        ..Expr::assignment(a[0].clone(), rhs, None)
+    })
+}
+
 fn choose(condition: &Expr, yes: &Expr, no: &Expr, result: &bound::ValueType) -> Option<Expr> {
-    let projection = result.ty == crate::classfile::JvmType::Boolean
-        && matches!((yes.boolean_constant(), no.boolean_constant()), (Some(a), Some(b)) if a != b);
+    if result.ty == crate::classfile::JvmType::Boolean
+        && let Some(value) = projection(condition, yes, no)
+    {
+        return Some(value);
+    }
     let logical = result.ty == crate::classfile::JvmType::Boolean
         && (yes.boolean_constant().is_some() && no.canonical_boolean()
             || no.boolean_constant().is_some() && yes.canonical_boolean());
@@ -582,13 +682,6 @@ fn choose(condition: &Expr, yes: &Expr, no: &Expr, result: &bound::ValueType) ->
     }
     let mut value = if logical {
         match (yes.boolean_constant(), no.boolean_constant()) {
-            (Some(a), Some(b)) if a != b => {
-                if a {
-                    condition.clone().truth_value()
-                } else {
-                    condition.clone().negated_test().truth_value()
-                }
-            }
             (Some(value), _) => Expr::logical(
                 !value,
                 vec![
@@ -620,9 +713,7 @@ fn choose(condition: &Expr, yes: &Expr, no: &Expr, result: &bound::ValueType) ->
             result.operand(no.clone()),
         )
     };
-    // Removing complementary constants does not expand the predicate, even
-    // when that predicate already exceeds the composition budget.
-    (projection || evaluation::expression_fits(&mut value)).then_some(value)
+    evaluation::expression_fits(&mut value).then_some(value)
 }
 
 fn is_choice(value: &Expr) -> bool {

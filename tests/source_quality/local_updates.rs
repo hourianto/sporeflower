@@ -1,6 +1,5 @@
 //! Local updates own both their committed value and their old expression result.
 use super::support::{Fixture, assert_absent, assert_contains, method};
-use sporeflower::classfile::ClassFile;
 use std::{fs, path::Path, sync::OnceLock};
 
 /// Retain the old stack operand across the arithmetic/store, as CLDC
@@ -11,6 +10,7 @@ fn stack_countdown(directory: &Path) {
     replace_countdown(
         &mut bytes,
         "stackCountdown",
+        "(I)I",
         &[0x1a, 0x3c, 0x1a, 0x04, 0x64, 0x3b, 0x1b],
         &[0x1a, 0x59, 0x04, 0x64, 0x3b, 0x59, 0x3c],
     );
@@ -19,40 +19,30 @@ fn stack_countdown(directory: &Path) {
     replace_countdown(
         &mut bytes,
         "wideSlotCountdown",
+        "(J)I",
         &[0x1c, 0x36, 0x05, 0x1c, 0x04, 0x64, 0x3d, 0x15, 0x05],
         &[0x1c, 0x59, 0x04, 0x64, 0x3d, 0x59, 0x36, 0x05, 0x00],
     );
     fs::write(path, bytes).unwrap();
 }
 
-fn replace_countdown(bytes: &mut [u8], name: &str, old: &[u8], replacement: &[u8]) {
+fn replace_countdown(
+    bytes: &mut [u8],
+    name: &str,
+    descriptor: &str,
+    old: &[u8],
+    replacement: &[u8],
+) {
     assert_eq!(old.len(), replacement.len());
-    let class = ClassFile::parse(bytes).unwrap();
-    let code = &class
-        .methods
-        .iter()
-        .find(|method| method.name == name)
+    let range = crate::common::classfile::code_range(bytes, name, descriptor);
+    let start = range.start;
+    let code = &bytes[range];
+    let at = sporeflower::bytecode::decode(code)
         .unwrap()
-        .code
-        .as_ref()
-        .unwrap()
-        .bytes;
-    let at = code
-        .windows(old.len())
-        .position(|part| part == old)
+        .into_iter()
+        .map(|instruction| instruction.pc as usize)
+        .find(|&pc| code[pc..].starts_with(old))
         .unwrap();
-    let starts: Vec<_> = bytes
-        .windows(code.len())
-        .enumerate()
-        .filter_map(|(index, part)| (part == code).then_some(index))
-        .collect();
-    let [start] = starts.as_slice() else {
-        panic!("stack countdown bytecode must be unique");
-    };
-    assert_eq!(
-        u32::from_be_bytes(bytes[start - 4..*start].try_into().unwrap()) as usize,
-        code.len()
-    );
     let stack = u16::from_be_bytes(bytes[start - 8..start - 6].try_into().unwrap()).max(3);
     bytes[start - 8..start - 6].copy_from_slice(&stack.to_be_bytes());
     bytes[start + at..start + at + old.len()].copy_from_slice(replacement);
@@ -217,6 +207,21 @@ fn postponed_commits_keep_outward_and_handler_observations() {
         );
         assert_absent(method(source, "storeCommit"), "++]");
     }
+}
+
+#[test]
+fn consecutive_advances_share_one_cursor() {
+    let text = method(fixture(false).source("QualityLocalUpdates"), "advance");
+    assert_absent(text, "cursor2");
+    assert!(text.matches("cursor += 4;").count() >= 2, "{text}");
+    let fields = method(fixture(false).source("QualityLocalUpdates"), "writeFields");
+    assert_absent(fields, "cursor2");
+    assert_contains(fields, "value + 3;");
+    assert_eq!(
+        fields.matches("cursor = QualityLocalUpdates.pair(").count(),
+        3,
+        "{fields}"
+    );
 }
 
 #[test]

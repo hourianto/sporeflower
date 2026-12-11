@@ -1,6 +1,7 @@
 use super::*;
 use crate::classfile::{ConstantPool, JvmType};
 use crate::index::test_ids::*;
+use crate::index::{IdVec, ValueId};
 use crate::ir::lift::Event;
 use crate::ir::{InvokeKind, IrBlock, Member, MethodIr, Statement, Terminator, Value};
 

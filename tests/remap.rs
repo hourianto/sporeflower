@@ -187,6 +187,65 @@ public class Main {
 }
 
 #[test]
+fn mapped_field_lookup_preserves_the_original_superclass_across_interfaces() {
+    let work = tempfile::tempdir().unwrap();
+    let classes = compile(
+        work.path(),
+        &[(
+            "Child.java",
+            r#"class Base { public static int x = 10; }
+interface Marker { int y = Integer.parseInt("20"); }
+public class Child extends Base implements Marker {
+    public static void main(String[] args) {
+        System.out.println(Child.x);
+        System.out.println(Marker.y);
+    }
+}"#,
+        )],
+    );
+    let expected = common::execute(&classes, "Child");
+    assert_eq!(expected, b"10\n20\n");
+    let input = Input::read_for_remap(&classes).unwrap();
+    let program = Program::from_input(&input, &[]).unwrap();
+    let base = program.resolve_field("Child", "x", "I").unwrap();
+    let marker = program.resolve_field("Marker", "y", "I").unwrap();
+    let mapped = work.path().join("mapped.jar");
+    let rebuilt = work.path().join("rebuilt");
+    for (authored, name) in [(marker, "x"), (base, "y")] {
+        let mut overrides = NameOverrides::default();
+        overrides.fields.insert(authored, name.into());
+        let names =
+            NamePlan::build_with_overrides(&program, &Default::default(), &overrides).unwrap();
+        assert_eq!(names.field_name(authored), name);
+        assert_ne!(names.field_name(marker), names.field_name(base));
+        remap_jar(&mapped, &program, &names).unwrap();
+        assert_eq!(common::execute(&mapped, "Child"), expected);
+        let sources = (0..program.own_count())
+            .map(|id| {
+                let java =
+                    sporeflower::java::decompile_class(&program, &names, id, &Default::default())
+                        .unwrap();
+                let path = work.path().join(format!("{}.java", names.class_name(id)));
+                fs::write(&path, java.source).unwrap();
+                path
+            })
+            .collect::<Vec<_>>();
+        common::compile(&sources, &rebuilt, None);
+        assert_eq!(common::execute(&rebuilt, "Child"), expected);
+    }
+    let mut overrides = NameOverrides::default();
+    overrides.fields.insert(base, "shared".into());
+    overrides.fields.insert(marker, "shared".into());
+    let error = NamePlan::build_with_overrides(&program, &Default::default(), &overrides)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("Child.x:I") && error.contains("Marker.y"),
+        "{error}"
+    );
+}
+
+#[test]
 fn contracted_constant_fields_and_parameter_debug_names_are_remapped() {
     let work = tempfile::tempdir().unwrap();
     let classes = compile(
@@ -600,26 +659,11 @@ fn field_adapter_does_not_pass_uninitialized_this_before_delegation() {
     );
     let path = classes.join("old/Main.class");
     let mut bytes = fs::read(&path).unwrap();
-    let parsed = ClassFile::parse(&bytes).unwrap();
-    let code = &parsed
-        .methods
-        .iter()
-        .find(|method| method.name == "<init>")
-        .unwrap()
-        .code
-        .as_ref()
-        .unwrap()
-        .bytes;
+    let code = common::classfile::code(&mut bytes, "<init>", "()V");
     assert_eq!(&code[..2], &[0x2a, 0xb7]);
     assert_eq!(code.last(), Some(&0xb1));
-    let start = bytes
-        .windows(code.len())
-        .position(|window| window == code)
-        .unwrap();
-    let mut reordered = code[4..code.len() - 1].to_vec();
-    reordered.extend_from_slice(&code[..4]);
-    reordered.push(0xb1);
-    bytes[start..start + code.len()].copy_from_slice(&reordered);
+    let end = code.len() - 1;
+    code[..end].rotate_left(4);
     fs::write(&path, bytes).unwrap();
     // This is valid authored JVM bytecode: own fields may be assigned before
     // super(), but uninitialized this cannot be passed through a static call.
@@ -682,20 +726,11 @@ fn inherited_protected_field_adapter_keeps_the_required_receiver_type() {
         })
         .unwrap();
     for (index, constant) in parsed.constant_pool.entries.iter().enumerate() {
-        if let Constant::Fieldref {
-            class_index,
-            name_and_type_index,
-        } = constant
+        if matches!(constant, Constant::Fieldref { .. })
             && parsed.constant_pool.member_ref(index as u16).unwrap().name == "NAME"
         {
-            let mut pattern = vec![9];
-            pattern.extend_from_slice(&class_index.to_be_bytes());
-            pattern.extend_from_slice(&name_and_type_index.to_be_bytes());
-            let offset = bytes
-                .windows(5)
-                .position(|window| window == pattern)
-                .unwrap();
-            bytes[offset + 1..offset + 3].copy_from_slice(&base.to_be_bytes());
+            common::classfile::constant(&mut bytes, index)[..2]
+                .copy_from_slice(&base.to_be_bytes());
         }
     }
     fs::write(&path, bytes).unwrap();
@@ -1088,8 +1123,7 @@ fn captured_and_ordinary_fields_sharing_a_jvm_name_retain_distinct_identities() 
     // enclosing-instance reference by descriptor, even with the same JVM name.
     let path = classes.join("Owner$Part.class");
     let mut bytes = fs::read(&path).unwrap();
-    let at = bytes.windows(6).position(|w| w == b"spare0").unwrap();
-    bytes[at..at + 6].copy_from_slice(b"this$0");
+    common::classfile::replace_utf8(&mut bytes, "spare0", "this$0");
     fs::write(&path, bytes).unwrap();
     let input = Input::read_for_remap(&classes).unwrap();
     let program = Program::from_input(&input, &[]).unwrap();

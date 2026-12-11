@@ -3,7 +3,7 @@ use super::*;
 use crate::bytecode::Operand;
 use crate::hash::HashMap;
 use anyhow::{Context, bail, ensure};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 
 #[derive(Clone, Debug)]
 pub struct NormalizedCode {
@@ -27,52 +27,33 @@ struct State {
     strip_return_store: bool,
 }
 
-#[derive(Clone, Debug)]
-enum Transfer {
-    Return,
-    Goto(usize),
-    Conditional {
-        target: usize,
-        fallthrough: usize,
-    },
-    Switch {
-        default: usize,
-        cases: Vec<(i32, usize)>,
-    },
-    Fallthrough(usize),
-}
-
-struct Expansion {
-    state: State,
-    transfer: Transfer,
-    handlers: Vec<(usize, usize, Option<String>)>,
-}
-
-fn append(
-    output: &mut Vec<Instruction>,
-    original_pcs: &mut Vec<u32>,
-    mut instruction: Instruction,
-    original_pc: u32,
-) {
-    instruction.pc = output.len() as u32;
-    output.push(instruction);
-    original_pcs.push(original_pc);
-}
-
-fn intern(state: State, states: &mut Vec<State>, ids: &mut HashMap<State, usize>) -> Result<usize> {
-    if let Some(&id) = ids.get(&state) {
-        return Ok(id);
+impl NormalizedCode {
+    fn emit(&mut self, mut instruction: Instruction) {
+        self.original_pcs.push(instruction.pc);
+        instruction.pc = self.instructions.len() as u32;
+        self.instructions.push(instruction);
     }
-    // A class-file method can encode an exponential subroutine expansion. Bound
-    // that representation rather than allowing untrusted input to exhaust RAM.
-    ensure!(
-        states.len() < 1_000_000,
-        "legacy subroutine expansion exceeds one million blocks"
-    );
-    let id = states.len();
-    states.push(state.clone());
-    ids.insert(state, id);
-    Ok(id)
+}
+
+/// Charge distinct call contexts before queueing them. A single block can
+/// carry a long body, many switch arms, or many protected ranges. Reserve
+/// space for a synthetic jump and count catch names in 16-byte chunks.
+fn expansion_cost(block: &BasicBlock, instructions: &[Instruction], depth: usize) -> usize {
+    let cases = match &instructions[block.end - 1].operand {
+        Operand::Switch { cases, .. } => cases.len(),
+        _ => 0,
+    };
+    let handlers = block
+        .handlers
+        .iter()
+        .map(|edge| {
+            1 + edge
+                .catch_type
+                .as_ref()
+                .map_or(0, |name| name.len().div_ceil(16))
+        })
+        .sum::<usize>();
+    (block.end - block.start) + 1 + depth + cases + handlers
 }
 
 /// Lexical membership follows a JSR's continuation, not its called body. A
@@ -150,22 +131,47 @@ pub fn normalize_subroutines(
             .block_at_pc(instructions, pc)
             .with_context(|| format!("subroutine target {pc} is not a block"))
     };
-    let mut states = Vec::new();
     let mut ids = HashMap::default();
+    let mut remaining = 1_000_000usize;
+    let mut intern = |state: State, queue: &mut VecDeque<State>| -> Result<u32> {
+        if let Some(&id) = ids.get(&state) {
+            return Ok(id);
+        }
+        let block = &graph.blocks[state.block];
+        remaining = remaining
+            .checked_sub(expansion_cost(block, instructions, state.calls.len()))
+            .with_context(|| {
+                format!(
+                    "legacy subroutine expansion limit reached at byte {}",
+                    instructions[block.start].pc
+                )
+            })?;
+        let id = ids.len() as u32;
+        queue.push_back(state.clone());
+        ids.insert(state, id);
+        Ok(id)
+    };
+    let mut queue = VecDeque::new();
     intern(
         State {
             block: graph.entry,
             calls: Vec::new(),
             strip_return_store: false,
         },
-        &mut states,
-        &mut ids,
+        &mut queue,
     )?;
-    let mut expansions = Vec::new();
-    let mut cursor = 0;
-    while cursor < states.len() {
-        let state = states[cursor].clone();
-        cursor += 1;
+    let mut code = NormalizedCode {
+        instructions: Vec::new(),
+        original_pcs: Vec::new(),
+        exception_table: Vec::new(),
+    };
+    // Emit in discovery order. Targets hold clone IDs until every clone's
+    // starting offset is known. Each original table row keeps its priority.
+    let mut starts = Vec::new();
+    let mut ranges: Vec<Vec<ExceptionHandler>> = vec![Vec::new(); exceptions.len()];
+    while let Some(state) = queue.pop_front() {
+        let start_pc = code.instructions.len() as u32;
+        starts.push(start_pc);
         let block = &graph.blocks[state.block];
         let last = &instructions[block.end - 1];
         let mut next = |target: BlockId, mut calls: Vec<Frame>, strip_return_store: bool| {
@@ -185,236 +191,128 @@ pub fn normalize_subroutines(
                     calls,
                     strip_return_store,
                 },
-                &mut states,
-                &mut ids,
+                &mut queue,
             )
         };
-        let transfer = match last.opcode {
-            0xa8 => {
-                let entry = block_at(last.branch_target().context("jsr without target")?)?;
-                ensure!(
-                    !state.calls.iter().any(|frame| frame.entry == entry),
-                    "recursive jsr at byte {}",
-                    last.pc
-                );
-                ensure!(
-                    block.end < instructions.len(),
-                    "jsr has no continuation at byte {}",
-                    last.pc
-                );
-                let continuation = graph.instruction_blocks[block.end];
-                let entry_block = &graph.blocks[entry];
-                let first = instructions[entry_block.start..entry_block.end]
-                    .iter()
-                    .find(|i| i.opcode != 0x00)
-                    .context("empty jsr entry")?;
-                let return_local = match (&first.operand, first.opcode) {
-                    (Operand::Local(local), 0x3a) => Some(*local),
-                    (Operand::None, 0x57) => None,
-                    _ => bail!(
-                        "unsupported return-address manipulation at jsr entry {}: expected astore or pop",
-                        first.pc
-                    ),
-                };
-                let mut calls = state.calls.clone();
-                calls.push(Frame {
-                    entry,
-                    continuation,
-                    return_local,
-                });
-                Transfer::Goto(next(entry, calls, true)?)
-            }
-            0xa9 => {
-                let Operand::Local(local) = last.operand else {
-                    bail!("ret without local at byte {}", last.pc)
-                };
-                let frame = state.calls.last().context("ret without active jsr")?;
-                ensure!(
-                    frame.return_local == Some(local),
-                    "ret at byte {} reads a different return-address local",
-                    last.pc
-                );
-                let continuation = frame.continuation;
-                let mut calls = state.calls.clone();
-                calls.pop();
-                Transfer::Goto(next(continuation, calls, false)?)
-            }
-            0xa7 => Transfer::Goto(next(
-                block_at(last.branch_target().context("goto without target")?)?,
-                state.calls.clone(),
-                false,
-            )?),
-            0xaa | 0xab => {
-                let Operand::Switch { default, cases } = &last.operand else {
-                    bail!("switch without targets")
-                };
-                let default = next(block_at(*default)?, state.calls.clone(), false)?;
-                let cases = cases
-                    .iter()
-                    .map(|(key, pc)| Ok((*key, next(block_at(*pc)?, state.calls.clone(), false)?)))
-                    .collect::<Result<_>>()?;
-                Transfer::Switch { default, cases }
-            }
-            _ if last.is_conditional() => {
-                ensure!(
-                    block.end < instructions.len(),
-                    "conditional at end of subroutine"
-                );
-                let fallthrough = next(
-                    graph.instruction_blocks[block.end],
-                    state.calls.clone(),
-                    false,
-                )?;
-                let target = next(
-                    block_at(last.branch_target().context("conditional without target")?)?,
-                    state.calls.clone(),
-                    false,
-                )?;
-                Transfer::Conditional {
-                    target,
-                    fallthrough,
-                }
-            }
-            _ if last.can_fall_through() => {
-                ensure!(block.end < instructions.len(), "subroutine falls off code");
-                Transfer::Fallthrough(next(
-                    graph.instruction_blocks[block.end],
-                    state.calls.clone(),
-                    false,
-                )?)
-            }
-            _ => Transfer::Return,
+        let fallthrough = if last.can_fall_through() {
+            let &target = graph
+                .instruction_blocks
+                .get(block.end)
+                .context("subroutine falls off code")?;
+            Some(next(target, state.calls.clone(), false)?)
+        } else {
+            None
         };
-        let handlers = block
-            .handlers
-            .iter()
-            .map(|edge| {
-                Ok((
-                    edge.table_index,
-                    next(edge.target, state.calls.clone(), false)?,
-                    edge.catch_type.clone(),
-                ))
-            })
-            .collect::<Result<_>>()?;
-        expansions.push(Expansion {
-            state,
-            transfer,
-            handlers,
-        });
-    }
-    // First assemble with clone IDs as branch placeholders. Every clone has a
-    // unique contiguous instruction interval, so exception coverage is exact.
-    let mut output = Vec::new();
-    let mut original_pcs = Vec::new();
-    let mut starts = Vec::new();
-    let mut ends = Vec::new();
-    for (id, expansion) in expansions.iter().enumerate() {
-        let block = &graph.blocks[expansion.state.block];
-        starts.push(output.len() as u32);
-        let mut skip_store = expansion.state.strip_return_store;
-        for (offset, instruction) in instructions[block.start..block.end].iter().enumerate() {
+        let jump = |target| Instruction {
+            pc: last.pc,
+            opcode: 0xa7,
+            operand: Operand::Branch(target),
+        };
+        let mut skip_store = state.strip_return_store;
+        for original in &instructions[block.start..block.end] {
             if skip_store {
-                if instruction.opcode == 0 {
-                    continue;
-                }
-                ensure!(
-                    matches!(instruction.opcode, 0x3a | 0x57),
-                    "subroutine entry changed before return-address store"
-                );
-                skip_store = false;
+                // The JSR call validated the first non-NOP as astore or pop.
+                skip_store = original.opcode == 0;
                 continue;
             }
-            let is_last = offset + block.start + 1 == block.end;
-            if is_last
-                && !matches!(
-                    expansion.transfer,
-                    Transfer::Fallthrough(_) | Transfer::Return
-                )
-            {
-                break;
-            }
-            append(
-                &mut output,
-                &mut original_pcs,
-                instruction.clone(),
-                instruction.pc,
-            );
-        }
-        let original_last = &instructions[block.end - 1];
-        let branch = |target| Instruction {
-            pc: 0,
-            opcode: 0xa7,
-            operand: Operand::Branch(target as u32),
-        };
-        match &expansion.transfer {
-            Transfer::Goto(target) => append(
-                &mut output,
-                &mut original_pcs,
-                branch(*target),
-                original_last.pc,
-            ),
-            Transfer::Conditional {
-                target,
-                fallthrough,
-            } => {
-                append(
-                    &mut output,
-                    &mut original_pcs,
-                    Instruction {
-                        pc: 0,
-                        opcode: original_last.opcode,
-                        operand: Operand::Branch(*target as u32),
-                    },
-                    original_last.pc,
-                );
-                if *fallthrough != id + 1 {
-                    append(
-                        &mut output,
-                        &mut original_pcs,
-                        branch(*fallthrough),
-                        original_last.pc,
+            let mut instruction = original.clone();
+            match instruction.opcode {
+                0xa8 => {
+                    let entry = block_at(last.branch_target().context("jsr without target")?)?;
+                    ensure!(
+                        !state.calls.iter().any(|frame| frame.entry == entry),
+                        "recursive jsr at byte {}",
+                        last.pc
                     );
+                    ensure!(
+                        block.end < instructions.len(),
+                        "jsr has no continuation at byte {}",
+                        last.pc
+                    );
+                    let continuation = graph.instruction_blocks[block.end];
+                    let entry_block = &graph.blocks[entry];
+                    let first = instructions[entry_block.start..entry_block.end]
+                        .iter()
+                        .find(|i| i.opcode != 0x00)
+                        .context("empty jsr entry")?;
+                    let return_local = match (&first.operand, first.opcode) {
+                        (Operand::Local(local), 0x3a) => Some(*local),
+                        (Operand::None, 0x57) => None,
+                        _ => bail!(
+                            "unsupported return-address manipulation at jsr entry {}: expected astore or pop",
+                            first.pc
+                        ),
+                    };
+                    let mut calls = state.calls.clone();
+                    calls.push(Frame {
+                        entry,
+                        continuation,
+                        return_local,
+                    });
+                    instruction = jump(next(entry, calls, true)?);
                 }
+                0xa9 => {
+                    let Operand::Local(local) = last.operand else {
+                        bail!("ret without local at byte {}", last.pc)
+                    };
+                    let frame = state.calls.last().context("ret without active jsr")?;
+                    ensure!(
+                        frame.return_local == Some(local),
+                        "ret at byte {} reads a different return-address local",
+                        last.pc
+                    );
+                    let continuation = frame.continuation;
+                    let mut calls = state.calls.clone();
+                    calls.pop();
+                    instruction = jump(next(continuation, calls, false)?);
+                }
+                _ => match &mut instruction.operand {
+                    Operand::Branch(pc) => *pc = next(block_at(*pc)?, state.calls.clone(), false)?,
+                    Operand::Switch { default, cases } => {
+                        *default = next(block_at(*default)?, state.calls.clone(), false)?;
+                        for (_, pc) in cases {
+                            *pc = next(block_at(*pc)?, state.calls.clone(), false)?;
+                        }
+                    }
+                    _ => (),
+                },
             }
-            Transfer::Switch { default, cases } => append(
-                &mut output,
-                &mut original_pcs,
-                Instruction {
-                    pc: 0,
-                    opcode: original_last.opcode,
-                    operand: Operand::Switch {
-                        default: *default as u32,
-                        cases: cases
-                            .iter()
-                            .map(|&(key, target)| (key, target as u32))
-                            .collect(),
-                    },
-                },
-                original_last.pc,
-            ),
-            Transfer::Fallthrough(target) if *target != id + 1 => append(
-                &mut output,
-                &mut original_pcs,
-                branch(*target),
-                original_last.pc,
-            ),
-            _ => (),
+            code.emit(instruction);
         }
-        if output.len() as u32 == starts[id] {
-            append(
-                &mut output,
-                &mut original_pcs,
-                Instruction {
-                    pc: 0,
-                    opcode: 0,
-                    operand: Operand::None,
-                },
-                original_last.pc,
-            );
+        if let Some(target) = fallthrough
+            && target != starts.len() as u32
+        {
+            code.emit(jump(target));
         }
-        ends.push(output.len() as u32);
+        if code.instructions.len() as u32 == start_pc {
+            // A block consisting solely of the return-address store still
+            // needs a distinct location for branches and protected ranges.
+            code.emit(Instruction {
+                pc: last.pc,
+                opcode: 0,
+                operand: Operand::None,
+            });
+        }
+        let end_pc = code.instructions.len() as u32;
+        for edge in &block.handlers {
+            let handler_pc = next(edge.target, state.calls.clone(), false)?;
+            let row = &mut ranges[edge.table_index];
+            if let Some(previous) = row.last_mut()
+                && previous.end_pc == start_pc
+                && previous.handler_pc == handler_pc
+            {
+                previous.end_pc = end_pc;
+            } else {
+                row.push(ExceptionHandler {
+                    start_pc,
+                    end_pc,
+                    handler_pc,
+                    catch_type: edge.catch_type.clone(),
+                });
+            }
+        }
     }
-    for instruction in &mut output {
+    for instruction in &mut code.instructions {
         match &mut instruction.operand {
             Operand::Branch(target) => *target = starts[*target as usize],
             Operand::Switch { default, cases } => {
@@ -426,37 +324,9 @@ pub fn normalize_subroutines(
             _ => (),
         }
     }
-    let mut ranges = Vec::new();
-    for (id, expansion) in expansions.iter().enumerate() {
-        for (table_index, target, catch_type) in &expansion.handlers {
-            ranges.push((
-                *table_index,
-                ExceptionHandler {
-                    start_pc: starts[id],
-                    end_pc: ends[id],
-                    handler_pc: starts[*target],
-                    catch_type: catch_type.clone(),
-                },
-            ));
-        }
+    for mut range in ranges.into_iter().flatten() {
+        range.handler_pc = starts[range.handler_pc as usize];
+        code.exception_table.push(range);
     }
-    ranges.sort_by_key(|(table_index, range)| (*table_index, range.start_pc));
-    let mut merged: Vec<(usize, ExceptionHandler)> = Vec::new();
-    for (table_index, range) in ranges {
-        if let Some((previous_index, previous)) = merged.last_mut()
-            && *previous_index == table_index
-            && previous.end_pc == range.start_pc
-            && previous.handler_pc == range.handler_pc
-            && previous.catch_type == range.catch_type
-        {
-            previous.end_pc = range.end_pc;
-            continue;
-        }
-        merged.push((table_index, range));
-    }
-    Ok(NormalizedCode {
-        instructions: output,
-        exception_table: merged.into_iter().map(|(_, range)| range).collect(),
-        original_pcs,
-    })
+    Ok(code)
 }

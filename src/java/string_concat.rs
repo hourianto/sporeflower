@@ -2,6 +2,7 @@
 //! The scheduler materializes multiply-used observable values. An entirely
 //! unmapped builder spine therefore certifies fresh, nonescaping identity.
 
+use super::syntax::{Expr, Expression};
 use crate::classfile::JvmType;
 use crate::ir::{InvokeKind, Literal, MethodIr, ValueId, ValueKind};
 use crate::program::Program;
@@ -15,43 +16,72 @@ pub(super) struct Part {
     pub ty: JvmType,
 }
 
-pub(super) struct Concatenation {
-    pub parts: Vec<Part>,
-    pub empty_prefix: bool,
-    /// A constant '+' needs either a fresh String or the original builder's
-    /// toString when its result could be empty.
-    pub constant_wrapper: &'static str,
+fn platform_builder(program: &Program<'_>, name: &str) -> bool {
+    matches!(name, BUFFER | BUILDER)
+        && [name, STRING]
+            .into_iter()
+            .all(|class| program.id(class).is_none_or(|id| !program.is_own(id)))
 }
 
-pub(super) fn recognize(
-    program: &Program<'_>,
-    ir: &MethodIr,
-    root: ValueId,
-) -> Option<Concatenation> {
-    let mut chain = builder_chain(program, ir, root)?;
-    // VM implementations differ on the identity of an empty builder's text.
-    // When every part can be an empty literal, retain the original conversion
-    // even in inspection output, where a local read can still look dynamic.
-    let mut literal_choices = true;
-    for part in &chain.parts {
-        match may_have_empty_literal(program, ir, part) {
-            Some(false) => {
-                chain.constant_wrapper = STRING;
-                return Some(chain);
-            }
-            Some(true) => (),
-            None => literal_choices = false,
+struct Producer<'a> {
+    owner: &'a str,
+    receiver: Option<ValueId>,
+    part: Option<Part>,
+}
+
+/// The same constructor and overload checks apply before and after the
+/// scheduler's temporary locals have been substituted in the source tree.
+fn producer(ir: &MethodIr, value: ValueId) -> Option<Producer<'_>> {
+    match &ir.values[value].kind {
+        ValueKind::Call {
+            kind: InvokeKind::Virtual,
+            method,
+            receiver: Some(receiver),
+            args,
+        } if matches!(method.owner.as_str(), BUFFER | BUILDER)
+            && method.name == "append"
+            && args.len() == 1 =>
+        {
+            let ty = append_type(&method.owner, &method.descriptor)?;
+            Some(Producer {
+                owner: &method.owner,
+                receiver: Some(*receiver),
+                part: Some(Part { value: args[0], ty }),
+            })
         }
+        ValueKind::New {
+            class,
+            descriptor,
+            args,
+            ..
+        } if matches!(class.as_str(), BUFFER | BUILDER) => {
+            let seed = match (descriptor.as_str(), args.as_slice()) {
+                ("()V", []) => None,
+                ("(Ljava/lang/String;)V", [value]) => Some(string_seed(ir, *value)?),
+                // Capacity expressions and nullable String constructors
+                // have checks before the first append. Retain them intact.
+                _ => return None,
+            };
+            Some(Producer {
+                owner: class,
+                receiver: None,
+                part: seed,
+            })
+        }
+        _ => None,
     }
-    (!literal_choices).then_some(chain)
 }
 
-fn builder_chain(program: &Program<'_>, ir: &MethodIr, root: ValueId) -> Option<Concatenation> {
+pub(super) fn recognize(program: &Program<'_>, ir: &MethodIr, root: ValueId) -> Option<Vec<Part>> {
+    // Builder.toString() and dynamic '+' disagree about empty string
+    // identity on some compiler/runtime combinations.
+    builder_chain(program, ir, root)
+        .filter(|parts| parts.iter().any(|part| nonempty(program, ir, part)))
+}
+
+fn builder_chain(program: &Program<'_>, ir: &MethodIr, root: ValueId) -> Option<Vec<Part>> {
     let (builder, mut current) = builder_root(ir, root)?;
-    if [builder, STRING]
-        .into_iter()
-        .any(|class| program.id(class).is_some_and(|id| program.is_own(id)))
-    {
+    if !platform_builder(program, builder) {
         return None;
     }
     let mut parts = Vec::new();
@@ -59,62 +89,98 @@ fn builder_chain(program: &Program<'_>, ir: &MethodIr, root: ValueId) -> Option<
         if ir.values[current].local.is_some() {
             return None;
         }
-        match &ir.values[current].kind {
-            ValueKind::Call {
-                kind: InvokeKind::Virtual,
-                method,
-                receiver: Some(receiver),
-                args,
-            } => {
-                if method.owner != builder || method.name != "append" || args.len() != 1 {
-                    return None;
-                }
-                let ty = append_type(builder, &method.descriptor)?;
-                parts.push(Part { value: args[0], ty });
-                current = *receiver;
+        let Producer {
+            owner,
+            receiver,
+            part,
+        } = producer(ir, current)?;
+        if owner != builder {
+            return None;
+        }
+        parts.extend(part);
+        let Some(next) = receiver else {
+            parts.reverse();
+            return Some(parts);
+        };
+        current = next;
+    }
+    None
+}
+
+/// A lone `toString` statement is never marked. Its replacement by '+' would
+/// be an illegal Java statement expression.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum BuilderStep {
+    Produce { nonempty: bool },
+    Finish,
+}
+
+pub(super) fn mark(program: &Program<'_>, ir: &MethodIr, id: ValueId, expr: &mut Expr) {
+    let step = match &expr.kind {
+        Expression::Invocation { arguments, .. } if arguments.is_empty() => {
+            let Some((owner, _)) = builder_root(ir, id) else {
+                return;
+            };
+            if !platform_builder(program, owner) {
+                return;
             }
-            ValueKind::New {
-                class,
-                descriptor,
-                args,
-                ..
-            } if class == builder => {
-                match (descriptor.as_str(), args.as_slice()) {
-                    ("()V", []) => (),
-                    ("(Ljava/lang/String;)V", [value]) => parts.push(string_seed(ir, *value)?),
-                    // Capacity expressions and nullable String constructors
-                    // have checks before the first append. Retain them intact.
-                    _ => return None,
-                }
-                if parts.is_empty() {
+            BuilderStep::Finish
+        }
+        Expression::Invocation { .. } | Expression::New { .. } => {
+            let Some(Producer { owner, part, .. }) = producer(ir, id) else {
+                return;
+            };
+            if !platform_builder(program, owner) {
+                return;
+            }
+            BuilderStep::Produce {
+                nonempty: part.is_some_and(|part| nonempty(program, ir, &part)),
+            }
+        }
+        _ => return,
+    };
+    expr.facts
+        .details
+        .get_or_insert_with(Default::default)
+        .builder = Some(step);
+}
+
+/// Substitution proves the builder is fresh and unshared only if the entire
+/// receiver chain reaches the marked constructor. The bound arguments already
+/// carry the conversions required by the original overload at each call.
+pub(super) fn inlined_parts(expr: &Expr) -> Option<Vec<Expr>> {
+    let step = |expr: &Expr| expr.facts.details.as_ref()?.builder;
+    if step(expr)? != BuilderStep::Finish {
+        return None;
+    }
+    let mut current = expr;
+    let mut parts = Vec::new();
+    let mut nonempty = false;
+    loop {
+        let Expression::Invocation { target, .. } = &current.kind else {
+            return None;
+        };
+        let Expression::Member { receiver, .. } = &target.kind else {
+            return None;
+        };
+        current = receiver;
+        let BuilderStep::Produce { nonempty: known } = step(current)? else {
+            return None;
+        };
+        nonempty |= known;
+        match &current.kind {
+            Expression::New { arguments, .. } => {
+                if !nonempty {
                     return None;
                 }
+                parts.extend(arguments.iter().cloned());
                 parts.reverse();
-                let first = &parts[0];
-                // A primitive followed immediately by String already selects
-                // Java's concatenation operator. Its conversion is pure, unlike
-                // Object.toString, which must precede evaluation of the next
-                // append argument and therefore needs the empty-string prefix.
-                let primitive_string_pair = !first.ty.is_reference()
-                    && parts
-                        .get(1)
-                        .is_some_and(|part| part.ty == JvmType::Object(STRING.into()));
-                let empty_prefix = parts.len() == 1
-                    || first.ty != JvmType::Object(STRING.into()) && !primitive_string_pair
-                    || matches!(
-                        ir.values[first.value].kind,
-                        ValueKind::Literal(Literal::Null)
-                    );
-                return Some(Concatenation {
-                    parts,
-                    empty_prefix,
-                    constant_wrapper: if builder == BUFFER { BUFFER } else { BUILDER },
-                });
+                return Some(parts);
             }
+            Expression::Invocation { arguments, .. } => parts.push(arguments.first()?.clone()),
             _ => return None,
         }
     }
-    None
 }
 
 fn builder_root(ir: &MethodIr, root: ValueId) -> Option<(&str, ValueId)> {
@@ -236,22 +302,22 @@ fn string_seed(ir: &MethodIr, value: ValueId) -> Option<Part> {
     Some(Part { value: args[0], ty })
 }
 
-/// Some(true) requires an empty alternative and *only* literal-producing
-/// leaves. A call or parameter leaves a runtime choice available for '+'.
-fn may_have_empty_literal(program: &Program<'_>, ir: &MethodIr, part: &Part) -> Option<bool> {
-    if !part.ty.is_reference() {
-        return Some(false);
+/// A single guaranteed character rules out the empty result. For choices
+/// and joins every input must supply one, including through local copies.
+fn nonempty(program: &Program<'_>, ir: &MethodIr, part: &Part) -> bool {
+    if !part.ty.is_reference() || matches!(ir.values[part.value].ty, JvmType::Array(_)) {
+        return true;
     }
     let mut pending = vec![part.value];
     let mut seen = crate::hash::HashSet::default();
-    let mut result = None;
+    let mut leaf = false;
     while let Some(value) = pending.pop() {
         if !seen.insert(value) {
             continue;
         }
-        let empty = match &ir.values[value].kind {
-            ValueKind::Literal(Literal::String(text)) => text.is_empty(),
-            ValueKind::Literal(_) => false,
+        let known = match &ir.values[value].kind {
+            ValueKind::Literal(Literal::String(text)) => !text.is_empty(),
+            ValueKind::Literal(_) => true,
             ValueKind::Alias(source)
             | ValueKind::Cast { value: source, .. }
             | ValueKind::InlineAssign { value: source, .. } => {
@@ -270,31 +336,38 @@ fn may_have_empty_literal(program: &Program<'_>, ir: &MethodIr, part: &Part) -> 
                 pending.extend(inputs.iter().map(|input| input.value));
                 continue;
             }
+            ValueKind::Call { .. } => builder_chain(program, ir, value).is_some_and(|parts| {
+                parts.iter().any(|part| {
+                    !part.ty.is_reference()
+                        || matches!(
+                            &ir.values[part.value].kind,
+                            ValueKind::Literal(Literal::String(text)) if !text.is_empty()
+                        )
+                })
+            }),
             ValueKind::Field {
                 field,
                 receiver: None,
-            } => {
-                let id = program.resolve_field(&field.owner, &field.name, &field.descriptor)?;
-                let super::fields::ConstantField::Known(index) =
-                    super::fields::constant_field(program, id)
-                else {
-                    return None;
-                };
-                program
-                    .class(id.class)
-                    .constant_pool
-                    .string_utf16(index)
-                    .ok()?
-                    .is_empty()
-            }
-            ValueKind::Call { .. } => {
-                let nested = builder_chain(program, ir, value)?;
-                pending.extend(nested.parts.into_iter().map(|part| part.value));
-                continue;
-            }
-            _ => return None,
+            } => program
+                .resolve_field(&field.owner, &field.name, &field.descriptor)
+                .is_some_and(|id| {
+                    let super::fields::ConstantField::Known(index) =
+                        super::fields::constant_field(program, id)
+                    else {
+                        return false;
+                    };
+                    program
+                        .class(id.class)
+                        .constant_pool
+                        .string_utf16(index)
+                        .is_ok_and(|text| !text.is_empty())
+                }),
+            _ => false,
         };
-        *result.get_or_insert(false) |= empty;
+        if !known {
+            return false;
+        }
+        leaf = true;
     }
-    result
+    leaf
 }

@@ -1,4 +1,8 @@
-{"fallback": true, "compileOnly": true, "classes": [
+{"fallback": true, "compileOnly": true, "extensions": [
+  {"name":"com/motorola/io/file/FileConnection","provider":"motorola-file-boolean","methods":[
+    {"name":"openOutputStream","descriptor":"(J)Ljava/io/OutputStream;","access":1025}
+  ]}
+], "classes": [
   {"name":"com/motorola/io/drm/DrmFileConnection","version":46,"access":1537,"superName":"java/lang/Object","interfaces":[],"innerClasses":[],
     "fields": [
     ],
